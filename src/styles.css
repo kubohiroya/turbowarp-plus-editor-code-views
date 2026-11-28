@@ -2428,3 +2428,13 @@
 .tw-bpe-preview-popup:not([data-sized]) > .tw-bpe-window-body {
     flex-wrap: nowrap;
 }
+
+/* A folder in a folder: a small square in its icon, and its open panel inside the outer one's. */
+.tw-bpe-folder-icon > span[data-folder] {
+    border-radius: 2px;
+    background: #8a94a6;
+}
+
+.tw-bpe-folder-open .tw-bpe-folder-open {
+    margin-inline: 0.25rem;
+}

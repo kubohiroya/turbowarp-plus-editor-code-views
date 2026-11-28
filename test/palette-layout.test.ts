@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
-import {activePaletteLayout, applyPaletteLayoutToTree, folderCategoryId, insertLayoutItem, layoutPaletteOrder, layoutUsage,
+import {activePaletteLayout, maxFolderDepth, pathOfKey, itemAt, removeLayoutItem, applyPaletteLayoutToTree, folderCategoryId, insertLayoutItem, layoutPaletteOrder, layoutUsage,
     moveLayoutItem, parsePaletteLayouts, withDefaultLayout, materializePaletteLayout, duplicatePaletteLayout, reorderLayoutByCategories, resolvePaletteLayout, setLayoutWindow, updateLayoutItem} from '../dist/palette-layout.js';
 import {createPaletteOrder} from '../dist/palette-category-visibility.js';
 
 const group = (key, ref, mode = 'auto', label = undefined) => ({kind: 'group', key, ref, mode, ...(label ? {label} : {})});
 const layout = items => ({id: 'l', name: 'L', items});
-const shape = value => value.items.map(item => item.kind === 'folder' ? `[${item.key}:${item.items.map(child => child.key).join(',')}]` :
-    item.kind === 'separator' ? '|' : item.key).join(' ');
+const shapeOf = item => item.kind === 'folder' ? `[${item.key}:${item.items.map(shapeOf).join(',')}]` :
+    item.kind === 'separator' ? '|' : item.key;
+const shape = value => value.items.map(shapeOf).join(' ');
+const folder = (key, items = [], mode = 'auto') => ({kind: 'folder', key, label: key.toUpperCase(), mode, items});
 
 test('saved layouts keep what is well formed and give unique keys', () => {
     const parsed = parsePaletteLayouts({active: 'b', sourceOrder: ['looks'], layouts: [
@@ -41,7 +43,7 @@ test('usage counts references in folders too', () => {
     assert.deepEqual([...usage], [['motion', 2], ['pen', 1]]);
 });
 
-test('items move before others, into and out of folders, and folders never nest', () => {
+test('items move before others, and into and out of folders', () => {
     const base = layout([group('a', 'motion'), group('b', 'looks'), {kind: 'folder', key: 'f', label: 'F', mode: 'auto', items: []},
         {kind: 'separator', key: 's'}]);
     let next = moveLayoutItem(base, 'b', {before: 'a'});
@@ -211,4 +213,74 @@ test('drop-down windows keep their size per layout and item, and the palette ope
     order.setPinned('looks', false);
     assert.equal(current.items[0].mode, 'auto');
     assert.deepEqual(current.windows, {l: {width: 230, height: 60}});
+});
+
+test('folders go into folders, never into themselves or too deep, and a separator stays at the top level', () => {
+    let next = layout([group('a', 'motion'), folder('f'), folder('g'), {kind: 'separator', key: 's'}]);
+    next = moveLayoutItem(next, 'g', {into: 'f'});
+    assert.equal(shape(next), 'a [f:[g:]] |');
+    next = moveLayoutItem(next, 'a', {into: 'g'});
+    assert.equal(shape(next), '[f:[g:a]] |');
+    assert.deepEqual(pathOfKey(next, 'a'), {index: 0, children: [0, 0]});
+    assert.equal(itemAt(next, pathOfKey(next, 'a')).ref, 'motion');
+    // A folder never goes into itself or into a folder in it.
+    assert.equal(moveLayoutItem(next, 'f', {into: 'g'}), next);
+    assert.equal(moveLayoutItem(next, 'f', {before: 'a'}), next);
+    // After the last item in a nested folder is the end of that folder; before an item is in its folder.
+    next = insertLayoutItem(next, group('b', 'looks'), {end: true, folder: 'g'});
+    next = insertLayoutItem(next, group('c', 'pen'), {before: 'a'});
+    assert.equal(shape(next), '[f:[g:c,a,b]] |');
+    // A separator dropped deep inside lands before the outermost folder.
+    next = moveLayoutItem(next, 's', {before: 'b'});
+    assert.equal(shape(next), '| [f:[g:c,a,b]]');
+    // Out again, to the top level.
+    next = moveLayoutItem(next, 'g', {end: true});
+    assert.equal(shape(next), '| [f:] [g:c,a,b]');
+    next = removeLayoutItem(next, pathOfKey(next, 'a'));
+    assert.equal(shape(next), '| [f:] [g:c,b]');
+
+    // Folders go only so deep: a folder that would go deeper lands next to the deepest folder it may go in.
+    let deep = folder('d1');
+    for (let depth = maxFolderDepth; depth > 1; depth--) deep = folder(`d${depth}`, [deep]);
+    let chain = layout([deep, folder('x')]);
+    assert.equal(pathOfKey(chain, 'd1').children.length, maxFolderDepth - 1);
+    chain = moveLayoutItem(chain, 'x', {into: 'd1'});
+    assert.equal(pathOfKey(chain, 'x').children.length, maxFolderDepth - 1, 'it goes next to the deepest folder');
+    assert.equal(itemAt(chain, {index: 0, children: Array(maxFolderDepth - 1).fill(0)}).key, 'x');
+
+    // Saved folders keep their folders, as deep as they may go.
+    const saved = parsePaletteLayouts({layouts: [{id: 'l', name: 'L', items: [folder('p', [folder('q', [group('r', 'pen')])])]}]});
+    assert.equal(shape(saved.layouts[0]), '[p:[q:r]]');
+    let tooDeep = folder('z', [group('zz', 'pen')]);
+    for (let depth = 0; depth < maxFolderDepth; depth++) tooDeep = folder(`z${depth}`, [tooDeep]);
+    const parsed = parsePaletteLayouts({layouts: [{id: 'l', name: 'L', items: [tooDeep]}]}).layouts[0];
+    let level = parsed.items[0];
+    let depth = 1;
+    while (level.items[0]?.kind === 'folder') { level = level.items[0]; depth++; }
+    assert.equal(depth, maxFolderDepth);
+});
+
+test('a folder in a folder is drawn as a category in its category, and opens in place when always open', () => {
+    const tree = toolbox();
+    const inner = folder('in', [group('p', 'pen')], 'open');
+    const outer = folder('out', [group('m', 'motion'), inner]);
+    const current = layout([outer, group('l', 'looks')]);
+    const applied = applyPaletteLayoutToTree(tree, current);
+    assert.deepEqual(tops(tree), [`${folderCategoryId(outer)}(motion,${folderCategoryId(inner)})`, 'looks']);
+    assert.ok(tree.querySelector(`[id="${folderCategoryId(inner)}"] > [id="pen"]`));
+    assert.deepEqual([...applied.folders].sort(), [folderCategoryId(inner), folderCategoryId(outer)].sort());
+    assert.ok(applied.pinned.has(folderCategoryId(inner)));
+    assert.equal(applied.placed.get('pen'), 'p');
+    assert.deepEqual([...layoutUsage(current)].sort(), [['looks', 1], ['motion', 1], ['pen', 1]]);
+    // An empty folder in a folder is left out, and a folder of only empty folders too.
+    const {omitted} = resolvePaletteLayout(layout([folder('e', [folder('ee')]), group('l', 'looks')]), [{id: 'looks'}]);
+    assert.equal(omitted.get('e'), 'empty');
+    assert.equal(omitted.get('ee'), 'empty');
+    // Reordering in the palette reorders the folder the categories are in.
+    const changes = [];
+    const order = layoutPaletteOrder(createPaletteOrder(), {layout: () => current, applied: () => applied, change: next => changes.push(next)});
+    order.setMembers(folderCategoryId(outer), [folderCategoryId(inner), 'motion']);
+    assert.equal(shape(changes[0]), '[out:[in:p],m] l');
+    order.setPinned(folderCategoryId(inner), false);
+    assert.equal(changes[1].items[0].items[1].mode, 'auto', 'unpinning a folder in a folder folds it');
 });
