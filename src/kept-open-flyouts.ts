@@ -25,7 +25,9 @@ export interface KeptOpenFlyoutsOptions {
     /** What a list shows for a category: its heading and its blocks. */
     contents(category: KeptOpenCategory): unknown[];
     isDragTowardWorkspace(delta: {x: number; y: number}): boolean;
-    /** The narrowest and widest a list may be. */
+    /** The size set for a category's list in the block palette editor, which replaces the measured one. */
+    size?(category: KeptOpenCategory): {width?: number; height?: number} | undefined;
+    /** The narrowest and widest a list may be when it is measured. */
     minWidth?: number;
     maxWidth?: number;
 }
@@ -39,7 +41,7 @@ interface Entry {
 
 const gap = 8;
 
-export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace,
+export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace, size,
     minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
     const entries = new Map<string, Entry>();
     let laying = false;
@@ -61,7 +63,8 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         const menuRect = menu.getBoundingClientRect();
         const left = item.left - bounds.left;
         const top = menuRect.bottom - bounds.top;
-        const height = Math.max(40, Math.min(contentHeight(flyout), bounds.bottom - menuRect.bottom - gap));
+        const wanted = size?.(category)?.height ?? contentHeight(flyout);
+        const height = Math.max(40, Math.min(wanted, bounds.bottom - menuRect.bottom - gap));
         flyout.width_ = entry.width;
         flyout.height_ = height;
         flyout.setBackgroundPath_(entry.width, height);
@@ -80,7 +83,8 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
             for (const entry of entries.values()) {
                 // The flyout measured its blocks when it was shown.
                 const measured = Math.ceil((entry.flyout.width_ || minWidth) + (entry.flyout.MARGIN ?? 8));
-                entry.width = Math.min(maxWidth, Math.max(minWidth, measured));
+                const set = size?.(entry.category)?.width;
+                entry.width = set ?? Math.min(maxWidth, Math.max(minWidth, measured));
                 // The icon keeps its own width and leads its list; the space after it makes room for the list.
                 const item = entry.category.item_;
                 item.style.removeProperty('margin-inline-end');

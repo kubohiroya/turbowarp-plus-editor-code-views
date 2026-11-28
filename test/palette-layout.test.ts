@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
 import {activePaletteLayout, applyPaletteLayoutToTree, folderCategoryId, insertLayoutItem, layoutPaletteOrder, layoutUsage,
-    moveLayoutItem, parsePaletteLayouts, withDefaultLayout, materializePaletteLayout, duplicatePaletteLayout, reorderLayoutByCategories, resolvePaletteLayout, updateLayoutItem} from '../dist/palette-layout.js';
+    moveLayoutItem, parsePaletteLayouts, withDefaultLayout, materializePaletteLayout, duplicatePaletteLayout, reorderLayoutByCategories, resolvePaletteLayout, setLayoutWindow, updateLayoutItem} from '../dist/palette-layout.js';
 import {createPaletteOrder} from '../dist/palette-category-visibility.js';
 
 const group = (key, ref, mode = 'auto', label = undefined) => ({kind: 'group', key, ref, mode, ...(label ? {label} : {})});
@@ -184,4 +184,30 @@ test('the default layout comes first, holds every group in source order, and its
     assert.ok(copy.items.every((item, index) => item.key !== items[index].key));
     const parsed = parsePaletteLayouts({layouts: [{id: 'default', name: 'S', builtin: true, items: []}, {id: 'x', builtin: true}]});
     assert.deepEqual(parsed.layouts.map(item => item.builtin ?? false), [true, false]);
+});
+
+test('drop-down windows keep their pin and size per layout and item, and the palette opens pinned ones at that size', () => {
+    let current = layout([group('l', 'looks'), {kind: 'folder', key: 'f', label: 'F', mode: 'auto', items: [group('p', 'pen')]}]);
+    current = setLayoutWindow(current, 'l', {pinned: true, width: 230.4, height: 5});
+    current = setLayoutWindow(current, 'f', {pinned: true});
+    assert.deepEqual(current.windows, {l: {pinned: true, width: 230, height: 60}, f: {pinned: true}});
+    current = setLayoutWindow(current, 'f', {pinned: undefined});
+    assert.deepEqual(current.windows, {l: {pinned: true, width: 230, height: 60}}, 'a window with nothing set is forgotten');
+
+    const saved = parsePaletteLayouts({layouts: [{...current, windows: {...current.windows, junk: 'x', z: {width: 'wide'}}},
+        {id: 'default', name: 'D', items: [], builtin: true, windows: {'default:looks': {height: 9999}}}]});
+    assert.deepEqual(saved.layouts[0].windows, {l: {pinned: true, width: 230, height: 60}});
+    assert.deepEqual(saved.layouts[1].windows, {'default:looks': {height: 1200}});
+    assert.deepEqual(materializePaletteLayout(saved.layouts[1], ['looks']).windows, {'default:looks': {height: 1200}});
+
+    const copy = duplicatePaletteLayout(current, 'C');
+    assert.deepEqual(copy.windows, {[copy.items[0].key]: {pinned: true, width: 230, height: 60}});
+
+    const tree = toolbox();
+    const applied = applyPaletteLayoutToTree(tree, current);
+    assert.ok(applied.pinned.has('looks'), 'a pinned window stays open in the palette');
+    assert.deepEqual(applied.sizes.get('looks'), {width: 230, height: 60});
+    const order = layoutPaletteOrder(createPaletteOrder(), {layout: () => current, applied: () => applied, change: next => { current = next; }});
+    order.setPinned('looks', false);
+    assert.deepEqual(current.windows, {l: {width: 230, height: 60}}, 'unpinning in the palette unpins the window and keeps its size');
 });

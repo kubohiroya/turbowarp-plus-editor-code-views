@@ -307,3 +307,56 @@ test('the default tab holds every source group in order, cannot be removed, and 
     await expect(tiles(page)).toHaveCount(6);
     assert.deepEqual(errors, []);
 });
+
+test('drop-down windows in the preview pin open and resize per tab and group, and saving keeps them', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const id of ['motion', 'looks', 'control']) await longDrag(page, sourceTile(page, id), area(page));
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const windowOf = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] .tw-bpe-preview-window`);
+    const keys = await preview.locator('.tw-bpe-preview-auto').evaluateAll(items => items.map(item => (item as HTMLElement).dataset.key!));
+    assert.equal(keys.length, 3);
+    // A click opens a group's window with its blocks; opening another closes it unless it is pinned.
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[0]}"] .tw-bpe-preview-button`).click();
+    await expect(windowOf(keys[0])).toContainText('move');
+    await windowOf(keys[0]).getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(windowOf(keys[0])).toHaveAttribute('data-pinned', 'true');
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[1]}"] .tw-bpe-preview-button`).click();
+    await expect(windowOf(keys[1])).toBeVisible();
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[2]}"] .tw-bpe-preview-button`).click();
+    await expect(windowOf(keys[1])).toHaveCount(0);
+    await expect(windowOf(keys[0])).toBeVisible();
+    // Its bottom-right corner resizes it.
+    const before = (await windowOf(keys[0]).boundingBox())!;
+    const handle = (await windowOf(keys[0]).locator('.tw-bpe-window-resize').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 90, handle.y + 60, {steps: 6});
+    await page.mouse.up();
+    const after = (await windowOf(keys[0]).boundingBox())!;
+    assert.ok(Math.abs(after.width - (before.width + 90 - handle.width / 2)) < 4, `width ${before.width} → ${after.width}`);
+    assert.ok(after.height > before.height + 40);
+    await shot(page, '10-preview-windows');
+    // Another tab has windows of its own.
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    await longDrag(page, sourceTile(page, 'motion'), area(page));
+    await expect(preview.locator('.tw-bpe-preview-window')).toHaveCount(0);
+
+    await editor.locator('.dv-tab').nth(1).click();
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    // The pinned group stays open in the palette, at the width it was given.
+    const list = page.locator('svg[data-kept-open-flyout="motion"]');
+    await expect(list).toBeVisible();
+    assert.ok(Math.abs((await list.boundingBox())!.width - Math.round(after.width)) < 3);
+    // Opened again, the tab's window is still pinned and sized.
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    await expect(windowOf(keys[0])).toHaveAttribute('data-pinned', 'true');
+    assert.ok(Math.abs((await windowOf(keys[0]).boundingBox())!.width - after.width) < 3);
+    // Unpinned, it closes once another opens.
+    await windowOf(keys[0]).getByRole('button', {name: 'Let this window close'}).click();
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[1]}"] .tw-bpe-preview-button`).click();
+    await expect(windowOf(keys[0])).toHaveCount(0);
+    assert.deepEqual(errors, []);
+});

@@ -114,3 +114,16 @@ test('an extension added from the library joins the shown layout, and nothing ch
     app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
     assert.deepEqual(refs(app), ['events', 'pen']);
 });
+
+test('the drop-down windows pinned and resized in the editor are saved with the project, per palette and group', t => {
+    const app = fixture();
+    t.after(app.stop);
+    app.slice.applyFolderUpdate({version: 1, layouts: {active: 'story', layouts: [
+        {id: 'default', name: 'Standard', items: [], builtin: true, windows: {'default:looks': {width: 200}}},
+        {id: 'story', name: 'Story', items: [{kind: 'group', key: 'a', ref: 'events', mode: 'auto'}],
+            windows: {a: {pinned: true, width: 180, height: 120}}}
+    ]}});
+    const saved = app.slice.capture().layouts.layouts;
+    assert.deepEqual(saved.find(layout => layout.id === 'story').windows, {a: {pinned: true, width: 180, height: 120}});
+    assert.deepEqual(saved.find(layout => layout.id === 'default').windows, {'default:looks': {width: 200}});
+});

@@ -370,6 +370,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 .filter(category => applied.pinned.has(category.id_) && !applied.folders.has(category.id_) &&
                     !groups.isGroup(category.id_) && groups.shownAs(category.id_) === category.id_),
             contents: category => [categoryLabel(category)].concat((category as any).getContents()),
+            size: category => applied?.sizes.get(category.id_),
             isDragTowardWorkspace: delta => flyout.isDragTowardWorkspace(delta)
         });
         const getLocale = () => ScratchBlocks.ScratchMsgs.currentLocale_ || doc.documentElement.lang;
