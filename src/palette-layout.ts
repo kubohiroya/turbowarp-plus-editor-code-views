@@ -40,10 +40,24 @@ export interface PaletteLayoutSeparator {
 
 export type PaletteLayoutItem = PaletteLayoutGroup | PaletteLayoutFolder | PaletteLayoutSeparator;
 
+/**
+ * The size the drop-down window of a group or folder was given in the editor's preview by dragging its bottom-right
+ * corner, in CSS pixels. Whether the window is pinned open is the item's mode: `open` is pinned.
+ */
+export interface PaletteWindowState {
+    width?: number;
+    height?: number;
+}
+
+/** The smallest and largest a window may be made. */
+export const paletteWindowSize = {min: 60, max: 1200};
+
 export interface PaletteLayout {
     id: string;
     name: string;
     items: PaletteLayoutItem[];
+    /** The drop-down windows' states, by the key of the item each opens from; the default layout's keys are `default:<group>`. */
+    windows?: Record<string, PaletteWindowState>;
     /**
      * Whether this is the default layout, which cannot be removed and always holds every block group in the order of
      * the editor's source panel; its own `items` are not used (see {@link materializePaletteLayout}).
@@ -84,9 +98,19 @@ export function materializePaletteLayout(layout: PaletteLayout, groups: readonly
 
 /** A copy of a layout under a new ID and name, every item with a new key, that can be edited and removed. */
 export function duplicatePaletteLayout(layout: PaletteLayout, name: string): PaletteLayout {
+    const keys = new Map<string, string>();
+    const fresh = (key: string) => {
+        const next = newLayoutKey();
+        keys.set(key, next);
+        return next;
+    };
     const rekey = <T extends PaletteLayoutItem>(item: T): T => item.kind === 'folder' ?
-        {...item, key: newLayoutKey(), items: item.items.map(rekey)} : {...item, key: newLayoutKey()};
-    return {id: newLayoutKey('l'), name, items: structuredClone(layout.items).map(rekey)};
+        {...item, key: fresh(item.key), items: item.items.map(rekey)} : {...item, key: fresh(item.key)};
+    const copy: PaletteLayout = {id: newLayoutKey('l'), name, items: structuredClone(layout.items).map(rekey)};
+    const windows = Object.entries(layout.windows ?? {}).filter(([key]) => keys.has(key))
+        .map(([key, state]) => [keys.get(key)!, {...state}] as const);
+    if (windows.length) copy.windows = Object.fromEntries(windows);
+    return copy;
 }
 
 /** The layouts of a project, the one the palette shows, and the order of the editor's source panel. */
@@ -139,6 +163,32 @@ function parseItem(value: unknown, keys: Set<string>): PaletteLayoutItem | undef
     return parseGroup(value, keys);
 }
 
+const windowLength = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ?
+    Math.round(Math.min(paletteWindowSize.max, Math.max(paletteWindowSize.min, value))) : undefined;
+
+/** A window state with only what is set, or nothing when nothing is. */
+function cleanWindow(value: unknown): PaletteWindowState | undefined {
+    if (!isRecord(value)) return undefined;
+    const state: PaletteWindowState = {};
+    const width = windowLength(value.width);
+    const height = windowLength(value.height);
+    if (width !== undefined) state.width = width;
+    if (height !== undefined) state.height = height;
+    return Object.keys(state).length ? state : undefined;
+}
+
+/** The layout with the window of an item changed; what `change` sets to `undefined` is cleared. */
+export function setLayoutWindow(layout: PaletteLayout, key: string, change: Partial<Record<keyof PaletteWindowState, unknown>>):
+    PaletteLayout {
+    const windows = {...layout.windows};
+    const state = cleanWindow({...windows[key], ...change});
+    if (state) windows[key] = state;
+    else delete windows[key];
+    const next: PaletteLayout = {...layout, windows};
+    if (!Object.keys(windows).length) delete next.windows;
+    return next;
+}
+
 /** Takes saved layouts, leaving out what is not well formed. A value that is not saved layouts gives none. */
 export function parsePaletteLayouts(value: unknown): SavedPaletteLayouts | undefined {
     if (!isRecord(value) || !Array.isArray(value.layouts)) return undefined;
@@ -152,6 +202,13 @@ export function parsePaletteLayouts(value: unknown): SavedPaletteLayouts | undef
             .filter((item): item is PaletteLayoutItem => !!item) : [];
         const layout: PaletteLayout = {id, name: text(entry.name) ?? '', items};
         if (entry.builtin === true && !layouts.some(item => item.builtin)) layout.builtin = true;
+        if (isRecord(entry.windows)) {
+            const windows = Object.entries(entry.windows).flatMap(([key, state]) => {
+                const clean = cleanWindow(state);
+                return clean ? [[key, clean] as const] : [];
+            });
+            if (windows.length) layout.windows = Object.fromEntries(windows);
+        }
         layouts.push(layout);
     }
     const saved: SavedPaletteLayouts = {layouts};
@@ -336,6 +393,8 @@ export interface AppliedPaletteLayout {
     separatorsBefore: (string | null)[];
     /** The folders' categories. */
     folders: Set<string>;
+    /** The sizes set for the categories' windows. */
+    sizes: Map<string, {width?: number; height?: number}>;
 }
 
 const isCategory = (node: Node): node is Element => node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'category';
@@ -365,7 +424,17 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
     const referenced = new Set(layout.items.flatMap(item => item.kind === 'group' ? [item.ref] :
         item.kind === 'folder' ? item.items.map(group => group.ref) : []));
     const uses = new Map<string, number>();
-    const applied: AppliedPaletteLayout = {pinned: new Set(), placed: new Map(), separatorsBefore: [], folders: new Set()};
+    const applied: AppliedPaletteLayout = {pinned: new Set(), placed: new Map(), separatorsBefore: [], folders: new Set(),
+        sizes: new Map()};
+    // An item pinned open stays open in the palette, at the size its window was given in the preview.
+    const place = (id: string, item: PaletteLayoutGroup | PaletteLayoutFolder) => {
+        applied.placed.set(id, item.key);
+        const window = layout.windows?.[item.key];
+        if (item.mode === 'open') applied.pinned.add(id);
+        if (window?.width !== undefined || window?.height !== undefined) {
+            applied.sizes.set(id, {width: window.width, height: window.height});
+        }
+    };
     const top: Element[] = [];
     let separatorPending = false;
     const take = (group: PaletteLayoutGroup): Element | undefined => {
@@ -387,8 +456,7 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
         }
         const id = category.getAttribute('id')!;
         if (group.label) category.setAttribute('name', group.label);
-        applied.placed.set(id, group.key);
-        if (group.mode === 'open') applied.pinned.add(id);
+        place(id, group);
         return category;
     };
     const push = (category: Element) => {
@@ -416,8 +484,7 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
         folder.setAttribute('secondaryColour', folderColor);
         folder.append(...members);
         applied.folders.add(id);
-        applied.placed.set(id, item.key);
-        if (item.mode === 'open') applied.pinned.add(id);
+        place(id, item);
         push(folder);
     }
     if (separatorPending) applied.separatorsBefore.push(null);

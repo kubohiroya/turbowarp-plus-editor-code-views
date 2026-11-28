@@ -173,6 +173,8 @@ export interface PaletteCategoryGroupsOptions {
     order?(): PaletteGroupsOrder | undefined;
     /** The locale the pin buttons are labelled in. By default, the document's language. */
     locale?(): string;
+    /** Whether a press there keeps the child palettes open, as one inside them does: lists shown over them, say. */
+    inside?(node: Node | null): boolean;
 }
 
 /** The part of a {@link PaletteOrder} the child palettes use. */
@@ -222,6 +224,8 @@ export interface PaletteCategoryGroupsController {
     syncButtons(openId: string | null): void;
     /** Whether the node is in a child palette. */
     contains(node: Node | null): boolean;
+    /** The members' entries in the open child palettes, outermost first, each with the child palette it is in. */
+    entries(): {id: string; entry: HTMLElement; popup: HTMLElement}[];
     close(): void;
     dispose(): void;
 }
@@ -237,7 +241,8 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
     let groups: PaletteGroups = {members: new Map(), withOwnContents: new Set()};
     const parentOf = new Map<string, string>();
     // The open child palettes, outermost first, with the icon each opened from.
-    const stack: {id: string; anchor: HTMLElement; popup: HTMLElement; reorders: {dispose(): void}[]}[] = [];
+    const stack: {id: string; anchor: HTMLElement; popup: HTMLElement; reorders: {dispose(): void}[];
+        entries: {id: string; entry: HTMLElement}[]}[] = [];
     // The order members were dragged into, by group, kept while the toolbox is drawn again.
     const ownOrder = createPaletteOrder();
     const memberOrder = () => options.order?.() ?? ownOrder;
@@ -452,8 +457,10 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
         // The entries of each group's members shown here: the group's own, and those of pinned member groups.
         const shown = new Map<string, HTMLElement[]>([[group.id_, []]]);
         // A pinned member group is followed by its own members, here rather than in a child palette of its own.
+        const listed: {id: string; entry: HTMLElement}[] = [];
         const add = (member: PaletteCategory, groupId: string) => {
             const entry = createEntry(member, depth + 1);
+            listed.push({id: member.id_, entry});
             shown.get(groupId)!.push(entry);
             popup.append(entry);
             if (!isPinned(member.id_)) return;
@@ -474,7 +481,7 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
                 open(group, anchor, depth, false);
                 options.onReorder?.();
             }, {horizontal: options.horizontal, area: entry => entry})) : [];
-        stack.push({id: group.id_, anchor, popup, reorders});
+        stack.push({id: group.id_, anchor, popup, reorders, entries: listed});
         options.onChange?.();
         if (focus) (popup.firstElementChild as HTMLElement | null)?.focus();
     };
@@ -599,7 +606,7 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
     const onPointerDown = (event: PointerEvent) => {
         if (!stack.length) return;
         const target = event.target as Node | null;
-        if (contains(target) || stack[0].anchor.contains(target)) return;
+        if (contains(target) || stack[0].anchor.contains(target) || options.inside?.(target)) return;
         close();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -710,6 +717,8 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
             }
         },
         contains,
+        entries: () => stack.flatMap(({popup, entries}) => entries.filter(({entry}) => entry.isConnected)
+            .map(({id, entry}) => ({id, entry, popup}))),
         close,
         dispose() {
             close();

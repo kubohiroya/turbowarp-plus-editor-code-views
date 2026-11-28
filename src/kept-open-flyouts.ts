@@ -4,7 +4,8 @@
  * always open gets a Scratch Blocks flyout of its own, right under its icon, whose blocks drag into the workspace as
  * the palette's do. Space is added after its icon up to the width of its list, so the icons after it move along and no
  * two lists overlap. Groups that open and close by themselves keep using the palette's own flyout, drawn over
- * these lists.
+ * these lists. A group kept open inside a folder's child palette gets its list under its entry there, while the child
+ * palette is open.
  */
 
 /** The part of a Scratch Blocks toolbox category the lists use. */
@@ -14,24 +15,40 @@ export interface KeptOpenCategory {
     getContents(): unknown;
 }
 
+/** Where a list is shown: under `anchor` (the category's own icon by default), from the bottom of `below`. */
+export interface KeptOpenPlace {
+    category: KeptOpenCategory;
+    /** The icon the list hangs under and makes room after; the category's own by default. */
+    anchor?: HTMLElement;
+    /** What the list starts under; the menu by default. */
+    below?: HTMLElement;
+}
+
 export interface KeptOpenFlyoutsOptions {
     blocks: any;
     workspace: any;
     /** The palette's own flyout, which stays drawn over the lists. */
     panel: Element;
     menu: HTMLElement;
-    /** The categories to keep open now, in the menu's order, or none while the palette is not horizontal. */
-    categories(): KeptOpenCategory[];
+    /**
+     * The categories to keep open now, in the menu's order, or none while the palette is not horizontal; each may say
+     * where its list goes.
+     */
+    categories(): (KeptOpenCategory | KeptOpenPlace)[];
     /** What a list shows for a category: its heading and its blocks. */
     contents(category: KeptOpenCategory): unknown[];
     isDragTowardWorkspace(delta: {x: number; y: number}): boolean;
-    /** The narrowest and widest a list may be. */
+    /** The size set for a category's list in the block palette editor, which replaces the measured one. */
+    size?(category: KeptOpenCategory): {width?: number; height?: number} | undefined;
+    /** The narrowest and widest a list may be when it is measured. */
     minWidth?: number;
     maxWidth?: number;
 }
 
 interface Entry {
     category: KeptOpenCategory;
+    anchor: HTMLElement;
+    below?: HTMLElement;
     flyout: any;
     svg: SVGSVGElement;
     width: number;
@@ -39,7 +56,7 @@ interface Entry {
 
 const gap = 8;
 
-export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace,
+export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace, size,
     minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
     const entries = new Map<string, Entry>();
     let laying = false;
@@ -53,15 +70,16 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         }
     };
     const place = (entry: Entry) => {
-        const {flyout, svg, category} = entry;
+        const {flyout, svg, category, anchor} = entry;
         const container = svg.parentElement;
-        if (!container || !category.item_.isConnected) return;
+        if (!container || !anchor.isConnected) return;
         const bounds = container.getBoundingClientRect();
-        const item = category.item_.getBoundingClientRect();
-        const menuRect = menu.getBoundingClientRect();
+        const item = anchor.getBoundingClientRect();
+        const menuRect = (entry.below ?? menu).getBoundingClientRect();
         const left = item.left - bounds.left;
         const top = menuRect.bottom - bounds.top;
-        const height = Math.max(40, Math.min(contentHeight(flyout), bounds.bottom - menuRect.bottom - gap));
+        const wanted = size?.(category)?.height ?? contentHeight(flyout);
+        const height = Math.max(40, Math.min(wanted, bounds.bottom - menuRect.bottom - gap));
         flyout.width_ = entry.width;
         flyout.height_ = height;
         flyout.setBackgroundPath_(entry.width, height);
@@ -80,9 +98,10 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
             for (const entry of entries.values()) {
                 // The flyout measured its blocks when it was shown.
                 const measured = Math.ceil((entry.flyout.width_ || minWidth) + (entry.flyout.MARGIN ?? 8));
-                entry.width = Math.min(maxWidth, Math.max(minWidth, measured));
+                const set = size?.(entry.category)?.width;
+                entry.width = set ?? Math.min(maxWidth, Math.max(minWidth, measured));
                 // The icon keeps its own width and leads its list; the space after it makes room for the list.
-                const item = entry.category.item_;
+                const item = entry.anchor;
                 item.style.removeProperty('margin-inline-end');
                 item.style.marginInlineEnd = `${Math.max(0, entry.width + gap - item.offsetWidth)}px`;
             }
@@ -99,11 +118,11 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         const entry = entries.get(id);
         if (!entry) return;
         entries.delete(id);
-        entry.category.item_.style.removeProperty('margin-inline-end');
+        entry.anchor.style.removeProperty('margin-inline-end');
         entry.flyout.dispose();
         entry.svg.remove();
     };
-    const create = (category: KeptOpenCategory) => {
+    const create = ({category, anchor, below}: Required<Pick<KeptOpenPlace, 'anchor'>> & KeptOpenPlace) => {
         const flyout = new blocks.VerticalFlyout({
             parentWorkspace: workspace, RTL: workspace.RTL, horizontalLayout: false,
             toolboxPosition: workspace.options.toolboxPosition, pathToMedia: workspace.options.pathToMedia
@@ -114,7 +133,9 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         panel.parentNode!.insertBefore(svg, panel);
         flyout.init(workspace);
         flyout.isDragTowardWorkspace = isDragTowardWorkspace;
-        const entry: Entry = {category, flyout, svg, width: minWidth};
+        const entry: Entry = {category, anchor, below, flyout, svg, width: minWidth};
+        // Its scrollbar goes at the edge of its own width, not of the palette's flyout.
+        flyout.getWidth = () => entry.width;
         // The flyout lays itself out when it is shown or its blocks change; place it under its icon instead.
         flyout.position = () => {
             if (!laying) layout();
@@ -134,12 +155,19 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
     return {
         /** Makes the lists follow the categories to keep open, after the palette is drawn or changes mode. */
         sync() {
-            const wanted = workspace.isVisible?.() === false ? [] : categories();
-            const ids = new Set(wanted.map(category => category.id_));
+            const wanted = (workspace.isVisible?.() === false ? [] : categories()).map(place => 'category' in place ?
+                {...place, anchor: place.anchor ?? place.category.item_} : {category: place, anchor: place.item_});
+            const byId = new Map(wanted.map(place => [place.category.id_, place]));
             for (const [id, entry] of [...entries]) {
-                if (!ids.has(id) || !wanted.includes(entry.category)) remove(id);
+                const place = byId.get(id);
+                if (!place || place.category !== entry.category) remove(id);
+                else if (place.anchor !== entry.anchor) {
+                    entry.anchor.style.removeProperty('margin-inline-end');
+                    entry.anchor = place.anchor;
+                }
+                if (place && entries.has(id)) entry.below = place.below;
             }
-            for (const category of wanted) if (!entries.has(category.id_)) create(category);
+            for (const place of wanted) if (!entries.has(place.category.id_)) create(place);
             layout();
         },
         /** Puts the lists under their icons again, after the menu scrolls or resizes. */

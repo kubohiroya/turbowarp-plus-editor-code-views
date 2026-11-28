@@ -307,3 +307,190 @@ test('the default tab holds every source group in order, cannot be removed, and 
     await expect(tiles(page)).toHaveCount(6);
     assert.deepEqual(errors, []);
 });
+
+test('the preview\'s 📌 is the item\'s display, and a window\'s size is kept per tab and group', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const id of ['motion', 'looks', 'control']) await longDrag(page, sourceTile(page, id), area(page));
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const keys = await preview.locator('.tw-bpe-preview-auto').evaluateAll(items => items.map(item => (item as HTMLElement).dataset.key!));
+    assert.equal(keys.length, 3);
+    const dropdown = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] .tw-bpe-preview-window`);
+    const kept = (key: string) => preview.locator(`.tw-bpe-preview-kept[data-key="${key}"] .tw-bpe-preview-window`);
+    // A click opens a group's window with its blocks; opening another closes it.
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[0]}"] .tw-bpe-preview-button`).click();
+    await expect(dropdown(keys[0])).toContainText('move');
+    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[1]}"] .tw-bpe-preview-button`).click();
+    await expect(dropdown(keys[0])).toHaveCount(0);
+    // Its 📌 makes the group always open, as the grid's Display menu shows.
+    await dropdown(keys[1]).getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(tiles(page).nth(1)).toHaveAttribute('data-mode', 'open');
+    await expect(kept(keys[1])).toHaveAttribute('data-pinned', 'true');
+    await expect(kept(keys[1])).toContainText('show');
+    // And the grid's Display menu sets the 📌.
+    await tiles(page).nth(0).click({button: 'right'});
+    await editor.getByRole('menuitem', {name: 'Display'}).hover();
+    await editor.getByRole('menuitemradio', {name: 'Always open'}).click();
+    await expect(kept(keys[0]).getByRole('button', {name: 'Let this window close'})).toHaveAttribute('aria-pressed', 'true');
+    await kept(keys[1]).getByRole('button', {name: 'Let this window close'}).click();
+    await expect(tiles(page).nth(1)).toHaveAttribute('data-mode', 'auto');
+    await expect(kept(keys[1])).toHaveCount(0);
+    // A window's bottom-right corner resizes it.
+    const before = (await kept(keys[0]).boundingBox())!;
+    const handle = (await kept(keys[0]).locator('.tw-bpe-window-resize').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 90, handle.y + 60, {steps: 6});
+    await page.mouse.up();
+    const after = (await kept(keys[0]).boundingBox())!;
+    assert.ok(Math.abs(after.width - (before.width + 90 - handle.width / 2)) < 4, `width ${before.width} → ${after.width}`);
+    assert.ok(after.height > before.height + 40);
+    await shot(page, '10-preview-windows');
+    // The default tab offers no 📌, since its display cannot be changed.
+    await editor.locator('.dv-tab').first().click();
+    await preview.locator('.tw-bpe-preview-auto .tw-bpe-preview-button').first().click();
+    await expect(preview.locator('.tw-bpe-preview-window')).toHaveCount(1);
+    await expect(preview.locator('.tw-bpe-window-pin')).toHaveCount(0);
+
+    await editor.locator('.dv-tab').nth(1).click();
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    // The always-open group's list in the palette has the width it was given.
+    const list = page.locator('svg[data-kept-open-flyout="motion"]');
+    await expect(list).toBeVisible();
+    assert.ok(Math.abs((await list.boundingBox())!.width - Math.round(after.width)) < 3);
+    await expect(page.locator('svg[data-kept-open-flyout="looks"]')).toHaveCount(0);
+    // Opened again, the tab's window is still pinned and sized.
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    await expect(kept(keys[0])).toHaveAttribute('data-pinned', 'true');
+    assert.ok(Math.abs((await kept(keys[0]).boundingBox())!.width - after.width) < 3);
+    assert.deepEqual(errors, []);
+});
+
+test('in the preview, a folder and each group in it open, pin and resize, and saving keeps them', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    await editor.getByRole('button', {name: 'Add', exact: true}).click();
+    await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    const openFolder = editor.locator('.tw-bpe-tab-content:visible .tw-bpe-folder-open');
+    await longDrag(page, sourceTile(page, 'motion'), openFolder);
+    await longDrag(page, sourceTile(page, 'looks'), openFolder);
+    const members = openFolder.locator('.tw-bpe-tile');
+    await expect(members).toHaveCount(2);
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const folderKey = await preview.locator('.tw-bpe-preview-auto').first().getAttribute('data-key');
+    const folderWindow = preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-window`);
+    const member = (name: string) => folderWindow.locator('.tw-bpe-preview-auto, .tw-bpe-preview-kept')
+        .filter({has: page.locator(`.tw-bpe-preview-item[title="${name}"]`)});
+    // The folder opens its window; a group in it opens its own, and the folder stays open.
+    await preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-button`).click();
+    await expect(folderWindow).toBeVisible();
+    await member('Motion').locator('.tw-bpe-preview-button').click();
+    await expect(member('Motion').locator('.tw-bpe-preview-window')).toContainText('move');
+    await expect(folderWindow).toBeVisible();
+    // Opening the other group closes the first, still inside the open folder.
+    await member('Looks').locator('.tw-bpe-preview-button').click();
+    await expect(member('Motion').locator('.tw-bpe-preview-window')).toHaveCount(0);
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toContainText('show');
+    // The group's 📌 is its display in the folder, as the grid shows.
+    await member('Looks').locator('.tw-bpe-preview-window').getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(members.nth(1)).toHaveAttribute('data-mode', 'open');
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toHaveAttribute('data-pinned', 'true');
+    // Resized.
+    const looksWindow = member('Looks').locator('.tw-bpe-preview-window');
+    const handle = (await looksWindow.locator('.tw-bpe-window-resize').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 70, handle.y + 30, {steps: 5});
+    await page.mouse.up();
+    const width = (await looksWindow.boundingBox())!.width;
+    // The folder's 📌 keeps it open too.
+    await folderWindow.getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(editor.locator('.tw-bpe-tab-content:visible .tw-bpe-layout > .tw-bpe-grid > .tw-bpe-tile').first())
+        .toHaveAttribute('data-mode', 'open');
+    await shot(page, '11-folder-windows');
+
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+    // Opened again, the folder is open with its group pinned at its size.
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const openInPlace = preview.locator(`.tw-bpe-preview-open[data-key="${folderKey}"]`);
+    await expect(openInPlace).toHaveAttribute('data-pinned', 'true');
+    const kept = openInPlace.locator('.tw-bpe-preview-kept .tw-bpe-preview-window');
+    await expect(kept).toHaveAttribute('data-pinned', 'true');
+    assert.ok(Math.abs((await kept.boundingBox())!.width - width) < 3);
+    // Folded again from its 📌, the folder opens by itself and its group stays pinned inside.
+    await openInPlace.locator(':scope > .tw-bpe-window-pin').click();
+    await preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-button`).click();
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toHaveAttribute('data-pinned', 'true');
+    assert.deepEqual(errors, []);
+});
+
+test('a group kept open in a folder opens its block list, at its saved size, when the folder opens in the palette', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    await longDrag(page, sourceTile(page, 'control'), area(page));
+    await editor.getByRole('button', {name: 'Add', exact: true}).click();
+    await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    const openFolder = editor.locator('.tw-bpe-tab-content:visible .tw-bpe-folder-open');
+    for (const id of ['motion', 'looks']) await longDrag(page, sourceTile(page, id), openFolder);
+    await openFolder.locator('.tw-bpe-tile').nth(1).click({button: 'right'});
+    await editor.getByRole('menuitem', {name: 'Display'}).hover();
+    await editor.getByRole('menuitemradio', {name: 'Always open'}).click();
+    // Sized in the preview.
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    await preview.locator('.tw-bpe-preview-auto[data-key] > .tw-bpe-preview-button').filter({hasText: 'Folder'}).click();
+    const window = preview.locator('.tw-bpe-preview-kept .tw-bpe-preview-window');
+    await expect(window).toContainText('show');
+    const before = (await window.boundingBox())!;
+    await window.locator('.tw-bpe-window-resize').scrollIntoViewIfNeeded();
+    const handle = (await window.locator('.tw-bpe-window-resize').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 120, handle.y + 50, {steps: 5});
+    await page.mouse.up();
+    const size = (await window.boundingBox())!;
+    assert.ok(size.width > before.width + 80, `resized from ${before.width} to ${size.width}`);
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+
+    const list = page.locator('svg[data-kept-open-flyout="looks"]');
+    await expect(list).toHaveCount(0);
+    // Opening the folder opens Looks's list under its entry, at its size; Motion stays closed.
+    await page.locator('[class*="scratchCategoryId-tw-layout-folder-"]').first().click();
+    const entry = page.locator('[data-palette-group-item="looks"]');
+    await expect(entry).toBeVisible();
+    await expect(list).toBeVisible();
+    await expect(list).toContainText('show');
+    await expect(page.locator('svg[data-kept-open-flyout="motion"]')).toHaveCount(0);
+    const [box, at, popup, motion] = await Promise.all([list.boundingBox(), entry.boundingBox(),
+        page.locator('[data-palette-group-popup]').boundingBox(), page.locator('[data-palette-group-item="motion"]').boundingBox()]);
+    assert.ok(Math.abs(box!.x - at!.x) < 2, 'the list is under its entry');
+    assert.ok(box!.y >= popup!.y + popup!.height - 1, 'the list starts under the child palette');
+    assert.ok(Math.abs(box!.width - Math.round(size.width)) < 3, `width ${box!.width} for ${size.width}`);
+    assert.ok(motion!.x + motion!.width <= box!.x + 1 || motion!.x >= box!.x + box!.width, 'no other entry is under the list');
+    await shot(page, '12-folder-kept-open');
+    // Its list is shorter than its blocks, so it scrolls, with its scrollbar at its own right edge.
+    const bar = (await page.evaluate(() => [...document.querySelectorAll('.blocklyFlyoutScrollbar')]
+        .map(item => item.getBoundingClientRect()).filter(rect => rect.width).map(rect => rect.right)));
+    assert.ok(bar.some(right => Math.abs(right - (box!.x + box!.width)) < 4), `scrollbar ends at ${bar}, list at ${box!.x + box!.width}`);
+    // A block drags out of it, and the folder stays open.
+    const block = list.locator('.blocklyDraggable').first();
+    const from = (await block.boundingBox())!;
+    await page.mouse.move(from.x + 8, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(700, 500, {steps: 12});
+    await page.mouse.up();
+    await expect.poll(() => page.evaluate(() => (globalThis as any).palette.host.workspace.getTopBlocks()
+        .map((item: any) => item.type))).toContain('looks_show');
+    await expect(entry).toBeVisible();
+    // Closing the folder closes the list.
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    assert.deepEqual(errors, []);
+});
