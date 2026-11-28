@@ -41,11 +41,10 @@ export interface PaletteLayoutSeparator {
 export type PaletteLayoutItem = PaletteLayoutGroup | PaletteLayoutFolder | PaletteLayoutSeparator;
 
 /**
- * How the drop-down window of a group or folder is shown, as set in the editor's preview: pinned open, and the size its
- * bottom-right corner was dragged to, in CSS pixels.
+ * The size the drop-down window of a group or folder was given in the editor's preview by dragging its bottom-right
+ * corner, in CSS pixels. Whether the window is pinned open is the item's mode: `open` is pinned.
  */
 export interface PaletteWindowState {
-    pinned?: boolean;
     width?: number;
     height?: number;
 }
@@ -171,7 +170,6 @@ const windowLength = (value: unknown) => typeof value === 'number' && Number.isF
 function cleanWindow(value: unknown): PaletteWindowState | undefined {
     if (!isRecord(value)) return undefined;
     const state: PaletteWindowState = {};
-    if (value.pinned === true) state.pinned = true;
     const width = windowLength(value.width);
     const height = windowLength(value.height);
     if (width !== undefined) state.width = width;
@@ -428,11 +426,11 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
     const uses = new Map<string, number>();
     const applied: AppliedPaletteLayout = {pinned: new Set(), placed: new Map(), separatorsBefore: [], folders: new Set(),
         sizes: new Map()};
-    // A window pinned in the preview stays open in the palette, at the size it was given.
+    // An item pinned open stays open in the palette, at the size its window was given in the preview.
     const place = (id: string, item: PaletteLayoutGroup | PaletteLayoutFolder) => {
         applied.placed.set(id, item.key);
         const window = layout.windows?.[item.key];
-        if (item.mode === 'open' || window?.pinned) applied.pinned.add(id);
+        if (item.mode === 'open') applied.pinned.add(id);
         if (window?.width !== undefined || window?.height !== undefined) {
             applied.sizes.set(id, {width: window.width, height: window.height});
         }
@@ -543,11 +541,7 @@ export function layoutPaletteOrder(base: PaletteOrder, {layout, applied, change}
         isPinned: groupId => applied()?.placed.has(groupId) ? applied()!.pinned.has(groupId) : base.isPinned(groupId),
         setPinned(groupId, pinned) {
             const found = placedItem(groupId);
-            if (found) {
-                const item = itemAt(found.current, found.path)!;
-                change(setLayoutWindow(updateLayoutItem(found.current, found.path, {mode: pinned ? 'open' : 'auto'}),
-                    item.key, {pinned: undefined}));
-            }
+            if (found) change(updateLayoutItem(found.current, found.path, {mode: pinned ? 'open' : 'auto'}));
             else base.setPinned(groupId, pinned);
         }
     };

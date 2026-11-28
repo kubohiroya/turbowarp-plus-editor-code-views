@@ -308,55 +308,62 @@ test('the default tab holds every source group in order, cannot be removed, and 
     assert.deepEqual(errors, []);
 });
 
-test('drop-down windows in the preview pin open and resize per tab and group, and saving keeps them', async () => {
+test('the preview\'s 📌 is the item\'s display, and a window\'s size is kept per tab and group', async () => {
     const {page, errors} = await open();
     await page.getByRole('button', {name: 'Open the block palette editor'}).click();
     const editor = editorOf(page);
     await editor.getByRole('button', {name: 'Add a palette'}).click();
     for (const id of ['motion', 'looks', 'control']) await longDrag(page, sourceTile(page, id), area(page));
     const preview = editor.locator('.tw-bpe-preview-palette');
-    const windowOf = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] .tw-bpe-preview-window`);
     const keys = await preview.locator('.tw-bpe-preview-auto').evaluateAll(items => items.map(item => (item as HTMLElement).dataset.key!));
     assert.equal(keys.length, 3);
-    // A click opens a group's window with its blocks; opening another closes it unless it is pinned.
+    const dropdown = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] .tw-bpe-preview-window`);
+    const kept = (key: string) => preview.locator(`.tw-bpe-preview-kept[data-key="${key}"] .tw-bpe-preview-window`);
+    // A click opens a group's window with its blocks; opening another closes it.
     await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[0]}"] .tw-bpe-preview-button`).click();
-    await expect(windowOf(keys[0])).toContainText('move');
-    await windowOf(keys[0]).getByRole('button', {name: 'Keep this window open'}).click();
-    await expect(windowOf(keys[0])).toHaveAttribute('data-pinned', 'true');
+    await expect(dropdown(keys[0])).toContainText('move');
     await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[1]}"] .tw-bpe-preview-button`).click();
-    await expect(windowOf(keys[1])).toBeVisible();
-    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[2]}"] .tw-bpe-preview-button`).click();
-    await expect(windowOf(keys[1])).toHaveCount(0);
-    await expect(windowOf(keys[0])).toBeVisible();
-    // Its bottom-right corner resizes it.
-    const before = (await windowOf(keys[0]).boundingBox())!;
-    const handle = (await windowOf(keys[0]).locator('.tw-bpe-window-resize').boundingBox())!;
+    await expect(dropdown(keys[0])).toHaveCount(0);
+    // Its 📌 makes the group always open, as the grid's Display menu shows.
+    await dropdown(keys[1]).getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(tiles(page).nth(1)).toHaveAttribute('data-mode', 'open');
+    await expect(kept(keys[1])).toHaveAttribute('data-pinned', 'true');
+    await expect(kept(keys[1])).toContainText('show');
+    // And the grid's Display menu sets the 📌.
+    await tiles(page).nth(0).click({button: 'right'});
+    await editor.getByRole('menuitem', {name: 'Display'}).hover();
+    await editor.getByRole('menuitemradio', {name: 'Always open'}).click();
+    await expect(kept(keys[0]).getByRole('button', {name: 'Let this window close'})).toHaveAttribute('aria-pressed', 'true');
+    await kept(keys[1]).getByRole('button', {name: 'Let this window close'}).click();
+    await expect(tiles(page).nth(1)).toHaveAttribute('data-mode', 'auto');
+    await expect(kept(keys[1])).toHaveCount(0);
+    // A window's bottom-right corner resizes it.
+    const before = (await kept(keys[0]).boundingBox())!;
+    const handle = (await kept(keys[0]).locator('.tw-bpe-window-resize').boundingBox())!;
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
     await page.mouse.move(handle.x + 90, handle.y + 60, {steps: 6});
     await page.mouse.up();
-    const after = (await windowOf(keys[0]).boundingBox())!;
+    const after = (await kept(keys[0]).boundingBox())!;
     assert.ok(Math.abs(after.width - (before.width + 90 - handle.width / 2)) < 4, `width ${before.width} → ${after.width}`);
     assert.ok(after.height > before.height + 40);
     await shot(page, '10-preview-windows');
-    // Another tab has windows of its own.
-    await editor.getByRole('button', {name: 'Add a palette'}).click();
-    await longDrag(page, sourceTile(page, 'motion'), area(page));
-    await expect(preview.locator('.tw-bpe-preview-window')).toHaveCount(0);
+    // The default tab offers no 📌, since its display cannot be changed.
+    await editor.locator('.dv-tab').first().click();
+    await preview.locator('.tw-bpe-preview-auto .tw-bpe-preview-button').first().click();
+    await expect(preview.locator('.tw-bpe-preview-window')).toHaveCount(1);
+    await expect(preview.locator('.tw-bpe-window-pin')).toHaveCount(0);
 
     await editor.locator('.dv-tab').nth(1).click();
     await editor.getByRole('button', {name: 'Save and close'}).click();
-    // The pinned group stays open in the palette, at the width it was given.
+    // The always-open group's list in the palette has the width it was given.
     const list = page.locator('svg[data-kept-open-flyout="motion"]');
     await expect(list).toBeVisible();
     assert.ok(Math.abs((await list.boundingBox())!.width - Math.round(after.width)) < 3);
+    await expect(page.locator('svg[data-kept-open-flyout="looks"]')).toHaveCount(0);
     // Opened again, the tab's window is still pinned and sized.
     await page.getByRole('button', {name: 'Open the block palette editor'}).click();
-    await expect(windowOf(keys[0])).toHaveAttribute('data-pinned', 'true');
-    assert.ok(Math.abs((await windowOf(keys[0]).boundingBox())!.width - after.width) < 3);
-    // Unpinned, it closes once another opens.
-    await windowOf(keys[0]).getByRole('button', {name: 'Let this window close'}).click();
-    await preview.locator(`.tw-bpe-preview-auto[data-key="${keys[1]}"] .tw-bpe-preview-button`).click();
-    await expect(windowOf(keys[0])).toHaveCount(0);
+    await expect(kept(keys[0])).toHaveAttribute('data-pinned', 'true');
+    assert.ok(Math.abs((await kept(keys[0]).boundingBox())!.width - after.width) < 3);
     assert.deepEqual(errors, []);
 });

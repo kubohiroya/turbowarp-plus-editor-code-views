@@ -788,7 +788,8 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                 <div className="tw-bpe-preview-canvas">
                     <PalettePreview layout={layout} groups={this.props.groups} horizontal={this.props.horizontal}
                         text={text} label={item => this.itemLabel(item)}
-                        onWindow={(key, change) => layout && this.updateLayout(layout.id, current => setLayoutWindow(current, key, change))} />
+                        onWindow={(key, change) => layout && this.updateLayout(layout.id, current => setLayoutWindow(current, key, change))}
+                        onMode={layout && !layout.builtin ? (key, mode) => this.changeItem(layout.id, key, {mode}) : undefined} />
                 </div>
             </section>
         );
@@ -986,14 +987,24 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     }
 }
 
+/** The 📌 of an item: pressed while it is always open; pressing it switches between always open and opening by itself. */
+function PinButton({pinned, text, onPin}: {pinned: boolean; text: Text; onPin(): void}) {
+    return <button type="button" className="tw-bpe-window-pin" aria-pressed={pinned} title={pinned ? text.unpin : text.pin}
+        aria-label={pinned ? text.unpin : text.pin} onClick={event => {
+            event.stopPropagation();
+            onPin();
+        }}>📌</button>;
+}
+
 /**
- * A drop-down window of the preview: what a group or folder opens. It can be pinned to stay open and resized by
- * dragging its bottom-right corner; both are kept in the layout.
+ * A drop-down window of the preview: what a group or folder opens. Its 📌 is the item's display, pinned while always
+ * open, and dragging its bottom-right corner resizes it; the size is kept in the layout.
  */
-function PreviewWindow({className, state, pinnable, text, onChange, children}: {
+function PreviewWindow({className, state, pinned, onPin, text, onChange, children}: {
     className: string;
     state?: PaletteWindowState;
-    pinnable: boolean;
+    pinned: boolean;
+    onPin?(): void;
     text: Text;
     onChange?(change: Partial<Record<keyof PaletteWindowState, unknown>>): void;
     children: React.ReactNode;
@@ -1027,16 +1038,9 @@ function PreviewWindow({className, state, pinnable, text, onChange, children}: {
         handle.addEventListener('pointerup', end);
         handle.addEventListener('pointercancel', end);
     };
-    const pinned = !!state?.pinned;
     return <span ref={ref} className={`tw-bpe-preview-window ${className}`} role="group" data-pinned={pinned || undefined}
         data-sized={width !== undefined || undefined} style={{width, height}}>
-        {pinnable && (
-            <button type="button" className="tw-bpe-window-pin" aria-pressed={pinned} title={pinned ? text.unpin : text.pin}
-                aria-label={pinned ? text.unpin : text.pin} onClick={event => {
-                    event.stopPropagation();
-                    onChange?.({pinned: pinned ? undefined : true});
-                }}>📌</button>
-        )}
+        {onPin && <PinButton pinned={pinned} text={text} onPin={onPin} />}
         <span className="tw-bpe-window-body">{children}</span>
         <span className="tw-bpe-window-resize" aria-label={text.resizeWindow} title={text.resizeWindow}
             onPointerDown={startResize} onClick={event => event.stopPropagation()} />
@@ -1046,15 +1050,18 @@ function PreviewWindow({className, state, pinnable, text, onChange, children}: {
 /**
  * The palette a layout makes, drawn like the block palette: a row (or column) of group icons, always-open groups and
  * folders with their members beside them, separators, and the drop-down windows that open from the other groups and
- * folders, which can be pinned open and resized. The palette's frame can be resized to see how it wraps.
+ * folders. A window's 📌 makes its item always open, as the grid's “Display” menu does, and its corner resizes it.
+ * The palette's frame can be resized to see how it wraps.
  */
-export function PalettePreview({layout, groups, horizontal, text, label, onWindow}: {
+export function PalettePreview({layout, groups, horizontal, text, label, onWindow, onMode}: {
     layout?: PaletteLayout;
     groups: readonly PaletteSourceGroup[];
     horizontal: boolean;
     text: Text;
     label(item: PaletteLayoutItem): string;
     onWindow?(key: string, change: Partial<Record<keyof PaletteWindowState, unknown>>): void;
+    /** Sets an item's display; without it, as for the default palette, the 📌 is not offered. */
+    onMode?(key: string, mode: PaletteLayoutMode): void;
 }) {
     const [openKey, setOpenKey] = React.useState<string | null>(null);
     if (!layout || !layout.items.some(item => item.kind !== 'separator')) {
@@ -1075,24 +1082,36 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
             {extra}
         </span>
     );
-    const windowOf = (key: string) => layout.windows?.[key];
-    const isOpen = (key: string) => openKey === key || !!windowOf(key)?.pinned;
     const toggle = (key: string) => setOpenKey(current => current === key ? null : key);
-    const windowNode = (key: string, className: string, content: React.ReactNode, pinnable = true) => (
-        <PreviewWindow key={`${key}-window`} className={className} state={windowOf(key)} pinnable={pinnable} text={text}
-            onChange={onWindow && (change => onWindow(key, change))}>{content}</PreviewWindow>
+    const pin = (item: PaletteLayoutGroup | PaletteLayoutFolder) => onMode && (() => {
+        if (item.mode === 'open') setOpenKey(null);
+        onMode(item.key, item.mode === 'open' ? 'auto' : 'open');
+    });
+    const windowNode = (item: PaletteLayoutGroup | PaletteLayoutFolder, className: string, content: React.ReactNode) => (
+        <PreviewWindow key={`${item.key}-window`} className={className} state={layout.windows?.[item.key]}
+            pinned={item.mode === 'open'} onPin={pin(item)} text={text}
+            onChange={onWindow && (change => onWindow(item.key, change))}>{content}</PreviewWindow>
     );
     const blockList = (group: PaletteSourceGroup | undefined) => (group?.blocks ?? []).map((block, index) => (
         <span key={index} className="tw-bpe-preview-block" style={{background: groupColor(group)}}>{block}</span>
     ));
-    /** An icon that opens a drop-down window, open while chosen or pinned. */
-    const dropdown = (key: string, button: React.ReactNode, content: React.ReactNode, className = 'tw-bpe-preview-popup') => (
-        <span key={key} className="tw-bpe-preview-auto" data-key={key}>
-            <button type="button" className="tw-bpe-preview-button" aria-expanded={isOpen(key)}
-                onClick={() => toggle(key)}>{button}</button>
-            {isOpen(key) && windowNode(key, className, content)}
-        </span>
-    );
+    /** An icon that opens a drop-down window, open while chosen or while the item is always open. */
+    const dropdown = (item: PaletteLayoutGroup | PaletteLayoutFolder, button: React.ReactNode, content: React.ReactNode,
+        className = 'tw-bpe-preview-popup') => {
+        const open = openKey === item.key || item.mode === 'open';
+        return <span key={item.key} className="tw-bpe-preview-auto" data-key={item.key}>
+            <button type="button" className="tw-bpe-preview-button" aria-expanded={open}
+                onClick={() => item.mode !== 'open' && toggle(item.key)}>{button}</button>
+            {open && windowNode(item, className, content)}
+        </span>;
+    };
+    /** An always-open group or folder with its members beside it, as the palette draws it, and its 📌 to fold it. */
+    const inPlace = (item: PaletteLayoutGroup | PaletteLayoutFolder, kind: string, content: React.ReactNode) => {
+        const onPin = pin(item);
+        return <span key={item.key} className="tw-bpe-preview-open" data-kind={kind} data-key={item.key} data-pinned="true">
+            {content}{onPin && <PinButton pinned text={text} onPin={onPin} />}
+        </span>;
+    };
     const groupNode = (item: PaletteLayoutGroup, inPalette = true) => {
         const group = byId(item.ref);
         const name = label(item);
@@ -1103,19 +1122,15 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
             if (horizontal && item.mode === 'open') {
                 return <span key={item.key} className="tw-bpe-preview-kept" data-key={item.key}>
                     {entry(group, name, 'self')}
-                    {windowNode(item.key, 'tw-bpe-preview-kept-blocks', blockList(group), false)}
+                    {windowNode(item, 'tw-bpe-preview-kept-blocks', blockList(group))}
                 </span>;
             }
-            return dropdown(item.key, entry(group, name, 'self', <span className="tw-bpe-mode">▾</span>), blockList(group),
+            return dropdown(item, entry(group, name, 'self', <span className="tw-bpe-mode">▾</span>), blockList(group),
                 'tw-bpe-preview-popup tw-bpe-preview-blocks');
         }
         const members = nested.map(member => entry(member, member.name, `${item.key}-${member.id}`));
-        if (item.mode === 'open') {
-            return <span key={item.key} className="tw-bpe-preview-open" data-kind="group">
-                {entry(group, name, 'self')}{members}
-            </span>;
-        }
-        return dropdown(item.key, entry(group, name, 'self', <span className="tw-bpe-mode">▸</span>), members);
+        if (item.mode === 'open') return inPlace(item, 'group', <>{entry(group, name, 'self')}{members}</>);
+        return dropdown(item, entry(group, name, 'self', <span className="tw-bpe-mode">▸</span>), members);
     };
     const nodes = layout.items.map(item => {
         if (item.kind === 'separator') {
@@ -1130,11 +1145,9 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
             </span>;
         }
         if (item.mode === 'open') {
-            return <span key={item.key} className="tw-bpe-preview-open" data-kind="folder">
-                <span className="tw-bpe-preview-folder-label">📂 {label(item)}</span>{members}
-            </span>;
+            return inPlace(item, 'folder', <><span className="tw-bpe-preview-folder-label">📂 {label(item)}</span>{members}</>);
         }
-        return dropdown(item.key, <span className="tw-bpe-preview-item"><span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
+        return dropdown(item, <span className="tw-bpe-preview-item"><span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
             <span className="tw-bpe-preview-name">{label(item)}</span><span className="tw-bpe-mode">▸</span></span>, members);
     });
     return <div className="tw-bpe-preview-palette" data-orientation={horizontal ? 'horizontal' : 'vertical'} title={text.resize}>

@@ -2025,6 +2025,7 @@
 }
 
 .tw-bpe-preview-open {
+    position: relative;
     display: inline-flex;
     align-items: flex-start;
     gap: 0.15rem;
@@ -2413,4 +2414,8 @@
     touch-action: none;
     background: linear-gradient(135deg, transparent 0 45%, var(--tw-bpe-line) 45% 55%, transparent 55% 70%,
         var(--tw-bpe-line) 70% 80%, transparent 80%);
+}
+
+.tw-bpe-preview-open:has(> .tw-bpe-window-pin) {
+    padding-inline-end: 1.2rem;
 }
