@@ -366,9 +366,16 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         // The groups the shown layout keeps open each get a block list of their own under their icon.
         const kept = attachKeptOpenFlyouts({
             blocks: ScratchBlocks, workspace, panel, menu,
-            categories: () => !horizontal || detached || !applied ? [] : toolbox.categoryMenu_.categories_
-                .filter(category => applied.pinned.has(category.id_) && !applied.folders.has(category.id_) &&
-                    !groups.isGroup(category.id_) && groups.shownAs(category.id_) === category.id_),
+            categories: () => {
+                if (!horizontal || detached || !applied) return [];
+                const keep = category => category && applied.pinned.has(category.id_) && !applied.folders.has(category.id_) &&
+                    !groups.isGroup(category.id_);
+                // Those in the palette's row, then those in an open folder's child palette, under their entries there.
+                return [...toolbox.categoryMenu_.categories_.filter(category => keep(category) &&
+                    groups.shownAs(category.id_) === category.id_),
+                ...groups.entries().map(({id, entry, popup}) => ({category: categoryById(id), anchor: entry, below: popup}))
+                    .filter(place => keep(place.category))];
+            },
             contents: category => [categoryLabel(category)].concat((category as any).getContents()),
             size: category => applied?.sizes.get(category.id_),
             isDragTowardWorkspace: delta => flyout.isDragTowardWorkspace(delta)
@@ -380,11 +387,16 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             horizontal: () => horizontal,
             rtl: workspace.RTL,
             choose: category => toolbox.setSelectedItem(category),
-            onChange: () => updateCategoryButtons(),
+            onChange: () => {
+                updateCategoryButtons();
+                kept.sync();
+            },
             reorder: allowCategoryReorder,
             onReorder: () => reordered(),
             order: () => paletteOrder(),
-            locale: getLocale
+            locale: getLocale,
+            // Dragging a block out of a list kept open in a child palette leaves the child palette open.
+            inside: node => !!(node as Element | null)?.closest?.('.tw-kept-open-flyout')
         });
         const search = attachPaletteCategorySearch(panel, getLocale, (query, previous) => {
             const category = categoryById(openId);
