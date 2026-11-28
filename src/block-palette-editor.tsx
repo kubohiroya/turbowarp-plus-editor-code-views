@@ -2,12 +2,12 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import {createDockview, DefaultTab, themeLight} from 'dockview';
 import type {DockviewApi, TabPartInitParameters} from 'dockview';
-import {appendLayoutItem, duplicatePaletteLayout, insertLayoutItem, layoutUsage, materializePaletteLayout, moveLayoutItem,
+import {appendLayoutItem, duplicatePaletteLayout, insertLayoutItem, itemAt, layoutUsage, materializePaletteLayout, moveLayoutItem,
     newLayoutKey, orderSourceGroups, pathOfKey, removeLayoutItem, resolvePaletteLayout, setLayoutWindow, updateLayoutItem,
     withDefaultLayout, paletteWindowSize}
     from './palette-layout.ts';
-import type {PaletteLayout, PaletteLayoutDrop, PaletteLayoutFolder, PaletteLayoutGroup, PaletteLayoutItem, PaletteLayoutMode,
-    PaletteLayoutOmission, PaletteWindowState, SavedPaletteLayouts} from './palette-layout.ts';
+import type {PaletteLayout, PaletteLayoutDrop, PaletteLayoutFolder, PaletteLayoutGroup, PaletteLayoutItem, PaletteLayoutMember,
+    PaletteLayoutMode, PaletteLayoutOmission, PaletteWindowState, SavedPaletteLayouts} from './palette-layout.ts';
 
 /**
  * The block palette editor: every block group the palette can show on the source panel, the person's palette layouts as
@@ -53,7 +53,7 @@ const messages = {
         extension: 'Extension', missing: 'Not available', emptyLayout: 'Drag block groups here from the panel above.',
         emptyLayoutVertical: 'Drag block groups here from the panel on the left.',
         emptyPreview: 'An empty palette shows every block group.', noLayouts: 'Add a palette with ＋ to start arranging.',
-        emptyFolder: 'Drop block groups here', manageExtensions: 'Manage extension set', label: 'Label', resize: 'Drag to resize',
+        emptyFolder: 'Drop block groups or folders here', manageExtensions: 'Manage extension set', label: 'Label', resize: 'Drag to resize',
         omitted: {missing: 'Not in the palette: not available',
             empty: 'Not in the palette: the folder is empty', separator: 'Not in the palette: nothing to separate'} as Record<PaletteLayoutOmission, string>,
         savedAs: 'Saving makes this preview the block palette.', keptOpen: 'Blocks kept open',
@@ -71,7 +71,7 @@ const messages = {
         extension: '機能拡張', missing: '見つかりません', emptyLayout: '上のパネルからブロックグループをここへドラッグします。',
         emptyLayoutVertical: '左のパネルからブロックグループをここへドラッグします。',
         emptyPreview: '空のパレットでは、すべてのブロックグループを表示します。', noLayouts: '＋でパレットを追加して並べ始めます。',
-        emptyFolder: 'ここへブロックグループをドロップ', manageExtensions: '機能拡張セットの管理', label: 'ラベル', resize: 'ドラッグで大きさを変える',
+        emptyFolder: 'ここへブロックグループやフォルダをドロップ', manageExtensions: '機能拡張セットの管理', label: 'ラベル', resize: 'ドラッグで大きさを変える',
         omitted: {missing: 'パレットには出ません：見つかりません',
             empty: 'パレットには出ません：フォルダが空です', separator: 'パレットには出ません：区切る相手がありません'} as Record<PaletteLayoutOmission, string>,
         savedAs: '保存すると、このプレビューがブロックパレットになります。', keptOpen: '開いたままのブロック',
@@ -140,6 +140,37 @@ function GroupIcon({group, size = 28}: {group?: PaletteSourceGroup; size?: numbe
         </span>;
     }
     return <span className="tw-bpe-icon" style={style} aria-hidden="true" />;
+}
+
+/**
+ * A folder's icon, as iOS draws one: up to nine of what is in it, three by three, each group by its own icon or colour,
+ * and a folder in it as a smaller icon of its own contents.
+ */
+function FolderIcon({folder, groupOf, size = 32, depth = 0}: {
+    folder: PaletteLayoutFolder;
+    groupOf(ref: string): PaletteSourceGroup | undefined;
+    size?: number;
+    depth?: number;
+}) {
+    // A frame of three by three, filled from the top left, as iOS fills a folder's icon.
+    // Whole pixels, so each icon stays round, with the frame centred in what is left.
+    const gap = Math.round(size * 0.05);
+    const cell = Math.max(1, Math.floor((size * 0.8 - 2 * gap) / 3));
+    const pad = (size - 3 * cell - 2 * gap) / 2;
+    return <span className="tw-bpe-folder-icon" aria-hidden="true" data-depth={depth || undefined}
+        style={{width: size, height: size, padding: pad, gap, gridTemplateColumns: `repeat(3, ${cell}px)`,
+            gridTemplateRows: `repeat(3, ${cell}px)`}}>
+        {folder.items.slice(0, 9).map(member => {
+            if (member.kind === 'folder') {
+                return depth < 1 ? <FolderIcon key={member.key} folder={member} groupOf={groupOf} size={cell} depth={depth + 1} /> :
+                    <span key={member.key} className="tw-bpe-folder-cell" data-folder="" />;
+            }
+            const group = groupOf(member.ref);
+            return <span key={member.key} className="tw-bpe-folder-cell" style={{background: groupColor(group)}}>
+                {group?.iconURI && <img src={group.iconURI} alt="" draggable={false} />}
+            </span>;
+        })}
+    </span>;
 }
 
 /** A tab of the layouts panel, which opens the tab menu on a right click. */
@@ -474,13 +505,11 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         // After an item is before the next one at the same level, or at the end of that level.
         const path = pathOfKey(layout, hint.key);
         if (!path) return {end: true};
-        if (path.child === undefined) {
-            const next = layout.items[path.index + 1];
-            return next ? {before: next.key} : {end: true};
-        }
-        const folder = layout.items[path.index] as PaletteLayoutFolder;
-        const next = folder.items[path.child + 1];
-        return next ? {before: next.key} : {end: true, folder: folder.key};
+        const children = path.children ?? [];
+        const folder = children.length ?
+            itemAt(layout, {index: path.index, children: children.slice(0, -1)}) as PaletteLayoutFolder : undefined;
+        const next = (folder ? folder.items : layout.items)[(children.length ? children.at(-1)! : path.index) + 1];
+        return next ? {before: next.key} : folder ? {end: true, folder: folder.key} : {end: true};
     }
 
     drop(payload: DragPayload, hint: DropHint) {
@@ -658,11 +687,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                             return {openFolders: next};
                         });
                     }}>
-                    <span className="tw-bpe-folder-icon" aria-hidden="true">
-                        {item.items.slice(0, 4).map(member => (
-                            <span key={member.key} style={{background: groupColor(this.group(member.ref))}} />
-                        ))}
-                    </span>
+                    <FolderIcon folder={item} groupOf={ref => this.group(ref)} />
                     <span className="tw-bpe-tile-label">{label}</span>
                     {modeMark(item.mode)}
                     {item.items.length > 0 && <span className="tw-bpe-badge tw-bpe-badge-muted">{item.items.length}</span>}
@@ -708,22 +733,21 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         const drag = this.state.drag;
         const areaHint = (folder?: string) => drag?.hint?.kind === 'area' && drag.hint.layoutId === layout.id &&
             drag.hint.folder === folder ? 'true' : undefined;
-        const tiles: React.ReactNode[] = [];
-        for (const item of layout.items) {
-            tiles.push(this.renderTile(layout, item, false));
-            if (item.kind === 'folder' && this.state.openFolders.has(item.key)) {
-                tiles.push(
-                    <div key={`${item.key}-open`} className="tw-bpe-folder-open" data-bpe-drop="area" data-layout-id={layout.id}
-                        data-folder-key={item.key} data-drop-target={areaHint(item.key)} data-mode={item.mode}>
-                        <div className="tw-bpe-folder-open-title">{this.itemLabel(item)}</div>
-                        <div className="tw-bpe-grid" role="list">
-                            {item.items.map(member => this.renderTile(layout, member, true))}
-                            {!item.items.length && <div className="tw-bpe-empty">{text.emptyFolder}</div>}
-                        </div>
+        // Each open folder shows what is in it right after its tile, a folder in it opening there in turn.
+        const tilesOf = (items: readonly PaletteLayoutItem[], inFolder: boolean): React.ReactNode[] => items.flatMap(item => {
+            const tile = this.renderTile(layout, item, inFolder);
+            if (item.kind !== 'folder' || !this.state.openFolders.has(item.key)) return [tile];
+            return [tile,
+                <div key={`${item.key}-open`} className="tw-bpe-folder-open" data-bpe-drop="area" data-layout-id={layout.id}
+                    data-folder-key={item.key} data-drop-target={areaHint(item.key)} data-mode={item.mode}>
+                    <div className="tw-bpe-folder-open-title">{this.itemLabel(item)}</div>
+                    <div className="tw-bpe-grid" role="list">
+                        {tilesOf(item.items, true)}
+                        {!item.items.length && <div className="tw-bpe-empty">{text.emptyFolder}</div>}
                     </div>
-                );
-            }
-        }
+                </div>];
+        });
+        const tiles = tilesOf(layout.items, false);
         return (
             <div className="tw-bpe-layout" data-bpe-drop="area" data-layout-id={layout.id} data-drop-target={areaHint(undefined)}>
                 <div className="tw-bpe-grid" role="list" aria-label={layout.name}>{tiles}</div>
@@ -858,8 +882,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         }
         const layout = this.layouts.find(item => item.id === menu.layoutId);
         const path = layout && pathOfKey(layout, menu.key);
-        const item = path && (path.child === undefined ? layout.items[path.index] :
-            (layout.items[path.index] as PaletteLayoutFolder).items[path.child]);
+        const item = path && itemAt(layout, path);
         if (!item) return null;
         return (
             <div className="tw-bpe-menu" role="menu" style={{left: menu.x, top: menu.y}}>
@@ -1137,23 +1160,32 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
         if (item.mode === 'open') return inPlace(item, 'group', <>{entry(group, name, 'self')}{members}</>);
         return dropdown(item, depth, entry(group, name, 'self', <span className="tw-bpe-mode">▸</span>), members);
     };
-    const nodes = layout.items.map(item => {
-        if (item.kind === 'separator') {
-            return <span key={item.key} className="tw-bpe-preview-separator" role="separator" {...faded(item.key)} />;
-        }
-        if (item.kind === 'group') return groupNode(item);
-        const members = item.items.map(member => groupNode(member, item.mode === 'open' ? 0 : 1));
+    /**
+     * A folder at `depth` (0 in the palette, 1 in a folder's window, and so on). An always-open folder shows its
+     * members beside it, at its own depth; another opens them in a window, one deeper.
+     */
+    const folderNode = (item: PaletteLayoutFolder, depth = 0): React.ReactNode => {
+        const inner = item.mode === 'open' ? depth : depth + 1;
+        const members = item.items.map(member => memberNode(member, inner));
         if (omitted.has(item.key)) {
             return <span key={item.key} className="tw-bpe-preview-item" {...faded(item.key)}>
-                <span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
+                <FolderIcon folder={item} groupOf={byId} size={20} />
                 <span className="tw-bpe-preview-name">{label(item)}</span>
             </span>;
         }
         if (item.mode === 'open') {
-            return inPlace(item, 'folder', <><span className="tw-bpe-preview-folder-label">📂 {label(item)}</span>{members}</>);
+            return inPlace(item, 'folder', <><span className="tw-bpe-preview-folder-label"><FolderIcon folder={item} groupOf={byId} size={20} />{label(item)}</span>{members}</>);
         }
-        return dropdown(item, 0, <span className="tw-bpe-preview-item"><span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
+        return dropdown(item, depth, <span className="tw-bpe-preview-item"><FolderIcon folder={item} groupOf={byId} size={20} />
             <span className="tw-bpe-preview-name">{label(item)}</span><span className="tw-bpe-mode">▸</span></span>, members);
+    };
+    const memberNode = (member: PaletteLayoutMember, depth: number) =>
+        member.kind === 'folder' ? folderNode(member, depth) : groupNode(member, depth);
+    const nodes = layout.items.map(item => {
+        if (item.kind === 'separator') {
+            return <span key={item.key} className="tw-bpe-preview-separator" role="separator" {...faded(item.key)} />;
+        }
+        return memberNode(item, 0);
     });
     return <div className="tw-bpe-preview-palette" data-orientation={horizontal ? 'horizontal' : 'vertical'} title={text.resize}>
         {nodes}

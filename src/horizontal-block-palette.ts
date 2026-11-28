@@ -14,7 +14,7 @@ import {openPaletteReplacementDialog} from './palette-visibility-dialog.js';
 import {openBlockPaletteEditor} from './block-palette-editor.js';
 import type {PaletteSourceGroup} from './block-palette-editor.js';
 import {activePaletteLayout, appendLayoutItem, applyPaletteLayoutToTree, layoutPaletteOrder, layoutReferences, newLayoutKey,
-    pathOfKey, removeLayoutItem} from './palette-layout.js';
+    layoutMembers, pathOfKey, removeLayoutItem} from './palette-layout.js';
 import type {AppliedPaletteLayout, PaletteLayout, SavedPaletteLayouts} from './palette-layout.js';
 import {attachPaletteCategoryGroups, hasCategoryGroups} from
     './palette-category-groups.js';
@@ -109,12 +109,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     const refreshPalettes = () => setTimeout(() => {for (const update of paletteRefreshers) update();}, 0);
 
     const findRef = (layout: PaletteLayout, ref: string) => {
-        for (const item of layout.items) {
+        for (const {item} of layoutMembers(layout.items)) {
             if (item.kind === 'group' && item.ref === ref) return pathOfKey(layout, item.key);
-            if (item.kind === 'folder') {
-                const member = item.items.find(group => group.ref === ref);
-                if (member) return pathOfKey(layout, member.key);
-            }
         }
         return undefined;
     };

@@ -2,7 +2,8 @@
  * Block palette layouts: arrangements of the palette's block groups that the person makes in the block palette
  * editor, several per project, one shown at a time.
  *
- * A layout is a row of items: references to block groups, folders that hold references, and separators. Each group
+ * A layout is a row of items: references to block groups, folders that hold references and other folders, and
+ * separators. Each group
  * reference and folder is either always open (its members shown in the palette that shows it, as a pinned group) or
  * opened on demand (its members in a child palette that opens from its icon). A group may be referenced more than
  * once across layouts, and the palette draws the first reference of the shown layout.
@@ -30,8 +31,15 @@ export interface PaletteLayoutFolder {
     key: string;
     label: string;
     mode: PaletteLayoutMode;
-    items: PaletteLayoutGroup[];
+    /** The references and folders in it, which open from it as its child palette does. */
+    items: PaletteLayoutMember[];
 }
+
+/** What a folder holds: group references and other folders. */
+export type PaletteLayoutMember = PaletteLayoutGroup | PaletteLayoutFolder;
+
+/** How deep folders may go: a folder in a folder in a folder, and so on. */
+export const maxFolderDepth = 8;
 
 export interface PaletteLayoutSeparator {
     kind: 'separator';
@@ -120,10 +128,23 @@ export interface SavedPaletteLayouts {
     sourceOrder?: string[];
 }
 
-/** Where an item is: at `index` of the layout, or, with `child`, at `child` of the folder there. */
+/**
+ * Where an item is: at `index` of the layout, or, with `children`, at `children[0]` of the folder there, then at
+ * `children[1]` of the folder at that place, and so on.
+ */
 export interface PaletteLayoutPath {
     index: number;
-    child?: number;
+    children?: number[];
+}
+
+/** The groups and folders of a layout, depth first, each with the folders it is in, outermost first. */
+export function* layoutMembers(items: readonly PaletteLayoutItem[], folders: PaletteLayoutFolder[] = []):
+    Generator<{item: PaletteLayoutMember; folders: PaletteLayoutFolder[]}> {
+    for (const item of items) {
+        if (item.kind === 'separator') continue;
+        yield {item, folders};
+        if (item.kind === 'folder') yield* layoutMembers(item.items, [...folders, item]);
+    }
 }
 
 /** The prefix of the category ID a folder is drawn with in the palette. */
@@ -152,14 +173,20 @@ function uniqueKey(key: string | undefined, keys: Set<string>) {
     keys.add(result);
     return result;
 }
+function parseFolder(value: Record<string, unknown>, keys: Set<string>, depth: number): PaletteLayoutFolder {
+    const items = Array.isArray(value.items) ? value.items.map(item => parseMember(item, keys, depth + 1))
+        .filter((item): item is PaletteLayoutMember => !!item) : [];
+    return {kind: 'folder', key: uniqueKey(text(value.key), keys), label: text(value.label) ?? '', mode: mode(value.mode), items};
+}
+/** A folder's member; folders deeper than {@link maxFolderDepth} are left out. */
+function parseMember(value: unknown, keys: Set<string>, depth: number): PaletteLayoutMember | undefined {
+    if (isRecord(value) && value.kind === 'folder') return depth <= maxFolderDepth ? parseFolder(value, keys, depth) : undefined;
+    return parseGroup(value, keys);
+}
 function parseItem(value: unknown, keys: Set<string>): PaletteLayoutItem | undefined {
     if (!isRecord(value)) return undefined;
     if (value.kind === 'separator') return {kind: 'separator', key: uniqueKey(text(value.key), keys)};
-    if (value.kind === 'folder') {
-        const items = Array.isArray(value.items) ? value.items.map(item => parseGroup(item, keys))
-            .filter((item): item is PaletteLayoutGroup => !!item) : [];
-        return {kind: 'folder', key: uniqueKey(text(value.key), keys), label: text(value.label) ?? '', mode: mode(value.mode), items};
-    }
+    if (value.kind === 'folder') return parseFolder(value, keys, 1);
     return parseGroup(value, keys);
 }
 
@@ -234,10 +261,8 @@ export function activePaletteLayout(saved: SavedPaletteLayouts | undefined, grou
 /** How many times each block group is referenced in the layout, folders included. */
 export function layoutUsage(layout: PaletteLayout | undefined): Map<string, number> {
     const counts = new Map<string, number>();
-    const count = (group: PaletteLayoutGroup) => counts.set(group.ref, (counts.get(group.ref) ?? 0) + 1);
-    for (const item of layout?.items ?? []) {
-        if (item.kind === 'group') count(item);
-        else if (item.kind === 'folder') item.items.forEach(count);
+    for (const {item} of layoutMembers(layout?.items ?? [])) {
+        if (item.kind === 'group') counts.set(item.ref, (counts.get(item.ref) ?? 0) + 1);
     }
     return counts;
 }
@@ -250,9 +275,24 @@ export const layoutReferences = (layout: PaletteLayout, ref: string) => layoutUs
 const clone = (layout: PaletteLayout): PaletteLayout => structuredClone(layout);
 
 export function itemAt(layout: PaletteLayout, path: PaletteLayoutPath): PaletteLayoutItem | undefined {
-    const item = layout.items[path.index];
-    if (path.child === undefined) return item;
-    return item?.kind === 'folder' ? item.items[path.child] : undefined;
+    let item: PaletteLayoutItem | undefined = layout.items[path.index];
+    for (const child of path.children ?? []) item = item?.kind === 'folder' ? item.items[child] : undefined;
+    return item;
+}
+
+/** The list an item is in, the folder that list belongs to (none at the top level), and where in it the item is. */
+function placeOf(layout: PaletteLayout, path: PaletteLayoutPath):
+    {list: PaletteLayoutItem[]; folder?: PaletteLayoutFolder; position: number} | undefined {
+    const children = path.children ?? [];
+    if (!children.length) return {list: layout.items, position: path.index};
+    const folder = itemAt(layout, {index: path.index, children: children.slice(0, -1)});
+    return folder?.kind === 'folder' ? {list: folder.items, folder, position: children.at(-1)!} : undefined;
+}
+
+/** The folders an item is in, outermost first. */
+export function foldersOf(layout: PaletteLayout, key: string): PaletteLayoutFolder[] | undefined {
+    for (const {item, folders} of layoutMembers(layout.items)) if (item.key === key) return folders;
+    return layout.items.some(item => item.key === key) ? [] : undefined;
 }
 
 /** Adds an item at the end of the layout. */
@@ -262,12 +302,11 @@ export function appendLayoutItem(layout: PaletteLayout, item: PaletteLayoutItem)
     return next;
 }
 
-/** Removes an item; a folder goes with the references in it. */
+/** Removes an item; a folder goes with what is in it. */
 export function removeLayoutItem(layout: PaletteLayout, path: PaletteLayoutPath): PaletteLayout {
     const next = clone(layout);
-    const folder = next.items[path.index];
-    if (path.child === undefined) next.items.splice(path.index, 1);
-    else if (folder?.kind === 'folder') folder.items.splice(path.child, 1);
+    const place = placeOf(next, path);
+    if (place && place.position < place.list.length) place.list.splice(place.position, 1);
     return next;
 }
 
@@ -297,30 +336,54 @@ export type PaletteLayoutDrop =
 
 /** The path of the item with the key, or nothing when the layout has none. */
 export function pathOfKey(layout: PaletteLayout, key: string): PaletteLayoutPath | undefined {
-    for (let index = 0; index < layout.items.length; index++) {
-        const item = layout.items[index];
-        if (item.key === key) return {index};
-        if (item.kind === 'folder') {
-            const child = item.items.findIndex(group => group.key === key);
-            if (child >= 0) return {index, child};
+    const search = (items: readonly PaletteLayoutItem[], trail: number[]): number[] | undefined => {
+        for (let index = 0; index < items.length; index++) {
+            const item = items[index];
+            if (item.key === key) return [...trail, index];
+            if (item.kind === 'folder') {
+                const found = search(item.items, [...trail, index]);
+                if (found) return found;
+            }
         }
-    }
-    return undefined;
+        return undefined;
+    };
+    const found = search(layout.items, []);
+    if (!found) return undefined;
+    return found.length > 1 ? {index: found[0], children: found.slice(1)} : {index: found[0]};
 }
 
+/** How many folders deep a folder's contents go: 1 for a folder of groups, 2 with a folder in it, and so on. */
+const folderHeight = (item: PaletteLayoutItem): number => item.kind !== 'folder' ? 0 :
+    1 + Math.max(0, ...item.items.map(folderHeight));
+
 /**
- * Inserts an item where it was dropped. Only group references go into folders: a folder or separator dropped in a
- * folder lands before or after that folder instead. A drop on an item the layout does not have adds it at the end.
+ * Inserts an item where it was dropped. Group references and folders go into folders, as deep as
+ * {@link maxFolderDepth} allows; a separator dropped in a folder, or a folder that would go too deep, lands before or
+ * after the outermost folder there instead. A drop on an item the layout does not have adds it at the end.
  */
 export function insertLayoutItem(layout: PaletteLayout, item: PaletteLayoutItem, drop: PaletteLayoutDrop): PaletteLayout {
     const next = clone(layout);
-    const folderIndex = (key: string | undefined) => key === undefined ? -1 :
-        next.items.findIndex(entry => entry.kind === 'folder' && entry.key === key);
+    // Whether the item may go into a list `depth` folders deep.
+    const fits = (depth: number) => depth === 0 || (item.kind !== 'separator' && depth + folderHeight(item) <= maxFolderDepth);
+    const putAt = (key: string, after: boolean) => {
+        const path = pathOfKey(next, key);
+        if (!path) {
+            next.items.push(item);
+            return;
+        }
+        // Up to the outermost list the item may go into.
+        let depth = path.children?.length ?? 0;
+        while (!fits(depth)) depth--;
+        const at: PaletteLayoutPath = depth ? {index: path.index, children: path.children!.slice(0, depth)} : {index: path.index};
+        const place = placeOf(next, at)!;
+        place.list.splice(place.position + (after ? 1 : 0), 0, item);
+    };
     if ('into' in drop || ('end' in drop && drop.folder !== undefined)) {
-        const index = folderIndex('into' in drop ? drop.into : drop.folder);
-        const folder = next.items[index];
-        if (folder?.kind === 'folder' && item.kind === 'group') folder.items.push(item);
-        else if (index >= 0) next.items.splice('into' in drop ? index : index + 1, 0, item);
+        const key = 'into' in drop ? drop.into : drop.folder!;
+        const path = pathOfKey(next, key);
+        const folder = path && itemAt(next, path);
+        if (folder?.kind === 'folder' && fits((path!.children?.length ?? 0) + 1)) folder.items.push(item as PaletteLayoutMember);
+        else if (folder) putAt(key, !('into' in drop));
         else next.items.push(item);
         return next;
     }
@@ -328,21 +391,21 @@ export function insertLayoutItem(layout: PaletteLayout, item: PaletteLayoutItem,
         next.items.push(item);
         return next;
     }
-    const at = pathOfKey(next, drop.before);
-    if (!at) next.items.push(item);
-    else if (at.child === undefined) next.items.splice(at.index, 0, item);
-    else if (item.kind === 'group') (next.items[at.index] as PaletteLayoutFolder).items.splice(at.child, 0, item);
-    else next.items.splice(at.index, 0, item);
+    putAt(drop.before, false);
     return next;
 }
 
-/** Moves the item with the key to where it was dropped, as {@link insertLayoutItem} places it. */
+/**
+ * Moves the item with the key to where it was dropped, as {@link insertLayoutItem} places it. A folder does not move
+ * into itself or a folder in it.
+ */
 export function moveLayoutItem(layout: PaletteLayout, key: string, drop: PaletteLayoutDrop): PaletteLayout {
     const from = pathOfKey(layout, key);
     if (!from) return layout;
-    if (('before' in drop && drop.before === key) || ('into' in drop && drop.into === key) ||
-        ('end' in drop && drop.folder === key)) return layout;
+    const target = 'before' in drop ? drop.before : 'into' in drop ? drop.into : drop.folder;
+    if (target === key) return layout;
     const item = itemAt(layout, from)!;
+    if (target !== undefined && item.kind === 'folder' && foldersOf(layout, target)?.some(folder => folder.key === key)) return layout;
     return insertLayoutItem(removeLayoutItem(layout, from), item, drop);
 }
 
@@ -367,14 +430,17 @@ export function reorderLayoutByCategories(layout: PaletteLayout, categoryIds: re
     return next;
 }
 
-/** Reorders a folder's references by the order of their categories. */
+/** Reorders a folder's references and folders by the order of their categories. */
 export function reorderFolderByCategories(layout: PaletteLayout, folderId: string, categoryIds: readonly string[],
     categoryOf: (item: PaletteLayoutItem) => string | undefined = defaultCategoryOf): PaletteLayout {
     const next = clone(layout);
-    const folder = next.items.find((item): item is PaletteLayoutFolder => item.kind === 'folder' && folderCategoryId(item) === folderId);
+    let folder: PaletteLayoutFolder | undefined;
+    for (const {item} of layoutMembers(next.items)) {
+        if (item.kind === 'folder' && folderCategoryId(item) === folderId) folder = item;
+    }
     if (!folder) return layout;
-    const rank = (group: PaletteLayoutGroup) => {
-        const index = categoryIds.indexOf(categoryOf(group) ?? '');
+    const rank = (member: PaletteLayoutMember) => {
+        const index = categoryIds.indexOf(categoryOf(member) ?? '');
         return index < 0 ? categoryIds.length : index;
     };
     folder.items.sort((a, b) => rank(a) - rank(b));
@@ -421,8 +487,7 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
         const id = category.getAttribute('id');
         if (id && !pristineById.has(id)) pristineById.set(id, category);
     }
-    const referenced = new Set(layout.items.flatMap(item => item.kind === 'group' ? [item.ref] :
-        item.kind === 'folder' ? item.items.map(group => group.ref) : []));
+    const referenced = new Set([...layoutMembers(layout.items)].flatMap(({item}) => item.kind === 'group' ? [item.ref] : []));
     const uses = new Map<string, number>();
     const applied: AppliedPaletteLayout = {pinned: new Set(), placed: new Map(), separatorsBefore: [], folders: new Set(),
         sizes: new Map()};
@@ -464,6 +529,22 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
         separatorPending = false;
         top.push(category);
     };
+    // A folder is a category holding its references' and folders' categories; an empty one is left out.
+    const makeFolder = (item: PaletteLayoutFolder): Element | undefined => {
+        const members = item.items.map(member => member.kind === 'group' ? take(member) : makeFolder(member))
+            .filter((category): category is Element => !!category);
+        if (!members.length) return undefined;
+        const folder = doc.createElement('category');
+        const id = folderCategoryId(item);
+        folder.setAttribute('id', id);
+        folder.setAttribute('name', item.label || '📁');
+        folder.setAttribute('colour', folderColor);
+        folder.setAttribute('secondaryColour', folderColor);
+        folder.append(...members);
+        applied.folders.add(id);
+        place(id, item);
+        return folder;
+    };
     for (const item of layout.items) {
         if (item.kind === 'separator') {
             if (top.length) separatorPending = true;
@@ -474,18 +555,8 @@ export function applyPaletteLayoutToTree(tree: Element, layout: PaletteLayout,
             if (category) push(category);
             continue;
         }
-        const members = item.items.map(take).filter((category): category is Element => !!category);
-        if (!members.length) continue;
-        const folder = doc.createElement('category');
-        const id = folderCategoryId(item);
-        folder.setAttribute('id', id);
-        folder.setAttribute('name', item.label || '📁');
-        folder.setAttribute('colour', folderColor);
-        folder.setAttribute('secondaryColour', folderColor);
-        folder.append(...members);
-        applied.folders.add(id);
-        place(id, item);
-        push(folder);
+        const folder = makeFolder(item);
+        if (folder) push(folder);
     }
     if (separatorPending) applied.separatorsBefore.push(null);
     for (const child of Array.from(tree.childNodes)) {
@@ -508,16 +579,8 @@ export function layoutPaletteOrder(base: PaletteOrder, {layout, applied, change}
     const placedItem = (id: string) => {
         const current = layout();
         const key = applied()?.placed.get(id);
-        if (!current || key === undefined) return undefined;
-        for (let index = 0; index < current.items.length; index++) {
-            const item = current.items[index];
-            if (item.key === key) return {current, path: {index}};
-            if (item.kind === 'folder') {
-                const child = item.items.findIndex(group => group.key === key);
-                if (child >= 0) return {current, path: {index, child}};
-            }
-        }
-        return undefined;
+        const path = current && key !== undefined ? pathOfKey(current, key) : undefined;
+        return path && {current: current!, path};
     };
     // The category each item was drawn as, copies included.
     const categoryOf = (item: PaletteLayoutItem) => {
@@ -561,14 +624,17 @@ export function resolvePaletteLayout(layout: PaletteLayout, groups: readonly {id
 } {
     const offered = new Set(groups.map(group => group.id));
     const referenced = new Set<string>();
-    for (const item of layout.items) {
-        if (item.kind === 'group') referenced.add(item.ref);
-        else if (item.kind === 'folder') item.items.forEach(group => referenced.add(group.ref));
-    }
+    for (const {item} of layoutMembers(layout.items)) if (item.kind === 'group') referenced.add(item.ref);
     const omitted = new Map<string, PaletteLayoutOmission>();
-    const take = (group: PaletteLayoutGroup) => {
-        if (offered.has(group.ref)) return true;
-        omitted.set(group.key, 'missing');
+    // Whether a member is drawn: a group the palette offers, or a folder with something drawn in it.
+    const take = (member: PaletteLayoutMember): boolean => {
+        if (member.kind === 'folder') {
+            const shown = member.items.map(take).some(Boolean);
+            if (!shown) omitted.set(member.key, 'empty');
+            return shown;
+        }
+        if (offered.has(member.ref)) return true;
+        omitted.set(member.key, 'missing');
         return false;
     };
     let drawn = 0;
@@ -579,9 +645,7 @@ export function resolvePaletteLayout(layout: PaletteLayout, groups: readonly {id
             else separatorPending = item.key;
             continue;
         }
-        const shown = item.kind === 'group' ? take(item) : item.items.map(take).some(Boolean);
-        if (item.kind === 'folder' && !shown) omitted.set(item.key, 'empty');
-        if (shown) {
+        if (take(item)) {
             drawn++;
             separatorPending = undefined;
         }

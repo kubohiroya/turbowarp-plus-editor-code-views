@@ -494,3 +494,69 @@ test('a group kept open in a folder opens its block list, at its saved size, whe
     await expect(list).toHaveCount(0);
     assert.deepEqual(errors, []);
 });
+
+test('a folder goes into a folder, opens inside it in the grid and the preview, and in the palette opens from it', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Maximize'}).click();
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const _ of [0, 1]) {
+        await editor.getByRole('button', {name: 'Add', exact: true}).click();
+        await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    }
+    await expect(tiles(page)).toHaveCount(2);
+    const [outerKey, innerKey] = await tiles(page).evaluateAll(items => items.map(item => (item as HTMLElement).dataset.key!));
+    const panel = (key: string) => editor.locator(`.tw-bpe-tab-content:visible .tw-bpe-folder-open[data-folder-key="${key}"]`);
+    // The second folder goes into the first, and its panel opens inside the first's.
+    await longDrag(page, tiles(page).nth(1), tiles(page).nth(0));
+    await expect(tiles(page)).toHaveCount(1);
+    await expect(panel(outerKey).locator(`.tw-bpe-tile[data-key="${innerKey}"]`)).toBeVisible();
+    await expect(panel(outerKey).locator(`.tw-bpe-folder-open[data-folder-key="${innerKey}"]`)).toBeVisible();
+    await longDrag(page, sourceTile(page, 'motion'), panel(outerKey).locator(':scope > .tw-bpe-grid > .tw-bpe-tile').first(), 'left');
+    await longDrag(page, sourceTile(page, 'looks'), panel(innerKey));
+    await longDrag(page, sourceTile(page, 'control'), tiles(page).nth(0), 'right');
+    assert.deepEqual(await panel(outerKey).locator(':scope > .tw-bpe-grid > .tw-bpe-tile').evaluateAll(items =>
+        items.map(item => item.getAttribute('title'))), ['Motion', 'Folder']);
+    assert.deepEqual(await panel(innerKey).locator('.tw-bpe-tile').evaluateAll(items => items.map(item => item.getAttribute('title'))),
+        ['Looks']);
+    // The outer folder cannot go into the inner one.
+    await longDrag(page, tiles(page).nth(0), panel(innerKey).locator('.tw-bpe-tile').first());
+    await expect(panel(outerKey).locator(`.tw-bpe-tile[data-key="${innerKey}"]`)).toBeVisible();
+    await expect(tiles(page)).toHaveCount(2);
+
+    // The preview opens the inner folder's window from the outer's, and Looks's from that.
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const button = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] > .tw-bpe-preview-button`);
+    // The folders' icons show what is in them: Motion, then the inner folder's own icon with Looks in it.
+    const icon = button(outerKey).locator(':scope .tw-bpe-folder-icon').first();
+    await expect(icon.locator(':scope > .tw-bpe-folder-cell')).toHaveCount(1);
+    expect(await icon.locator(':scope > .tw-bpe-folder-cell').evaluate(cell => getComputedStyle(cell).backgroundColor))
+        .toBe('rgb(76, 151, 255)');
+    await expect(icon.locator(':scope > .tw-bpe-folder-icon[data-depth="1"] > .tw-bpe-folder-cell')).toHaveCount(1);
+    await expect(tiles(page).nth(0).locator('.tw-bpe-folder-icon > .tw-bpe-folder-icon')).toHaveCount(1);
+    await button(outerKey).click();
+    await button(innerKey).click();
+    const innerWindow = preview.locator(`.tw-bpe-preview-auto[data-key="${innerKey}"] > .tw-bpe-preview-window`);
+    await expect(innerWindow).toBeVisible();
+    await innerWindow.locator('.tw-bpe-preview-button').click();
+    await expect(innerWindow.locator('.tw-bpe-preview-window')).toContainText('show');
+    await expect(preview.locator(`.tw-bpe-preview-auto[data-key="${outerKey}"] > .tw-bpe-preview-window`)).toBeVisible();
+    await shot(page, '13-nested-folders');
+
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+    // In the palette, the outer folder opens a child palette with Motion and the inner folder, which opens Looks.
+    await page.locator(`[class~="scratchCategoryId-tw-layout-folder-${outerKey}"]`).click();
+    const outerPopup = page.locator(`[data-palette-group-popup="tw-layout-folder-${outerKey}"]`);
+    await expect(outerPopup).toBeVisible();
+    assert.deepEqual(await outerPopup.locator(':scope > [data-palette-group-item]').evaluateAll(items =>
+        items.map(item => item.getAttribute('data-palette-group-item'))), ['motion', `tw-layout-folder-${innerKey}`]);
+    await outerPopup.locator(`[data-palette-group-item="tw-layout-folder-${innerKey}"]`).click();
+    const innerPopup = page.locator(`[data-palette-group-popup="tw-layout-folder-${innerKey}"]`);
+    await expect(innerPopup).toBeVisible();
+    await innerPopup.locator('[data-palette-group-item="looks"]').click();
+    await expect.poll(() => page.evaluate(() => (globalThis as any).palette.flyoutBlocks())).toEqual(['looks_show']);
+    await shot(page, '14-nested-folders-palette');
+    assert.deepEqual(errors, []);
+});
