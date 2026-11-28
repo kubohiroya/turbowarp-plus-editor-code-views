@@ -367,3 +367,64 @@ test('the preview\'s 📌 is the item\'s display, and a window\'s size is kept p
     assert.ok(Math.abs((await kept(keys[0]).boundingBox())!.width - after.width) < 3);
     assert.deepEqual(errors, []);
 });
+
+test('in the preview, a folder and each group in it open, pin and resize, and saving keeps them', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    await editor.getByRole('button', {name: 'Add', exact: true}).click();
+    await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    const openFolder = editor.locator('.tw-bpe-tab-content:visible .tw-bpe-folder-open');
+    await longDrag(page, sourceTile(page, 'motion'), openFolder);
+    await longDrag(page, sourceTile(page, 'looks'), openFolder);
+    const members = openFolder.locator('.tw-bpe-tile');
+    await expect(members).toHaveCount(2);
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const folderKey = await preview.locator('.tw-bpe-preview-auto').first().getAttribute('data-key');
+    const folderWindow = preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-window`);
+    const member = (name: string) => folderWindow.locator('.tw-bpe-preview-auto, .tw-bpe-preview-kept')
+        .filter({has: page.locator(`.tw-bpe-preview-item[title="${name}"]`)});
+    // The folder opens its window; a group in it opens its own, and the folder stays open.
+    await preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-button`).click();
+    await expect(folderWindow).toBeVisible();
+    await member('Motion').locator('.tw-bpe-preview-button').click();
+    await expect(member('Motion').locator('.tw-bpe-preview-window')).toContainText('move');
+    await expect(folderWindow).toBeVisible();
+    // Opening the other group closes the first, still inside the open folder.
+    await member('Looks').locator('.tw-bpe-preview-button').click();
+    await expect(member('Motion').locator('.tw-bpe-preview-window')).toHaveCount(0);
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toContainText('show');
+    // The group's 📌 is its display in the folder, as the grid shows.
+    await member('Looks').locator('.tw-bpe-preview-window').getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(members.nth(1)).toHaveAttribute('data-mode', 'open');
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toHaveAttribute('data-pinned', 'true');
+    // Resized.
+    const looksWindow = member('Looks').locator('.tw-bpe-preview-window');
+    const handle = (await looksWindow.locator('.tw-bpe-window-resize').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 70, handle.y + 30, {steps: 5});
+    await page.mouse.up();
+    const width = (await looksWindow.boundingBox())!.width;
+    // The folder's 📌 keeps it open too.
+    await folderWindow.getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(editor.locator('.tw-bpe-tab-content:visible .tw-bpe-layout > .tw-bpe-grid > .tw-bpe-tile').first())
+        .toHaveAttribute('data-mode', 'open');
+    await shot(page, '11-folder-windows');
+
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+    // Opened again, the folder is open with its group pinned at its size.
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const openInPlace = preview.locator(`.tw-bpe-preview-open[data-key="${folderKey}"]`);
+    await expect(openInPlace).toHaveAttribute('data-pinned', 'true');
+    const kept = openInPlace.locator('.tw-bpe-preview-kept .tw-bpe-preview-window');
+    await expect(kept).toHaveAttribute('data-pinned', 'true');
+    assert.ok(Math.abs((await kept.boundingBox())!.width - width) < 3);
+    // Folded again from its 📌, the folder opens by itself and its group stays pinned inside.
+    await openInPlace.locator(':scope > .tw-bpe-window-pin').click();
+    await preview.locator(`[data-key="${folderKey}"] > .tw-bpe-preview-button`).click();
+    await expect(member('Looks').locator('.tw-bpe-preview-window')).toHaveAttribute('data-pinned', 'true');
+    assert.deepEqual(errors, []);
+});

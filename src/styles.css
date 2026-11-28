@@ -2419,3 +2419,12 @@
 .tw-bpe-preview-open:has(> .tw-bpe-window-pin) {
     padding-inline-end: 1.2rem;
 }
+
+/* An unsized window keeps its members in one row, so a group's window opened under one never covers the next. */
+.tw-bpe-preview-popup:not([data-sized]) {
+    width: max-content;
+}
+
+.tw-bpe-preview-popup:not([data-sized]) > .tw-bpe-window-body {
+    flex-wrap: nowrap;
+}
