@@ -1788,23 +1788,43 @@
 }
 
 .tw-bpe-folder-icon {
-    display: grid;
-    grid-template-columns: repeat(2, 11px);
-    grid-auto-rows: 11px;
-    gap: 2px;
+    display: inline-grid;
+    flex: none;
+    overflow: hidden;
+    align-content: start;
+    justify-content: start;
     box-sizing: border-box;
-    width: 32px;
-    height: 32px;
-    padding: 3px;
-    border-radius: 0.5rem;
+    border-radius: 25%;
     background: color-mix(in srgb, currentColor 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
 }
 
-.tw-bpe-folder-icon > span {
+.tw-bpe-folder-icon[data-depth] {
+    background: color-mix(in srgb, currentColor 22%, transparent);
+    box-shadow: none;
+}
+
+.tw-bpe-folder-cell {
+    display: block;
+    aspect-ratio: 1;
+    overflow: hidden;
     border-radius: 50%;
 }
 
-.tw-bpe-folder-tile[aria-expanded="true"] .tw-bpe-folder-icon {
+.tw-bpe-folder-cell[data-folder] {
+    border-radius: 25%;
+    background: #8a94a6;
+}
+
+.tw-bpe-folder-cell img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #fff;
+}
+
+.tw-bpe-folder-tile[aria-expanded="true"] > .tw-bpe-folder-icon {
     outline: 2px solid var(--tw-bpe-accent);
 }
 
@@ -2041,6 +2061,9 @@
 }
 
 .tw-bpe-preview-folder-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
     align-self: center;
     padding: 0 0.25rem;
     font-size: 0.65rem;
@@ -2429,12 +2452,7 @@
     flex-wrap: nowrap;
 }
 
-/* A folder in a folder: a small square in its icon, and its open panel inside the outer one's. */
-.tw-bpe-folder-icon > span[data-folder] {
-    border-radius: 2px;
-    background: #8a94a6;
-}
-
+/* A folder in a folder: its open panel inside the outer one's. */
 .tw-bpe-folder-open .tw-bpe-folder-open {
     margin-inline: 0.25rem;
 }

@@ -142,6 +142,37 @@ function GroupIcon({group, size = 28}: {group?: PaletteSourceGroup; size?: numbe
     return <span className="tw-bpe-icon" style={style} aria-hidden="true" />;
 }
 
+/**
+ * A folder's icon, as iOS draws one: up to nine of what is in it, three by three, each group by its own icon or colour,
+ * and a folder in it as a smaller icon of its own contents.
+ */
+function FolderIcon({folder, groupOf, size = 32, depth = 0}: {
+    folder: PaletteLayoutFolder;
+    groupOf(ref: string): PaletteSourceGroup | undefined;
+    size?: number;
+    depth?: number;
+}) {
+    // A frame of three by three, filled from the top left, as iOS fills a folder's icon.
+    // Whole pixels, so each icon stays round, with the frame centred in what is left.
+    const gap = Math.round(size * 0.05);
+    const cell = Math.max(1, Math.floor((size * 0.8 - 2 * gap) / 3));
+    const pad = (size - 3 * cell - 2 * gap) / 2;
+    return <span className="tw-bpe-folder-icon" aria-hidden="true" data-depth={depth || undefined}
+        style={{width: size, height: size, padding: pad, gap, gridTemplateColumns: `repeat(3, ${cell}px)`,
+            gridTemplateRows: `repeat(3, ${cell}px)`}}>
+        {folder.items.slice(0, 9).map(member => {
+            if (member.kind === 'folder') {
+                return depth < 1 ? <FolderIcon key={member.key} folder={member} groupOf={groupOf} size={cell} depth={depth + 1} /> :
+                    <span key={member.key} className="tw-bpe-folder-cell" data-folder="" />;
+            }
+            const group = groupOf(member.ref);
+            return <span key={member.key} className="tw-bpe-folder-cell" style={{background: groupColor(group)}}>
+                {group?.iconURI && <img src={group.iconURI} alt="" draggable={false} />}
+            </span>;
+        })}
+    </span>;
+}
+
 /** A tab of the layouts panel, which opens the tab menu on a right click. */
 class LayoutTab extends DefaultTab {
     constructor(private readonly onMenu: (id: string, x: number, y: number) => void) {
@@ -656,12 +687,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                             return {openFolders: next};
                         });
                     }}>
-                    <span className="tw-bpe-folder-icon" aria-hidden="true">
-                        {item.items.slice(0, 4).map(member => (
-                            <span key={member.key} style={{background: member.kind === 'folder' ? undefined :
-                                groupColor(this.group(member.ref))}} data-folder={member.kind === 'folder' || undefined} />
-                        ))}
-                    </span>
+                    <FolderIcon folder={item} groupOf={ref => this.group(ref)} />
                     <span className="tw-bpe-tile-label">{label}</span>
                     {modeMark(item.mode)}
                     {item.items.length > 0 && <span className="tw-bpe-badge tw-bpe-badge-muted">{item.items.length}</span>}
@@ -1143,14 +1169,14 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
         const members = item.items.map(member => memberNode(member, inner));
         if (omitted.has(item.key)) {
             return <span key={item.key} className="tw-bpe-preview-item" {...faded(item.key)}>
-                <span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
+                <FolderIcon folder={item} groupOf={byId} size={20} />
                 <span className="tw-bpe-preview-name">{label(item)}</span>
             </span>;
         }
         if (item.mode === 'open') {
-            return inPlace(item, 'folder', <><span className="tw-bpe-preview-folder-label">📂 {label(item)}</span>{members}</>);
+            return inPlace(item, 'folder', <><span className="tw-bpe-preview-folder-label"><FolderIcon folder={item} groupOf={byId} size={20} />{label(item)}</span>{members}</>);
         }
-        return dropdown(item, depth, <span className="tw-bpe-preview-item"><span className="tw-bpe-preview-folder" aria-hidden="true">📁</span>
+        return dropdown(item, depth, <span className="tw-bpe-preview-item"><FolderIcon folder={item} groupOf={byId} size={20} />
             <span className="tw-bpe-preview-name">{label(item)}</span><span className="tw-bpe-mode">▸</span></span>, members);
     };
     const memberNode = (member: PaletteLayoutMember, depth: number) =>

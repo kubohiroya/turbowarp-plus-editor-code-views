@@ -528,6 +528,13 @@ test('a folder goes into a folder, opens inside it in the grid and the preview, 
     // The preview opens the inner folder's window from the outer's, and Looks's from that.
     const preview = editor.locator('.tw-bpe-preview-palette');
     const button = (key: string) => preview.locator(`.tw-bpe-preview-auto[data-key="${key}"] > .tw-bpe-preview-button`);
+    // The folders' icons show what is in them: Motion, then the inner folder's own icon with Looks in it.
+    const icon = button(outerKey).locator(':scope .tw-bpe-folder-icon').first();
+    await expect(icon.locator(':scope > .tw-bpe-folder-cell')).toHaveCount(1);
+    expect(await icon.locator(':scope > .tw-bpe-folder-cell').evaluate(cell => getComputedStyle(cell).backgroundColor))
+        .toBe('rgb(76, 151, 255)');
+    await expect(icon.locator(':scope > .tw-bpe-folder-icon[data-depth="1"] > .tw-bpe-folder-cell')).toHaveCount(1);
+    await expect(tiles(page).nth(0).locator('.tw-bpe-folder-icon > .tw-bpe-folder-icon')).toHaveCount(1);
     await button(outerKey).click();
     await button(innerKey).click();
     const innerWindow = preview.locator(`.tw-bpe-preview-auto[data-key="${innerKey}"] > .tw-bpe-preview-window`);
