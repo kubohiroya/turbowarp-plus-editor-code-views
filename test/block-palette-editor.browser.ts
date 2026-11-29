@@ -580,6 +580,9 @@ test('a narrow horizontal palette stays where it is scrolled, and a folder opene
     await editor.getByRole('button', {name: 'Save and close'}).click();
     await expect(editor).toHaveCount(0);
     await page.setViewportSize({width: 380, height: 860});
+    // The palette is drawn again for its new width; wait for that before scrolling it and opening the folder.
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>('.injectionDiv')!.offsetWidth)).toBeLessThanOrEqual(380);
+    await page.waitForTimeout(500);
     await expect(page.locator('svg[data-kept-open-flyout="motion"]')).toBeVisible();
 
     // Scrolled to its end, the palette stays there: laying out the kept-open list under Motion does not narrow it.
@@ -597,6 +600,7 @@ test('a narrow horizontal palette stays where it is scrolled, and a folder opene
 
     // The folder at its end opens a child palette widened by Sound's list, and both stay within the palette.
     await page.locator('[class*="scratchCategoryId-tw-layout-folder-"]').first().click();
+    await expect(page.locator('[data-palette-group-popup]'), 'the folder opens its child palette').toBeVisible();
     const list = page.locator('svg[data-kept-open-flyout="sound"]');
     await expect(list).toBeVisible();
     const [toolbox, popup, box] = await Promise.all([page.locator('.blocklyToolboxDiv').boundingBox(),
