@@ -40,6 +40,11 @@ export interface KeptOpenFlyoutsOptions {
     isDragTowardWorkspace(delta: {x: number; y: number}): boolean;
     /** The size set for a category's list in the block palette editor, which replaces the measured one. */
     size?(category: KeptOpenCategory): {width?: number; height?: number} | undefined;
+    /**
+     * Called once the space after each icon is made and before the lists are put under their icons: the space widens
+     * a child palette a list is in, which can then be placed again to stay in reach.
+     */
+    arrange?(): void;
     /** The narrowest and widest a list may be when it is measured. */
     minWidth?: number;
     maxWidth?: number;
@@ -57,7 +62,7 @@ interface Entry {
 const gap = 8;
 
 export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace, size,
-    minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
+    arrange, minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
     const entries = new Map<string, Entry>();
     let laying = false;
 
@@ -101,10 +106,13 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
                 const set = size?.(entry.category)?.width;
                 entry.width = set ?? Math.min(maxWidth, Math.max(minWidth, measured));
                 // The icon keeps its own width and leads its list; the space after it makes room for the list.
+                // offsetWidth leaves the margin out, so the margin is not taken away to measure: the menu would narrow
+                // for a moment, and the browser would pull a menu scrolled to its end back by that much.
                 const item = entry.anchor;
-                item.style.removeProperty('margin-inline-end');
-                item.style.marginInlineEnd = `${Math.max(0, entry.width + gap - item.offsetWidth)}px`;
+                const margin = `${Math.max(0, entry.width + gap - item.offsetWidth)}px`;
+                if (item.style.marginInlineEnd !== margin) item.style.marginInlineEnd = margin;
             }
+            if (entries.size) arrange?.();
             for (const entry of entries.values()) place(entry);
         } finally {
             laying = false;

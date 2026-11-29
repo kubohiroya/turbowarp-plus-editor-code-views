@@ -1036,6 +1036,29 @@ function PreviewWindow({className, state, pinned, onPin, text, onChange, childre
     const ref = React.useRef<HTMLSpanElement>(null);
     const width = live?.width ?? state?.width;
     const height = live?.height ?? state?.height;
+    const popup = className.split(' ').includes('tw-bpe-preview-popup');
+    // A drop-down window opening past the preview's right edge moves left until it fits, so its 📌 and its corner stay
+    // in reach. It stays put while it is being resized, so the corner stays under the pointer.
+    React.useLayoutEffect(() => {
+        const node = ref.current;
+        const canvas = node?.closest<HTMLElement>('.tw-bpe-preview-canvas');
+        if (!node || !canvas || !popup || live) return;
+        const fit = () => {
+            node.style.removeProperty('translate');
+            const area = canvas.getBoundingClientRect();
+            const box = node.getBoundingClientRect();
+            const start = area.left + canvas.clientLeft;
+            const over = box.right - (start + canvas.clientWidth);
+            const shift = over > 0 ? Math.min(over, Math.max(0, box.left - start)) : 0;
+            if (shift > 0) node.style.translate = `${-Math.ceil(shift)}px 0`;
+        };
+        fit();
+        const Observer = node.ownerDocument.defaultView?.ResizeObserver;
+        if (!Observer) return;
+        const observer = new Observer(fit);
+        observer.observe(canvas);
+        return () => observer.disconnect();
+    });
     const clamp = (value: number) => Math.round(Math.min(paletteWindowSize.max, Math.max(paletteWindowSize.min, value)));
     const startResize = (event: React.PointerEvent<HTMLSpanElement>) => {
         const box = ref.current?.getBoundingClientRect();
