@@ -560,3 +560,98 @@ test('a folder goes into a folder, opens inside it in the grid and the preview, 
     await shot(page, '14-nested-folders-palette');
     assert.deepEqual(errors, []);
 });
+
+test('a narrow horizontal palette stays where it is scrolled, and a folder opened at its end stays in its reach', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const id of ['motion', 'control', 'looks', 'operators']) await longDrag(page, sourceTile(page, id), area(page));
+    await editor.getByRole('button', {name: 'Add', exact: true}).click();
+    await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    const openFolder = editor.locator('.tw-bpe-tab-content:visible .tw-bpe-folder-open');
+    await longDrag(page, sourceTile(page, 'sound'), openFolder);
+    await openFolder.locator('.tw-bpe-tile').first().click({button: 'right'});
+    await editor.getByRole('menuitem', {name: 'Display'}).hover();
+    await editor.getByRole('menuitemradio', {name: 'Always open'}).click();
+    await tiles(page).first().click({button: 'right'});
+    await editor.getByRole('menuitem', {name: 'Display'}).hover();
+    await editor.getByRole('menuitemradio', {name: 'Always open'}).click();
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+    await page.setViewportSize({width: 380, height: 860});
+    await expect(page.locator('svg[data-kept-open-flyout="motion"]')).toBeVisible();
+
+    // Scrolled to its end, the palette stays there: laying out the kept-open list under Motion does not narrow it.
+    const end = await page.evaluate(() => {
+        const toolbox = document.querySelector<HTMLElement>('.blocklyToolboxDiv')!;
+        toolbox.scrollLeft = toolbox.scrollWidth;
+        return toolbox.scrollLeft;
+    });
+    assert.ok(end > 0, `the palette is wider than its place: ${await page.evaluate(() => {
+        const toolbox = document.querySelector<HTMLElement>('.blocklyToolboxDiv')!;
+        return [toolbox.scrollWidth, toolbox.clientWidth, innerWidth].join(' ');
+    })}`);
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>('.blocklyToolboxDiv')!.scrollLeft), end);
+
+    // The folder at its end opens a child palette widened by Sound's list, and both stay within the palette.
+    await page.locator('[class*="scratchCategoryId-tw-layout-folder-"]').first().click();
+    const list = page.locator('svg[data-kept-open-flyout="sound"]');
+    await expect(list).toBeVisible();
+    const [toolbox, popup, box] = await Promise.all([page.locator('.blocklyToolboxDiv').boundingBox(),
+        page.locator('[data-palette-group-popup]').boundingBox(), list.boundingBox()]);
+    const right = toolbox!.x + toolbox!.width;
+    assert.ok(popup!.x + popup!.width <= right + 1, `child palette ends at ${popup!.x + popup!.width}, palette at ${right}`);
+    assert.ok(box!.x + box!.width <= right + 1, `Sound's list ends at ${box!.x + box!.width}, palette at ${right}`);
+    assert.ok(Math.abs(box!.x - (await page.locator('[data-palette-group-item="sound"]').boundingBox())!.x) < 2,
+        'the list is still under its entry');
+    await shot(page, '15-narrow-horizontal');
+    assert.deepEqual(errors, []);
+});
+
+test('in a narrow vertical layout, a preview window and a folder at the palette\'s bottom stay in reach', async () => {
+    const {page, errors} = await open(false);
+    await page.setViewportSize({width: 820, height: 860});
+    await page.getByRole('button', {name: 'Open the block palette editor'}).click();
+    const editor = editorOf(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const id of ['motion', 'control']) await longDrag(page, sourceTile(page, id), area(page));
+    await editor.getByRole('button', {name: 'Add', exact: true}).click();
+    await editor.getByRole('menuitem', {name: 'Auto-opening folder'}).click();
+    const openFolder = editor.locator('.tw-bpe-tab-content:visible .tw-bpe-folder-open');
+    for (const id of ['looks', 'operators', 'sound']) await longDrag(page, sourceTile(page, id), openFolder);
+
+    // Motion's window opens beside its icon; past the preview's right edge it moves left, with its 📌 in reach.
+    const preview = editor.locator('.tw-bpe-preview-palette');
+    const canvas = editor.locator('.tw-bpe-preview-canvas');
+    await preview.locator('.tw-bpe-preview-auto[data-key] > .tw-bpe-preview-button').first().click();
+    const window = preview.locator('.tw-bpe-preview-auto .tw-bpe-preview-window').first();
+    await expect(window).toContainText('move');
+    const visibleRight = await canvas.evaluate(element => element.getBoundingClientRect().left + element.clientLeft + element.clientWidth);
+    const box = (await window.boundingBox())!;
+    assert.ok(box.x + box.width <= visibleRight + 1, `window ends at ${box.x + box.width}, preview at ${visibleRight}`);
+    assert.ok(await canvas.evaluate(element => element.scrollWidth <= element.clientWidth), 'the preview does not scroll sideways');
+    const pin = (await window.getByRole('button', {name: 'Keep this window open'}).boundingBox())!;
+    assert.ok(pin.x + pin.width <= visibleRight + 1, 'its 📌 is in view');
+    await shot(page, '16-narrow-vertical-preview');
+    await editor.getByRole('button', {name: 'Save and close'}).click();
+    await expect(editor).toHaveCount(0);
+
+    // As a host's extension button does, cover the container below the palette, just under the folder.
+    const folder = page.locator('[class*="scratchCategoryId-tw-layout-folder-"]').first();
+    const bottom = await folder.evaluate(element => {
+        const toolbox = document.querySelector<HTMLElement>('.blocklyToolboxDiv')!;
+        // Room for the child palette above the folder, not below it.
+        const height = element.getBoundingClientRect().bottom + 40 - toolbox.getBoundingClientRect().top;
+        toolbox.style.height = `${height}px`;
+        return toolbox.getBoundingClientRect().bottom;
+    });
+    await folder.click();
+    const popup = page.locator('[data-palette-group-popup]');
+    await expect(popup).toBeVisible();
+    const opened = (await popup.boundingBox())!;
+    assert.ok(opened.y + opened.height <= bottom + 1, `child palette ends at ${opened.y + opened.height}, palette at ${bottom}`);
+    await shot(page, '17-vertical-folder-bottom');
+    assert.deepEqual(errors, []);
+});

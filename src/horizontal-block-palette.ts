@@ -374,6 +374,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             },
             contents: category => [categoryLabel(category)].concat((category as any).getContents()),
             size: category => applied?.sizes.get(category.id_),
+            // A list kept open in a child palette widens it, so the child palette is placed again to stay in reach.
+            arrange: () => groups.reposition(),
             isDragTowardWorkspace: delta => flyout.isDragTowardWorkspace(delta)
         });
         const getLocale = () => ScratchBlocks.ScratchMsgs.currentLocale_ || doc.documentElement.lang;

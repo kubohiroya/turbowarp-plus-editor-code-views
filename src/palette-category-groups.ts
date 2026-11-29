@@ -226,6 +226,8 @@ export interface PaletteCategoryGroupsController {
     contains(node: Node | null): boolean;
     /** The members' entries in the open child palettes, outermost first, each with the child palette it is in. */
     entries(): {id: string; entry: HTMLElement; popup: HTMLElement}[];
+    /** Places the open child palettes again, after something in them, such as a block list kept open, changed size. */
+    reposition(): void;
     close(): void;
     dispose(): void;
 }
@@ -353,8 +355,15 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
         const rect = anchor.getBoundingClientRect();
         const width = popup.offsetWidth;
         const height = popup.offsetHeight;
-        const maxLeft = Math.max(0, container.clientWidth - width);
-        const maxTop = Math.max(0, container.clientHeight - height);
+        // Within the palette's own reach too: the host may cover the rest of the container, as the stage covers its
+        // right side next to a horizontal palette and the extension button its bottom under a vertical one.
+        const reach = menu.getBoundingClientRect();
+        const right = options.horizontal() && reach.width ? Math.min(container.clientWidth, reach.right - bounds.left) :
+            container.clientWidth;
+        const bottom = !options.horizontal() && reach.height ? Math.min(container.clientHeight, reach.bottom - bounds.top) :
+            container.clientHeight;
+        const maxLeft = Math.max(0, right - width);
+        const maxTop = Math.max(0, bottom - height);
         let left: number;
         let top: number;
         if (options.horizontal()) {
@@ -719,6 +728,9 @@ export const attachPaletteCategoryGroups = (menu: HTMLElement, options: PaletteC
         contains,
         entries: () => stack.flatMap(({popup, entries}) => entries.filter(({entry}) => entry.isConnected)
             .map(({id, entry}) => ({id, entry, popup}))),
+        reposition() {
+            for (const {popup, anchor} of stack) if (anchor.isConnected) place(popup, anchor);
+        },
         close,
         dispose() {
             close();
