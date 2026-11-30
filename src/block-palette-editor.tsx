@@ -58,7 +58,7 @@ const messages = {
             empty: 'Not in the palette: the folder is empty', separator: 'Not in the palette: nothing to separate'} as Record<PaletteLayoutOmission, string>,
         savedAs: 'Saving makes this preview the block palette.', keptOpen: 'Blocks kept open',
         defaultName: 'Standard', duplicate: 'Duplicate', copyName: (name: string) => `${name} copy`,
-        defaultNote: 'Every block group of the first panel, in its order. Duplicate this tab to change it.',
+        defaultNote: 'This "Standard" palette shows every block group of the first panel, in its order. The "Standard" palette is fixed and cannot be changed. Create a new palette to choose and arrange your own block groups. Right-click a tab to duplicate it.',
         pin: 'Keep this window open', unpin: 'Let this window close', resizeWindow: 'Drag to resize this window'
     },
     ja: {
@@ -76,7 +76,7 @@ const messages = {
             empty: 'パレットには出ません：フォルダが空です', separator: 'パレットには出ません：区切る相手がありません'} as Record<PaletteLayoutOmission, string>,
         savedAs: '保存すると、このプレビューがブロックパレットになります。', keptOpen: '開いたままのブロック',
         defaultName: '標準', duplicate: '複製', copyName: (name: string) => `${name} のコピー`,
-        defaultNote: '1番目のパネルのすべてのブロックグループを、その順番で並べます。変えるにはこのタブを複製します。',
+        defaultNote: 'この「標準」パレットでは、1番目のパネルのすべてのブロックグループを、その順番で並べています。この「標準」パレットは固定されていて、変えることはできません。新しいパレットを作成することで、独自のブロックグループの組み合わせ・並べ方のパレットを作成することができます。タブは右クリックして複製することができます。',
         pin: 'この小窓を開いたままにする', unpin: 'この小窓を閉じられるようにする', resizeWindow: 'ドラッグで小窓の大きさを変える'
     }
 };
