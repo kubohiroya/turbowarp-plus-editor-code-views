@@ -12,6 +12,9 @@
  * one, every block comment is put back at its offset from its block, and a workspace comment that covers a script
  * is moved to a column beside the scripts. Every move goes through scratch-blocks, so the VM hears of it and the
  * saved project keeps the positions.
+ *
+ * The clean-up only lays out. editor-devtools' clean-up also offers to delete reporters left on their own and
+ * unused variables; deleting is the Code menu's own commands, so those questions are answered no here.
  */
 
 interface Point {
@@ -144,6 +147,7 @@ interface CleanUpWorkspace {
     getTopBlocks(ordered: boolean): CleanUpBlock[];
     getTopComments?(ordered: boolean): CleanUpComment[];
     setResizesEnabled?(enabled: boolean): void;
+    getParentSvg?(): SVGElement | null;
 }
 
 interface CleanUpEvents {
@@ -250,6 +254,24 @@ function followUp(workspace: CleanUpWorkspace, attached: Attached[], events: Cle
 const installed = new WeakSet<object>();
 
 /**
+ * Run a clean-up without editor-devtools' questions. Its clean-up asks whether to delete the reporters left on
+ * their own, at once, and the unused variables and lists, in a task it queues. Deleting is the Code menu's own
+ * commands now, so a clean-up only lays out: every question in it, and in the task it queues, is answered no.
+ */
+function withoutDeleting<T>(window: {confirm(message?: string): boolean; setTimeout(run: () => void, delay: number): unknown},
+    run: () => T): T {
+    const confirm = window.confirm;
+    const no = () => false;
+    window.confirm = no;
+    try {
+        return run();
+    } finally {
+        // A task queued now runs after the one the clean-up queued.
+        window.setTimeout(() => { if (window.confirm === no) window.confirm = confirm; }, 0);
+    }
+}
+
+/**
  * Keep comments with their scripts in "Clean up blocks".
  * `WorkspaceSvg.prototype.cleanUp` becomes an accessor, so a `cleanUp` that an addon puts there later is wrapped
  * too. A workspace that is given its own `cleanUp` keeps it as its own, unwrapped. Workspaces laid out right to
@@ -274,8 +296,9 @@ export const installCleanUpComments = ScratchBlocks => {
             const attached = readAttached(this);
             running = true;
             let result: unknown;
+            const window = this.getParentSvg?.()?.ownerDocument?.defaultView;
             try {
-                result = cleanUp.apply(this, args);
+                result = window ? withoutDeleting(window, () => cleanUp.apply(this, args)) : cleanUp.apply(this, args);
             } finally {
                 running = false;
             }

@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-code-views",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Code views for TurboWarp Plus Editor: code in tabs and windows, the detached block palette, script layout and block field editing",
   "type": "module",
   "license": "MPL-2.0",
@@ -81,6 +81,10 @@
     "./block-number-input": {
       "types": "./dist/block-number-input.d.ts",
       "default": "./dist/block-number-input.js"
+    },
+    "./workspace-tidy": {
+      "types": "./dist/workspace-tidy.d.ts",
+      "default": "./dist/workspace-tidy.js"
     },
     "./clean-up-comments": {
       "types": "./dist/clean-up-comments.d.ts",

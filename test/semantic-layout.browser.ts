@@ -21,8 +21,7 @@ async function open(locale = 'en') {
     return {page, errors};
 }
 async function show(page, label = en) {
-    await page.evaluate(() => (globalThis as any).semanticFixture.background());
-    await page.getByRole('menuitem', {name: label, exact: true}).click();
+    await page.evaluate(() => (globalThis as any).semanticFixture.relation());
     const dialog = page.getByRole('dialog', {name: label, exact: true});
     await expect(dialog.locator('[data-layout-metrics]')).toHaveCount(1);
     return dialog;
@@ -107,13 +106,26 @@ test('target switches and read-only state reject stale previews; serial views ha
         await page.evaluate(() => (globalThis as any).semanticFixture.switchToPrimary());
         for (const view of ['z', 'n']) {
             await page.evaluate(view => (globalThis as any).semanticFixture.view(view), view);
+            assert.equal(await page.evaluate(() => (globalThis as any).semanticFixture.canRelate()), false);
             await page.locator('.tw-script-view-surface').click({button: 'right', position: {x: 15, y: 15}});
             await expect(page.getByRole('menuitem', {name: en, exact: true})).toHaveCount(0);
             await page.keyboard.press('Escape');
         }
         await page.evaluate(() => {(globalThis as any).semanticFixture.view('free'); (globalThis as any).semanticFixture.allow(false);});
+        assert.equal(await page.evaluate(() => (globalThis as any).semanticFixture.canRelate()), false);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('the docked background menu leaves undo, redo, clean-up and the relationship layout to the menu bar, and deletes last', async () => {
+    const {page, errors} = await open();
+    try {
         await page.evaluate(() => (globalThis as any).semanticFixture.background());
-        await expect(page.getByRole('menuitem', {name: en, exact: true})).toHaveAttribute('aria-disabled', 'true');
+        const items = await page.getByRole('menuitem').allTextContents();
+        for (const label of ['Undo', 'Redo', 'Clean up Blocks', en]) assert.ok(!items.includes(label), `${label} in ${items}`);
+        assert.match(items.at(-2) ?? '', /^Delete \d+ blocks? not under a hat$/);
+        assert.match(items.at(-1) ?? '', /^Delete \d+ Blocks?$|^Delete Block$/);
+        await page.keyboard.press('Escape');
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
@@ -136,12 +148,10 @@ test('closing and disposing during calculation leaves the program untouched and 
     const {page, errors} = await open();
     try {
         const before = await saved(page);
-        await page.evaluate(() => (globalThis as any).semanticFixture.background());
-        await page.getByRole('menuitem', {name: en, exact: true}).click();
+        await page.evaluate(() => (globalThis as any).semanticFixture.relation());
         await page.getByRole('dialog').getByRole('button', {name: 'Cancel', exact: true}).click();
         assert.deepEqual(await saved(page), before);
-        await page.evaluate(() => (globalThis as any).semanticFixture.background());
-        await page.getByRole('menuitem', {name: en, exact: true}).click();
+        await page.evaluate(() => (globalThis as any).semanticFixture.relation());
         await page.evaluate(() => (globalThis as any).semanticFixture.disposeLayout());
         await expect(page.getByRole('dialog')).toHaveCount(0);
         assert.deepEqual(await saved(page), before);

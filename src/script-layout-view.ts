@@ -9,6 +9,8 @@ import {setScriptProjection, type ScriptProjection} from './script-projection.ts
 import {openSerialScriptEditor} from './serial-script-editor.ts';
 import {openSemanticLayout, type SemanticLayoutContext} from './semantic-layout-dialog.ts';
 import {isFoldedDefinition, setFoldedDefinition} from './procedure-edits.ts';
+import {countBlocks, deleteUnattachedBlocks, deleteUnusedLocalVariables, readElsewhere, unattachedLabel,
+    unattachedStacks, unusedLocalVariables, type TidyProject, type TidyWorkspace} from './workspace-tidy.ts';
 
 export type ScriptView = 'free' | 'z' | 'n';
 
@@ -23,6 +25,13 @@ interface ViewOptions {
     hasWorkspaceMenu?(): boolean;
     relations?: ScriptRelationContext;
     semanticLayout?: Pick<SemanticLayoutContext, 'events' | 'canArrange'>;
+    /**
+     * Whether the free layout's background menu offers to rearrange the scripts by relationships. A code area
+     * beside the menu bar offers it in the Code menu instead; a popped-out one has no menu bar.
+     */
+    relationLayoutInMenu?: boolean;
+    /** Items that delete, shown last in the free layout's background menu. */
+    deletions?(): {text: string; enabled: boolean; callback(): void; twPlusMenuIcon?: string}[];
 }
 
 const choices = [
@@ -33,7 +42,7 @@ const choices = [
 
 export function attachScriptView({
     workspace, ScratchBlocks, getLocale, mount, initialView = 'free', canShowBlock, onChange, hasWorkspaceMenu = () => true,
-    relations: relationContext, semanticLayout
+    relations: relationContext, semanticLayout, deletions, relationLayoutInMenu = true
 }: ViewOptions) {
     const injection = workspace.getInjectionDiv();
     const restoreZoomRange = attachCodeZoomRange(workspace);
@@ -142,6 +151,24 @@ export function attachScriptView({
         }));
     }
 
+    const canRelate = () => Boolean(view === 'free' && semanticLayout && relationContext && semanticLayout.canArrange());
+    /** Open the dialog that rearranges the scripts by how they call each other. The Code menu offers it. */
+    function openRelationLayout() {
+        if (!canRelate()) return;
+        semanticDialog?.close();
+        semanticDialog = openSemanticLayout({workspace, relations: relationContext!, ...semanticLayout!,
+            canArrange: () => view === 'free' && semanticLayout!.canArrange()}, getLocale());
+    }
+
+    /** Whether "fold all" (true) or "unfold all" (false) would change a script in a serial layout. */
+    function canFoldAll(value: boolean) {
+        return foldOptions()[value ? 0 : 1]?.enabled ?? false;
+    }
+
+    function foldAll(value: boolean) {
+        if (canFoldAll(value)) setFold(readScripts(workspace).map(script => script.id), value);
+    }
+
     function labels() {
         const choice = choices.find(choice => choice.view === view);
         surface.setAttribute('aria-label', japanese() ? choice.jaLabel : choice.label);
@@ -154,16 +181,12 @@ export function attachScriptView({
         const ja = japanese();
         return {
             label: ja ? 'コードの並びの見え方を変更する' : 'Change code layout view',
-            options: [...foldOptions(), ...(view === 'free' && semanticLayout && relationContext ? [{
+            options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
                 text: ja ? 'スクリプトを意味に応じて再配置する' : 'Rearrange scripts by relationships',
                 enabled: semanticLayout.canArrange(),
-                callback() {
-                    if (view !== 'free' || !semanticLayout.canArrange()) return;
-                    semanticDialog?.close();
-                    semanticDialog = openSemanticLayout({workspace, relations: relationContext, ...semanticLayout,
-                        canArrange: () => view === 'free' && semanticLayout.canArrange()}, getLocale());
-                }
+                callback: openRelationLayout
             }] : [])],
+            deletions: view === 'free' ? deletions?.() : undefined,
             choices: choices.map(choice => ({
                 text: ja ? choice.jaLabel : choice.label,
                 enabled: true,
@@ -293,6 +316,11 @@ export function attachScriptView({
         labels,
         get view() { return view; },
         setView,
+        chooseView,
+        canRelate,
+        openRelationLayout,
+        canFoldAll,
+        foldAll,
         dispose() {
             semanticDialog?.close();
             editor?.dispose();
@@ -355,8 +383,26 @@ export function attachDockedScriptLayout({vm, workspace, ScratchBlocks, canUse, 
             ScratchBlocks.getMainWorkspace() === workspace && !host.closest('[hidden], [inert]') &&
             (!group || group.classList.contains('dv-active-group')));
     };
-    const view = attachScriptView({workspace, ScratchBlocks, getLocale: () => injection.ownerDocument.documentElement.lang || locale,
-        canShowBlock: canArrange, semanticLayout: {events: ScratchBlocks.Events, canArrange},
+    const getLocale = () => injection.ownerDocument.documentElement.lang || locale;
+    const tidy = workspace as unknown as TidyWorkspace;
+    const usedElsewhere = () => readElsewhere(vm as TidyProject, vm.editingTarget as Parameters<typeof readElsewhere>[1]);
+    const tools = {
+        unattachedBlocks: () => canArrange() ? countBlocks(unattachedStacks(tidy)) : 0,
+        deleteUnattachedBlocks: () => canArrange() ? deleteUnattachedBlocks(tidy, ScratchBlocks.Events) : 0,
+        unusedVariables: () => canArrange() ? unusedLocalVariables(tidy, usedElsewhere()).map(variable => variable.name) : [],
+        deleteUnusedVariables: () => canArrange() ? deleteUnusedLocalVariables(tidy, ScratchBlocks.Events, usedElsewhere()) : 0,
+        /** The clean-up of "Clean up blocks", whichever one the GUI put on the workspace. */
+        cleanUp() {
+            if (canArrange()) (workspace as unknown as {cleanUp(): void}).cleanUp();
+        }
+    };
+    const view = attachScriptView({workspace, ScratchBlocks, getLocale,
+        canShowBlock: canArrange, semanticLayout: {events: ScratchBlocks.Events, canArrange}, relationLayoutInMenu: false,
+        deletions: () => {
+            const count = tools.unattachedBlocks();
+            return [{text: unattachedLabel(count, getLocale()), enabled: count > 0, twPlusMenuIcon: 'delete',
+                callback() { tools.deleteUnattachedBlocks(); }}];
+        },
         relations: {vm: vm as ScriptRelationContext['vm'],
             getTarget: () => vm.editingTarget as ReturnType<ScriptRelationContext['getTarget']>,
             initialVisibility: getDockedRelationVisibility(vm)}});
@@ -365,6 +411,7 @@ export function attachDockedScriptLayout({vm, workspace, ScratchBlocks, canUse, 
     const attachment = {
         view,
         canArrange,
+        ...tools,
         open(locale: string) {
             if (!canArrange()) return;
             dialog?.close();
