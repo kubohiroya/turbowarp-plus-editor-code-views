@@ -21,7 +21,11 @@ In the free layout, several scripts can be selected and then moved or deleted to
 - Delete or Backspace, or "Delete N selected scripts" in the block context menu, deletes them together. If that removes the definition of a function still in use, the whole deletion is undone with Scratch's warning.
 - Escape, a click on the background, pressing an unselected script or switching sprites clears the selection.
 
-The items this package adds to a block's context menu name what they act on in `_twPlusMenuRole` (`scriptEditor`, `scriptRelations`, `showFunction`, `fold`, `deleteSelection`, and `switchVariableChoice` for the variables or lists to switch to). `finalizeTransferMenu` in `@kubohiroya/turbowarp-script-transfer` orders and divides the menu. `installBlockContextMenuIcons` draws an item carrying `twPlusSubmenu` as a submenu with an arrow after its label, even when menu icons are off.
+## Locking changes to a script
+
+In the free layout, a hat's context menu offers "Lock Changes to This Script" right below "Fold This Script". A locked script refuses deleting, pulling out and snapping in blocks (inside it or below it) and editing its fields. Dragging its hat, or any of its blocks, moves the whole script; it can still be folded and run. A lock mark shows beside the hat. The lock is saved with the project as `tw-plus-locked` in the hat's mutation, and "Unlock Changes to This Script" puts the mutation back as it was. To roll back, revert this change; versions that do not know the lock ignore a saved `tw-plus-locked`.
+
+The items this package adds to a block's context menu name what they act on in `_twPlusMenuRole` (`scriptEditor`, `scriptRelations`, `showFunction`, `fold`, `lock`, `deleteSelection`, and `switchVariableChoice` for the variables or lists to switch to). `finalizeTransferMenu` in `@kubohiroya/turbowarp-script-transfer` orders and divides the menu. `installBlockContextMenuIcons` draws an item carrying `twPlusSubmenu` as a submenu with an arrow after its label, even when menu icons are off.
 
 `attachCodeWorkspace` installs it. Import `attachScriptSelection` from `@kubohiroya/turbowarp-plus-editor-code-views/script-selection` to use it on its own.
 
