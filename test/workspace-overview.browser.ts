@@ -93,56 +93,111 @@ test('hovering the minimap previews the view a click produces, and leaving hides
     await page.close();
 });
 
-test('the minimap menu chooses the shown range and the size, and remembers them', async () => {
-    const page = await open();
+const chooseFromMenu = async (page, menu: string, choice: string, radio = false) => {
     const map = page.locator('[data-workspace-minimap]');
-    const viewBox = () => map.evaluate(element => element.getAttribute('viewBox').split(' ').map(Number));
-    const choose = async (menu: string, choice: string) => {
-        const box = await map.boundingBox();
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
-        await page.getByRole('menuitem', {name: menu}).hover();
-        await page.getByRole('menuitemradio', {name: choice}).click();
-        await expect(page.getByRole('menuitemradio', {name: choice})).toHaveCount(0);
-    };
-    const whole = await viewBox();
-    const shapes = await map.locator(':scope > g').evaluate((group: SVGGElement) => {
-        const box = group.getBBox();
-        return [box.x, box.y, box.width, box.height];
-    });
-
-    await choose('Map range', 'All scripts');
-    await expect.poll(viewBox).not.toEqual(whole);
-    const scripts = await viewBox();
-    // Every script fits, with a margin, and the area is no larger than the whole map.
-    assert.ok(scripts[0] <= shapes[0] && scripts[1] <= shapes[1]);
-    assert.ok(scripts[0] + scripts[2] >= shapes[0] + shapes[2] && scripts[1] + scripts[3] >= shapes[1] + shapes[3]);
-    assert.ok(scripts[2] * scripts[3] <= whole[2] * whole[3]);
-
-    await choose('Map range', 'Top-left script');
-    await expect.poll(viewBox).not.toEqual(scripts);
-    const corner = await viewBox();
-    assert.ok(corner[2] < scripts[2] || corner[3] < scripts[3]);
-    assert.ok(Math.abs(corner[0] - scripts[0]) < scripts[2] / 2 && Math.abs(corner[1] - scripts[1]) < scripts[3] / 2);
-
-    const small = await map.boundingBox();
-    await choose('Minimap size', 'Large (x2)');
-    await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(small.width * 1.5);
-    const large = await map.boundingBox();
-    await choose('Minimap size', 'Medium (x1.5)');
-    await expect.poll(async () => (await map.boundingBox()).width).toBeLessThan(large.width);
-
-    // The checked choices show the current ones, and a new minimap starts with them.
     const box = await map.boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
-    await page.getByRole('menuitem', {name: 'Map range'}).hover();
-    await expect(page.getByRole('menuitemradio', {name: 'Top-left script'})).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitem', {name: menu}).hover();
+    const item = page.getByRole(radio ? 'menuitemradio' : 'menuitem', {name: choice});
+    await item.click();
+    await expect(item).toHaveCount(0);
+};
+const overviewState = page => page.evaluate(() => {
+    const map = document.querySelector<SVGSVGElement>('[data-workspace-minimap]');
+    const rect = (element: SVGGraphicsElement) => ['x', 'y', 'width', 'height'].map(name => Number(element.getAttribute(name)));
+    const shapes = map.querySelector<SVGGElement>(':scope > g').getBBox();
+    return {viewBox: map.getAttribute('viewBox').split(' ').map(Number),
+        viewport: rect(map.querySelector('.tw-workspace-overview-viewport')),
+        shapes: [shapes.x, shapes.y, shapes.width, shapes.height], scale: (globalThis as any).fixture.workspace.scale};
+});
+const contains = ([x, y, width, height]: number[], [ix, iy, iwidth, iheight]: number[], slack = 1) =>
+    ix >= x - slack && iy >= y - slack && ix + iwidth <= x + width + slack && iy + iheight <= y + height + slack;
+
+test('the range menu moves the code area onto the chosen range, and the minimap keeps the whole map', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    // Zoomed in far enough that the scripts do not all fit in the view.
+    await page.evaluate(async () => {
+        const w = (globalThis as any).fixture.workspace;
+        w.setScale(3);
+        w.scrollbar.set(0, 0);
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const zoomed = await overviewState(page);
+    assert.ok(!contains(zoomed.viewport, zoomed.shapes));
+
+    // Ranges are actions, not settings: no checks.
+    const box = await map.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
+    await page.getByRole('menuitem', {name: 'Show in code area'}).hover();
+    await expect(page.getByRole('menuitem', {name: 'All scripts'})).toBeVisible();
+    await expect(page.getByRole('menuitemradio', {name: 'All scripts'})).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await chooseFromMenu(page, 'Show in code area', 'All scripts');
+    await expect.poll(async () => (await overviewState(page)).scale).toBeLessThan(zoomed.scale);
+    await expect.poll(async () => {
+        const state = await overviewState(page);
+        return contains(state.viewport, state.shapes);
+    }).toBe(true);
+    const scripts = await overviewState(page);
+    // The minimap still shows the whole map around every script and the view, not just the chosen range.
+    assert.ok(contains(scripts.viewBox, scripts.shapes) && contains(scripts.viewBox, scripts.viewport));
+
+    // The top-left script fits at this scale, so the view only scrolls onto it.
+    await page.evaluate(() => (globalThis as any).fixture.workspace.scrollbar.set(10000, 10000));
+    await expect.poll(async () => (await overviewState(page)).viewport).not.toEqual(scripts.viewport);
+    const away = await overviewState(page);
+    await chooseFromMenu(page, 'Show in code area', 'Top-left script');
+    const corner = await page.evaluate(() => {
+        const boxes = (globalThis as any).fixture.workspace.getTopBlocks(false).map(block => {
+            const {topLeft, bottomRight} = block.getBoundingRectangle();
+            return [topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y];
+        });
+        const left = Math.min(...boxes.map(box => box[0])), top = Math.min(...boxes.map(box => box[1]));
+        return boxes.reduce((best, box) =>
+            Math.hypot(box[0] - left, box[1] - top) < Math.hypot(best[0] - left, best[1] - top) ? box : best);
+    });
+    await expect.poll(async () => contains((await overviewState(page)).viewport, corner)).toBe(true);
+    const topLeft = await overviewState(page);
+    assert.equal(topLeft.scale, away.scale);
+    assert.deepEqual(topLeft.viewBox, away.viewBox);
+
+    await page.evaluate(() => (globalThis as any).fixture.workspace.setScale(3));
+    await chooseFromMenu(page, 'Show in code area', 'Whole map');
+    await expect.poll(async () => {
+        const state = await overviewState(page);
+        return state.scale < 3 && contains(state.viewport, state.shapes);
+    }).toBe(true);
+    await page.close();
+});
+
+test('the minimap size is chosen from its menu and remembered, and the minimap is opaque under the pointer', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    const background = () => map.evaluate(element => getComputedStyle(element).backgroundColor);
+    const resting = await background();
+    const small = await map.boundingBox();
+    await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2);
+    await expect.poll(background).not.toBe(resting);
+    assert.doesNotMatch(await background(), /rgba\(.*, 0\.\d+\)/);
+    await page.mouse.move(small.x - 40, small.y - 40);
+    await expect.poll(background).toBe(resting);
+
+    await chooseFromMenu(page, 'Minimap size', 'Large (x2)', true);
+    await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(small.width * 1.5);
+    const large = await map.boundingBox();
+    await chooseFromMenu(page, 'Minimap size', 'Medium (x1.5)', true);
+    await expect.poll(async () => (await map.boundingBox()).width).toBeLessThan(large.width);
+
+    // The checked size is the current one, and a new minimap starts with it.
+    const box = await map.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
+    await page.getByRole('menuitem', {name: 'Minimap size'}).hover();
+    await expect(page.getByRole('menuitemradio', {name: 'Medium (x1.5)'})).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     await page.evaluate(async () => {await (globalThis as any).fixture.attachOverview();});
-    await expect.poll(viewBox).toEqual(corner);
     await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(small.width * 1.2);
-
-    await choose('Map range', 'Whole map');
-    await expect.poll(viewBox).toEqual(whole);
     await page.close();
 });
 

@@ -12,18 +12,17 @@ type OverviewOptions = {
     getLocale?(): string;
 };
 
-/** Which part of the code area the minimap shows. */
+/** Which part of the code area the menu brings into view. The minimap itself always shows the whole map. */
 export type OverviewRange = 'map' | 'scripts' | 'topLeft';
 /** How many times the standard size the minimap is drawn. */
 export type OverviewSize = 1 | 1.5 | 2;
 
-const rangeKey = 'tw-plus:workspace-overview-range';
 const sizeKey = 'tw-plus:workspace-overview-size';
 const ranges: OverviewRange[] = ['map', 'scripts', 'topLeft'];
 const sizes: OverviewSize[] = [2, 1.5, 1];
 
 const menuText = {
-    en: {range: 'Map range', map: 'Whole map', scripts: 'All scripts', topLeft: 'Top-left script',
+    en: {range: 'Show in code area', map: 'Whole map', scripts: 'All scripts', topLeft: 'Top-left script',
         size: 'Minimap size', 2: 'Large (x2)', 1.5: 'Medium (x1.5)', 1: 'Small (x1)'},
     ja: {range: '表示範囲', map: 'マップを全体表示', scripts: 'すべてのスクリプトを表示', topLeft: '左上端スクリプトを表示',
         size: 'ミニマップのサイズ', 2: '大 (x2)', 1.5: '中 (x1.5)', 1: '小 (x1)'}
@@ -98,8 +97,9 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     container.append(map);
     const paths = new Map<string, SVGPathElement>();
     const pathScripts = new WeakMap<SVGPathElement, string>();
-    let range = readPreference(view, rangeKey, ranges, 'map');
     let size = readPreference(view, sizeKey, sizes, 1);
+    // A range chosen from the menu, waiting to be brought into view. 'wait' holds it until a zoomed projection is redrawn.
+    let goal: {range: OverviewRange; phase: 'fit' | 'wait' | 'move'; box?: Box} | undefined;
     // Each script's bounds in the shapes' own coordinates, measured once per shape refresh.
     let scriptBoxes: Box[] | undefined;
     let needsShapes = true;
@@ -191,9 +191,8 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         return [...boxes.values()].filter(box => Number.isFinite(box.x + box.y + box.width + box.height));
     }
 
-    /** The area the chosen range shows, around the scripts, or undefined to show the whole map. */
-    function scriptArea(shift: {x: number; y: number}): Box | undefined {
-        if (range === 'map') return;
+    /** The area around the chosen scripts, in the overview's coordinates, with a margin. */
+    function scriptArea(range: 'scripts' | 'topLeft', shift: {x: number; y: number}): Box | undefined {
         scriptBoxes ??= measureScripts();
         if (!scriptBoxes.length) return;
         const left = Math.min(...scriptBoxes.map(box => box.x)), top = Math.min(...scriptBoxes.map(box => box.y));
@@ -260,9 +259,6 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             shapes.removeAttribute('transform');
         }
         needsPlacement = false;
-        const offset = shapes.transform.baseVal.consolidate()?.matrix;
-        const shown = scriptArea({x: offset?.e ?? 0, y: offset?.f ?? 0});
-        if (shown) Object.assign(area, shown);
         map.toggleAttribute('hidden', false);
         const viewBox = `${area.x} ${area.y} ${area.width} ${area.height}`;
         attribute(map, 'viewBox', viewBox); attribute(clip, 'viewBox', viewBox);
@@ -281,6 +277,37 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             style(watermark, '--plus-watermark-bottom', `${bottom + mapHeight + 8 + borderY}px`);
             style(watermark, '--plus-watermark-size', `${Math.max(0, Math.min(64, corner.bottom - spacing - mapHeight - 8))}px`);
         }
+        if (goal && goal.phase !== 'wait') bringIntoView(goal, area, width, height, Boolean(projection));
+    }
+
+    /**
+     * Moves the code area's view onto the chosen range, zooming out first when it does not fit.
+     * The minimap keeps showing the whole map; only the view moves.
+     */
+    function bringIntoView(pending: NonNullable<typeof goal>, area: Box, width: number, height: number, projected: boolean) {
+        const offset = shapes.transform.baseVal.consolidate()?.matrix;
+        // Without a projection, zoom keeps workspace coordinates, so the range measured before zooming still holds.
+        // The whole map must not be measured again: Blockly pads it by the view, which grows as it zooms out.
+        const chosen = pending.box ??
+            (pending.range === 'map' ? {...area} : scriptArea(pending.range, {x: offset?.e ?? 0, y: offset?.f ?? 0}));
+        if (!chosen) {goal = undefined; return;}
+        const scale = workspace.scale;
+        if (pending.phase === 'fit') {
+            const minimum = Math.max(workspace.options?.zoomOptions?.minScale || 0, .001);
+            const fit = Math.max(minimum, Math.min(scale, width * scale / chosen.width, height * scale / chosen.height));
+            if (fit < scale * .999) {
+                // A projected layout spaces its scripts by the scale, so measure again once it has been redrawn.
+                pending.phase = projected ? 'wait' : 'move';
+                if (!projected) pending.box = chosen;
+                workspace.setScale(fit);
+                schedule();
+                return;
+            }
+        }
+        goal = undefined;
+        // Centre the range when it fits; otherwise show its top-left corner.
+        const place = (start: number, length: number, room: number) => length <= room ? start + (length - room) / 2 : start;
+        moveView(place(chosen.x, chosen.width, width), place(chosen.y, chosen.height, height));
     }
     const schedule = () => {
         if (!disposed && frame === undefined) frame = view.requestAnimationFrame(render);
@@ -306,6 +333,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         needsShapes ||= changedSVG;
         needsPlacement ||= next !== displayedProjection;
         displayedProjection = next;
+        if (goal?.phase === 'wait') goal.phase = 'move';
         if (changedSVG) {
             if (frame !== undefined) view.cancelAnimationFrame(frame);
             frame = undefined;
@@ -414,7 +442,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) map.addEventListener(type, finish, {signal: events.signal});
 
-    // The minimap's own menu: which part it shows, and how large it is.
+    // The minimap's own menu: which part of the code area to bring into view, and how large the minimap is.
     map.addEventListener('contextmenu', event => {
         event.preventDefault();
         event.stopPropagation();
@@ -426,10 +454,11 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         const owner = map;
         const trigger = (label: string): SubmenuOption =>
             ({text: [document.createTextNode(label), createSubmenuArrow(document)], enabled: true, callback() {}});
-        const choose = <T>(values: T[], current: T, apply: (value: T) => void) => values.map(value => ({
+        const choose = <T>(values: T[], current: T | undefined, apply: (value: T) => void) => values.map(value => ({
             text: text[String(value) as keyof typeof text],
             enabled: true,
-            checked: value === current,
+            // Ranges are one-off moves of the view, so they carry no check.
+            ...current === undefined ? {} : {checked: value === current},
             callback() {apply(value);}
         }));
         hideTarget();
@@ -439,9 +468,8 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             outside.abort();
             menu.dispose();
         });
-        attachSubmenu(ScratchBlocks, menu, 0, {label: text.range, choices: choose(ranges, range, value => {
-            range = value;
-            writePreference(view, rangeKey, value);
+        attachSubmenu(ScratchBlocks, menu, 0, {label: text.range, choices: choose(ranges, undefined, value => {
+            goal = {range: value, phase: 'fit'};
             schedule();
         })}, rtl, owner);
         attachSubmenu(ScratchBlocks, menu, 1, {label: text.size, choices: choose(sizes, size, value => {
