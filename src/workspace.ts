@@ -3,7 +3,8 @@ import {attachScriptSelection} from './script-selection.ts';
 import {attachViewportPan} from './viewport-pan.ts';
 import {registerCodeWorkspace} from './code-workspace-registry.ts';
 import {workspaceXML, type CodeTarget} from './history.ts';
-import {isFoldedDefinition, removeObsoleteProcedureInputs, setFoldedDefinition} from './procedure-edits.ts';
+import {isFoldedDefinition, isLockedScript, removeObsoleteProcedureInputs, setFoldedDefinition,
+    setLockedScript} from './procedure-edits.ts';
 import {decodeEdit, encodeEdit, isCommentEdit} from './protocol.ts';
 import {captureCodePreviewChrome} from './preview-chrome.ts';
 import type {PresentationElements} from './preview-chrome.ts';
@@ -119,6 +120,7 @@ function targetXml(vm: {runtime: {getTargetForStage(): CodeTarget}}, target: Cod
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const foldMarkAttribute = 'data-tw-plus-folded-mark';
+const lockMarkAttribute = 'data-tw-plus-locked-mark';
 
 type StackBlock = {
     id: string;
@@ -137,6 +139,12 @@ type StackBlock = {
     setConnectionsHidden(hidden: boolean): void;
     getColour?(): string;
     getColourTertiary?(): string;
+    editable_?: boolean;
+    deletable_?: boolean;
+    movable_?: boolean;
+    setEditable?(editable: boolean): void;
+    setDeletable?(deletable: boolean): void;
+    setMovable?(movable: boolean): void;
 };
 
 /** Marks the workspace methods the one-script mode puts in place, so a later attachment can take them away. */
@@ -207,8 +215,59 @@ function paintFold(hat: StackBlock, folded: boolean, label: string, onUnfold?: (
     root.appendChild(group);
 }
 
+/** What a block allowed before its script was locked, so unlocking gives back exactly that. */
+const unlockedFlags = new WeakMap<StackBlock, {editable?: boolean; deletable?: boolean; movable?: boolean}>();
+
 /**
- * Folding and the one-script mode of the code area.
+ * Lock a script against edits, or let it be edited again. A locked script keeps its blocks and fields as they
+ * are: nothing in it can be edited, deleted or pulled out. Nothing can be snapped into it either; the code area
+ * refuses those connections (see `attachScriptVisibility`), as hiding them would not last: Scratch Blocks shows
+ * the connections of every script again a moment after loading it. Its hat can still
+ * be dragged, which moves the whole script, and the script can still be folded and run. A lock mark beside the
+ * hat says so.
+ */
+function paintLock(hat: StackBlock, locked: boolean, label: string) {
+    const root = hat.getSvgRoot();
+    for (const block of hat.getDescendants(false)) {
+        const saved = unlockedFlags.get(block);
+        if (locked) {
+            if (!saved) unlockedFlags.set(block, {editable: block.editable_, deletable: block.deletable_, movable: block.movable_});
+            if (block.editable_ !== false) block.setEditable?.(false);
+            if (block.deletable_ !== false) block.setDeletable?.(false);
+            if (block !== hat && block.movable_ !== false) block.setMovable?.(false);
+        } else if (saved) {
+            unlockedFlags.delete(block);
+            if (saved.editable !== undefined && block.editable_ !== saved.editable) block.setEditable?.(saved.editable);
+            if (saved.deletable !== undefined) block.setDeletable?.(saved.deletable);
+            if (saved.movable !== undefined && block.movable_ !== saved.movable) block.setMovable?.(saved.movable);
+        }
+    }
+    const mark = root?.querySelector(`:scope > [${lockMarkAttribute}]`);
+    if (!locked || !root) {
+        mark?.remove();
+        return;
+    }
+    if (mark) mark.remove();
+    const document = root.ownerDocument;
+    const group = document.createElementNS(svgNamespace, 'g');
+    group.setAttribute(lockMarkAttribute, '');
+    group.setAttribute('transform', `translate(${(hat.width ?? 120) + 6}, 4)`);
+    group.setAttribute('pointer-events', 'none');
+    const title = document.createElementNS(svgNamespace, 'title');
+    title.textContent = label;
+    const icon = document.createElementNS(svgNamespace, 'path');
+    for (const [name, value] of Object.entries({d: lockIconPath, fill: 'none', stroke: hat.getColourTertiary?.() ?? '#666',
+        'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'})) {
+        icon.setAttribute(name, String(value));
+    }
+    group.append(title, icon);
+    root.appendChild(group);
+}
+
+const lockIconPath = 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4';
+
+/**
+ * Folding, locking and the one-script mode of the code area.
  *
  * A hat whose script is folded (`tw-plus-folded` in its mutation, as the script editors save it) shows only the
  * hat and a mark that unfolds it. In the one-script mode the code area shows a single hat or function and what is
@@ -222,10 +281,13 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     visibilities.get(workspace)?.dispose();
     const japanese = () => /^ja(?:-|$)/i.test(blocks.ScratchMsgs?.currentLocale_ ?? homeDocument.documentElement.lang ?? '');
     const labels = () => japanese() ?
-        {fold: 'このスクリプトを折りたたむ', unfold: 'このスクリプトの折りたたみを解除', folded: '折りたたみ中'} :
-        {fold: 'Fold This Script', unfold: 'Unfold This Script', folded: 'Folded'};
+        {fold: 'このスクリプトを折りたたむ', unfold: 'このスクリプトの折りたたみを解除', folded: '折りたたみ中',
+            lock: 'このスクリプトの変更をロックする', unlock: 'このスクリプトの変更のロックを解除', locked: '変更をロック中'} :
+        {fold: 'Fold This Script', unfold: 'Unfold This Script', folded: 'Folded',
+            lock: 'Lock Changes to This Script', unlock: 'Unlock Changes to This Script', locked: 'Changes locked'};
     const vmBlock = (id: string) => vm.editingTarget?.blocks._blocks[id];
     const isFolded = (block: StackBlock) => isFoldedDefinition(vmBlock(block.id));
+    const isLocked = (block: StackBlock) => isLockedScript(vmBlock(block.id));
 
     let focus: {id: string; extras: Set<string>; onLost?: () => void} | undefined;
     // The GUI can attach the code area again; what an earlier attachment left on the workspace is not its own.
@@ -256,6 +318,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
             top.setConnectionsHidden(!visible);
             setCommentsHidden(top, !visible);
             if (visible) paintFold(top, isFolded(top), labels().folded, () => fold(top.id, false));
+            if (isHatBlock(top)) paintLock(top, isLocked(top), labels().locked);
         }
         for (const comment of workspace.getTopComments?.(false) ?? []) {
             setElementHidden(comment.getSvgRoot?.(), Boolean(focus));
@@ -296,6 +359,14 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
         const hat = vmBlock(id);
         if (!hat || isFoldedDefinition(hat) === value || workspace.options.readOnly) return;
         setFoldedDefinition(hat, value);
+        vm.runtime.emitProjectChanged();
+        safePaint();
+    }
+
+    function lock(id: string, value: boolean) {
+        const hat = vmBlock(id);
+        if (!hat || isLockedScript(hat) === value || workspace.options.readOnly) return;
+        setLockedScript(hat, value);
         vm.runtime.emitProjectChanged();
         safePaint();
     }
@@ -352,17 +423,20 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     const showContextMenu = prototype.showContextMenu_;
     const patched = function (this: StackBlock & {customContextMenu?(options: unknown[]): void}, event) {
         if (this.workspace !== workspace || this.isInFlyout || this.getParent() || !isHatBlock(this) ||
-            workspace.options.readOnly || (!this.getNextBlock() && !isFolded(this))) {
+            workspace.options.readOnly || (!this.getNextBlock() && !isFolded(this) && !isLocked(this))) {
             return showContextMenu.call(this, event);
         }
         const owned = Object.prototype.hasOwnProperty.call(this, 'customContextMenu');
         const custom = this.customContextMenu;
         const folded = isFolded(this);
+        const locked = isLocked(this);
         const id = this.id;
-            this.customContextMenu = function (options: {text: string; enabled: boolean; callback(): void}[]) {
+        this.customContextMenu = function (options: {text: string; enabled: boolean; callback(): void}[]) {
             custom?.call(this, options);
             options.push({text: folded ? labels().unfold : labels().fold, enabled: true, _twPlusMenuRole: 'fold',
                 twPlusMenuIcon: folded ? 'expand' : 'collapse', callback: () => fold(id, !folded)} as typeof options[number]);
+            options.push({text: locked ? labels().unlock : labels().lock, enabled: true, _twPlusMenuRole: 'lock',
+                twPlusMenuIcon: locked ? 'unlock' : 'lock', callback: () => lock(id, !locked)} as typeof options[number]);
         };
         try {
             return showContextMenu.call(this, event);
@@ -372,6 +446,31 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
         }
     };
     prototype.showContextMenu_ = patched;
+
+    /** The hat of the locked script a block of this code area belongs to. */
+    const lockedHat = (block: StackBlock | null | undefined) => {
+        if (!block || block.workspace !== workspace) return undefined;
+        let hat = block;
+        while (hat.getParent()) hat = hat.getParent();
+        return isHatBlock(hat) && isLocked(hat) ? hat : undefined;
+    };
+    // Dragging any block of a locked script drags the whole script, from its hat.
+    const gesture = blocks.Gesture?.prototype;
+    const setTargetBlock = gesture?.setTargetBlock_;
+    const lockedTarget = function (this: {shouldDuplicateOnDrag_?: boolean}, block: StackBlock) {
+        const hat = !this.shouldDuplicateOnDrag_ && !workspace.options.readOnly ? lockedHat(block) : undefined;
+        return setTargetBlock.call(this, hat ?? block);
+    };
+    if (setTargetBlock) gesture.setTargetBlock_ = lockedTarget;
+
+    // Nothing snaps into a locked script or below it, and a locked script snaps to nothing.
+    const connection = blocks.Connection?.prototype;
+    const isConnectionAllowed = connection?.isConnectionAllowed;
+    const lockedConnection = function (this: {sourceBlock_?: StackBlock}, candidate: {sourceBlock_?: StackBlock}, ...rest) {
+        if (lockedHat(this.sourceBlock_) || lockedHat(candidate?.sourceBlock_)) return false;
+        return isConnectionAllowed.call(this, candidate, ...rest);
+    };
+    if (isConnectionAllowed) connection.isConnectionAllowed = lockedConnection;
 
     let disposed = false;
     const visibility = {
@@ -395,6 +494,8 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
             vm.runtime.removeListener('PROJECT_CHANGED', schedulePaint);
             if (frame !== undefined) view.cancelAnimationFrame(frame);
             if (prototype.showContextMenu_ === patched) prototype.showContextMenu_ = showContextMenu;
+            if (gesture && gesture.setTargetBlock_ === lockedTarget) gesture.setTargetBlock_ = setTargetBlock;
+            if (connection && connection.isConnectionAllowed === lockedConnection) connection.isConnectionAllowed = isConnectionAllowed;
             if (focus) {
                 focus = undefined;
                 restoreWorkspaceMethods();

@@ -32,6 +32,8 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
         folderMove: 'M3 5h7l2 2h9v13H3zM7 13h10m-3-3 3 3-3 3',
         collapse: 'm6 3 6 6 6-6M6 21l6-6 6 6',
         expand: 'm6 9 6-6 6 6M6 15l6 6 6-6',
+        lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+        unlock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 7.5-2',
         paletteHorizontal: 'M3 4h18v16H3zM3 9h18M7 6.5h.01m4 0h.01m4 0h.01',
         paletteVertical: 'M3 4h18v16H3zM9 4v16M6 8h.01m0 4h.01m0 4h.01',
         switch: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',

@@ -33,14 +33,30 @@ export function isFoldedDefinition(block: MutableBlock) {
 }
 
 export function setFoldedDefinition(block: NonNullable<MutableBlock>, folded: boolean) {
-    if (folded) {
-        block.mutation = {tagName: 'mutation', children: [], ...block.mutation, [foldedDefinitionAttribute]: 'true'};
+    setHatFlag(block, foldedDefinitionAttribute, folded);
+}
+
+/** A hat whose script is locked against edits: it can still be moved as a whole, folded and run. */
+export const lockedScriptAttribute = 'tw-plus-locked';
+
+export function isLockedScript(block: MutableBlock) {
+    return block?.mutation?.[lockedScriptAttribute] === 'true';
+}
+
+export function setLockedScript(block: NonNullable<MutableBlock>, locked: boolean) {
+    setHatFlag(block, lockedScriptAttribute, locked);
+}
+
+function setHatFlag(block: NonNullable<MutableBlock>, attribute: string, value: boolean) {
+    if (value) {
+        block.mutation = {tagName: 'mutation', children: [], ...block.mutation, [attribute]: 'true'};
         return;
     }
     if (!block.mutation) return;
-    const {[foldedDefinitionAttribute]: _, ...rest} = block.mutation;
-    // Drop the mutation this flag made, so an unfolded hat saves as it did before.
-    const empty = Object.keys(rest).every(key => key === 'tagName' || key === 'children') && !rest.children?.length;
+    const {[attribute]: _, ...rest} = block.mutation;
+    // Drop the mutation this flag made, so the hat saves as it did before.
+    const children = rest.children as unknown[] | undefined;
+    const empty = Object.keys(rest).every(key => key === 'tagName' || key === 'children') && !children?.length;
     if (empty) delete block.mutation;
     else block.mutation = rest;
 }

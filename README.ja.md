@@ -108,7 +108,11 @@ Editor は GUI の React 16 にこれらを描画するので、React 16.14 以�
 
 自由配置のブロックの右クリックメニューに「このスクリプトを個別の画面で編集する」と「このスクリプトの呼び出し関係を開く」を追加する。途中のブロックや関数呼び出しを選んだ場合も、そのブロックを含むスクリプト全体を開く。ホストは `attachFunctionCallMenu` の `scriptEditor: {vm, locale, open(scriptId, blockId, section)}` を既存の個別編集ペインへ接続する。`section` は「個別の画面で編集する」では `functions`、「呼び出し関係を開く」では `calls`。左側をハット・関数一覧または中央フォーカスした呼び出し関係にし、右側で編集する。Z/N表示、パレット、読み取り専用、個別編集中の画面には追加しない。関数を呼ぶブロックには呼び出し先を開く項目も追加する。切り戻す場合は `scriptEditor` の接続を外す。
 
-本パッケージがブロックのメニューに加える項目は、`_twPlusMenuRole` で何に対する操作かを示す（`scriptEditor`・`scriptRelations`・`showFunction`・`fold`・`deleteSelection`、変数・リストの切り替え先は `switchVariableChoice`）。並べ方と区切りは `@kubohiroya/turbowarp-script-transfer` の `finalizeTransferMenu` が決める。`installBlockContextMenuIcons` は、アイコンの表示が無効でも、`twPlusSubmenu` を持つ項目を、ラベルの後ろに矢印を付けたサブメニューとして描く。
+### スクリプトの変更をロックする
+
+自由配置のハットの右クリックメニューで、「このスクリプトを折りたたむ」の下に「このスクリプトの変更をロックする」を出す。ロックしたスクリプトは、ブロックの削除・取り出し・入力値の編集・ブロックのつなぎ込み（中・下とも）を受け付けない。ハットをドラッグするとスクリプト全体が動き、途中のブロックをドラッグしてもスクリプト全体を動かす。折りたたみと実行はそのままできる。ハットの右に錠のマークを出す。ロックはハットの mutation の `tw-plus-locked` として作品に保存し、「このスクリプトの変更のロックを解除」で外すと mutation を元の形に戻す。切り戻す場合は本変更を revert する。保存済みの `tw-plus-locked` は、ロックを知らない版では無視される。
+
+本パッケージがブロックのメニューに加える項目は、`_twPlusMenuRole` で何に対する操作かを示す（`scriptEditor`・`scriptRelations`・`showFunction`・`fold`・`lock`・`deleteSelection`、変数・リストの切り替え先は `switchVariableChoice`）。並べ方と区切りは `@kubohiroya/turbowarp-script-transfer` の `finalizeTransferMenu` が決める。`installBlockContextMenuIcons` は、アイコンの表示が無効でも、`twPlusSubmenu` を持つ項目を、ラベルの後ろに矢印を付けたサブメニューとして描く。
 
 ## スクリプト間の矢印
 
