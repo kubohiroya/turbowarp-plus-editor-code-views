@@ -1077,6 +1077,17 @@
     pointer-events: none;
 }
 
+/* Space+drag and middle-button drag scroll the code area (viewport-pan.ts). */
+[data-tw-plus-pan="ready"],
+[data-tw-plus-pan="ready"] * {
+    cursor: grab !important;
+}
+
+[data-tw-plus-pan="active"],
+[data-tw-plus-pan="active"] * {
+    cursor: grabbing !important;
+}
+
 /* Separators a palette layout draws between the palette's categories. */
 .tw-palette-layout-separator {
     flex: none;
