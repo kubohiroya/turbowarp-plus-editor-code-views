@@ -1,5 +1,4 @@
-import React from 'react';
-import ReactDOM from 'react-dom';
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import type {ReplaceablePaletteGroup} from './palette-category-visibility.ts';
 
 const standardNames = {
@@ -28,33 +27,36 @@ export function openPaletteReplacementDialog(document: Document, {locale, layout
     const title = ja ? `標準の${groupNames}を隠しますか？` : `Hide standard blocks for ${groupNames}?`;
     const detail = ja ? `${extensionNames} が代替を提供します。表示中のパレット「${layoutName}」から外します。` :
         `${extensionNames} offers an alternative. They are removed from the shown palette “${layoutName}”.`;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'tw-palette-visibility-dialog tw-palette-replacement-dialog';
-    dialog.setAttribute('aria-label', title);
-    document.body.append(dialog);
+    let open = true;
     const close = () => {
-        if (!dialog.isConnected) return;
-        ReactDOM.unmountComponentAtNode(dialog);
-        if (dialog.open && typeof dialog.close === 'function') dialog.close();
-        dialog.remove();
+        if (!open) return;
+        open = false;
+        frame.close();
+        frame.dialog.remove();
         onClose();
     };
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
+    const frame = createPlusDialog(document, {
+        title, closeLabel: ja ? '閉じる' : 'Close', size: 'small',
+        className: 'tw-palette-replacement-dialog', onRequestClose: close
     });
-    ReactDOM.render(<div className="tw-palette-visibility">
-        <header className="tw-palette-visibility-header"><h2>{title}</h2></header>
-        <section>{detail}</section>
-        <footer className="tw-palette-visibility-footer">
-            <button type="button" autoFocus onClick={close}>{ja ? '表示したまま' : 'Keep visible'}</button>
-            <button type="button" className="tw-palette-visibility-apply" onClick={() => {
-                close();
-                onHide();
-            }}>{ja ? '隠す' : 'Hide'}</button>
-        </footer>
-    </div>, dialog);
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
+    const message = document.createElement('p');
+    message.className = 'tw-plus-dialog__message';
+    message.textContent = detail;
+    const keep = dialogAction(document.createElement('button'), 'cancel');
+    keep.type = 'button';
+    keep.textContent = ja ? '表示したまま' : 'Keep visible';
+    keep.addEventListener('click', close);
+    const hide = dialogAction(document.createElement('button'), 'confirm');
+    hide.type = 'button';
+    hide.className = 'tw-palette-visibility-apply';
+    hide.textContent = ja ? '隠す' : 'Hide';
+    hide.addEventListener('click', () => {
+        close();
+        onHide();
+    });
+    frame.body.append(message);
+    frame.actions(keep, hide);
+    frame.showModal();
+    keep.focus();
     return close;
 }

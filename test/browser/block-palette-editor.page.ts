@@ -1,6 +1,7 @@
 // The test page for block-palette-editor.browser.ts: the horizontal block palette with its ▼ button opening the block
 // palette editor, in the minimal editor runtime.
 import styles from '../../src/styles.css';
+import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import horizontalStyles from '../../src/horizontal-block-palette.css';
 import dockviewStyles from 'dockview/dist/styles/dockview.css';
 import {createHorizontalBlockPalette} from '../../dist/horizontal-block-palette.js';
@@ -10,7 +11,7 @@ declare const Blockly: any;
 
 (globalThis as any).setup = async (horizontal: boolean, toolboxXml: string, locale = 'en') => {
     const style = document.createElement('style');
-    style.textContent = dockviewStyles + styles + horizontalStyles.replace(/:global\(([^)]+)\)/g, '$1');
+    style.textContent = dockviewStyles + windowStyles + styles + horizontalStyles.replace(/:global\(([^)]+)\)/g, '$1');
     document.head.append(style);
     let libraryOpened = 0;
     const palette = createHorizontalBlockPalette({

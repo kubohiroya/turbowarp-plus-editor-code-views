@@ -141,7 +141,9 @@ test('saving the dialog applies the edit as one grouped change', () => {
     long.showEditor_();
     const dialog = document.querySelector('dialog');
     assert.ok(dialog?.open);
-    assert.equal(dialog.getAttribute('aria-label'), 'テキストを編集');
+    assert.ok(dialog.classList.contains('tw-plus-dialog'));
+    assert.equal(document.getElementById(dialog.getAttribute('aria-labelledby')).textContent, 'テキストを編集');
+    assert.equal(dialog.querySelector('.tw-plus-dialog__close').getAttribute('aria-label'), '閉じる');
     assert.deepEqual(calls, ['hide widget']);
     const area = dialog.querySelector('textarea');
     assert.equal(area.value, 'line one\nline two');
@@ -160,6 +162,9 @@ test('cancelling the dialog leaves the value', () => {
     document.querySelector('[data-dialog-action="cancel"]').dispatchEvent(new window.MouseEvent('click'));
     long.showEditor_();
     document.querySelector('dialog').dispatchEvent(new window.Event('cancel', {cancelable: true}));
+    assert.equal(document.querySelector('dialog'), null);
+    long.showEditor_();
+    document.querySelector<HTMLButtonElement>('.tw-plus-dialog__close').click();
     assert.equal(document.querySelector('dialog'), null);
     assert.equal(long.text_, 'x'.repeat(40));
     assert.deepEqual(events, []);

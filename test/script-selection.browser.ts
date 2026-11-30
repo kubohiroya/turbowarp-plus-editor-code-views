@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {chromium, expect, type Browser, type Page} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
 let server: Awaited<ReturnType<typeof serveEditorRuntime>>;
@@ -184,8 +184,12 @@ test('deleting a used function definition with other scripts is rolled back as a
         await page.waitForFunction(() => (globalThis as any).fixture.exists('definition'));
         await settle(page);
         assert.equal(await fixture(page, 'fixture.exists("a") && fixture.exists("definition")'), true);
-        assert.equal(errors.length, 1);
-        assert.match(errors[0], /^dialog: /);
+        // The notice is the common dialog frame, not the browser's alert.
+        const notice = page.getByRole('dialog', {name: 'The deletion was undone'});
+        await expect(notice).toBeVisible();
+        await notice.getByRole('button', {name: 'OK', exact: true}).click();
+        await expect(notice).toHaveCount(0);
+        assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
 

@@ -1,3 +1,4 @@
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {paintScripts, type LayoutEvents} from './script-layout-workspace.ts';
 import {readScriptRelations, type ScriptRelation} from './script-relations.ts';
 import type {ScriptRelationContext} from './script-arrows.ts';
@@ -18,11 +19,11 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     const window = document.defaultView!;
     const ja = /^ja(?:-|$)/i.test(locale);
     const t = (en: string, japanese: string) => ja ? japanese : en;
-    const dialog = document.createElement('dialog');
-    dialog.className = 'tw-script-layout-dialog';
-    dialog.setAttribute('aria-label', t('Rearrange scripts by relationships', 'スクリプトを意味に応じて再配置する'));
-    const title = document.createElement('h2');
-    title.textContent = dialog.getAttribute('aria-label');
+    const frame = createPlusDialog(document, {
+        title: t('Rearrange scripts by relationships', 'スクリプトを意味に応じて再配置する'), closeLabel: t('Close', '閉じる'),
+        size: 'large', className: 'tw-script-layout-dialog', onRequestClose: () => close()
+    });
+    const {dialog} = frame;
     const explanation = document.createElement('p');
     explanation.textContent = t('Read static calls and messages from left to right. This does not guarantee execution order.',
         '関数の呼び出しとメッセージ送受信を左から右にたどる配置です。実行順序を保証するものではありません。');
@@ -30,22 +31,24 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     preview.className = 'tw-script-layout-preview';
     preview.tabIndex = 0;
     preview.setAttribute('aria-label', t('Layout preview', '再配置のプレビュー'));
-    const footer = document.createElement('footer');
-    footer.className = 'tw-plus-dialog-actions';
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
-    const cancel = document.createElement('button');
+    const cancel = dialogAction(document.createElement('button'), 'cancel');
+    cancel.type = 'button';
     cancel.textContent = t('Cancel', 'キャンセル');
-    cancel.dataset.dialogAction = 'cancel';
-    const apply = document.createElement('button');
+    const apply = dialogAction(document.createElement('button'), 'confirm');
+    apply.type = 'button';
     apply.textContent = t('Rearrange', '再配置する');
-    apply.dataset.dialogAction = 'confirm';
     apply.disabled = true;
     const recalculate = document.createElement('button');
+    recalculate.type = 'button';
     recalculate.textContent = t('Recalculate', '再計算する');
-    footer.append(status, recalculate, cancel, apply);
-    dialog.append(title, explanation, preview, footer);
-    document.body.append(dialog);
+    // The state of the preview and the button that renews it belong to the body, not to the action row.
+    const state = document.createElement('div');
+    state.className = 'tw-script-layout-status';
+    state.append(status, recalculate);
+    frame.body.append(explanation, preview, state);
+    frame.actions(cancel, apply);
     let closed = false;
     let run: AbortController | undefined;
     let snapshot: ReturnType<typeof readSemanticWorkspace>;
@@ -78,7 +81,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
         closed = true;
         run?.abort();
         for (const [emitter, name] of subscriptions) emitter?.removeListener?.(name, invalidate);
-        if (dialog.open) dialog.close();
+        frame.close();
         dialog.remove();
     }
     function invalidate() {
@@ -201,7 +204,6 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
 
     cancel.addEventListener('click', close);
     dialog.addEventListener('close', close, {once: true});
-    dialog.addEventListener('cancel', close, {once: true});
     dialog.addEventListener('keydown', e => e.stopPropagation());
     recalculate.addEventListener('click', () => void calculate());
     apply.addEventListener('click', () => {
@@ -217,7 +219,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
         close();
         if (placements.length) workspace.centerOnBlock(placements[0].script.id);
     });
-    dialog.showModal(); cancel.focus();
+    frame.showModal(); cancel.focus();
     void calculate();
     return {close};
 }

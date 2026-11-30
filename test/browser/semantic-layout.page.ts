@@ -1,5 +1,6 @@
 import './script-arrows.page.ts';
 import styles from '../../src/styles.css';
+import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachDockedScriptLayout} from '../../dist/script-layout-view.js';
 import {readSemanticWorkspace} from '../../dist/semantic-layout-workspace.js';
 import {createCodeSession} from '../../dist/index.js';
@@ -65,7 +66,7 @@ declare const Blockly: any;
 };
 
 if (location.hash === '#semantic-layout-test') {
-    const style = document.createElement('style'); style.textContent = styles as unknown as string; document.head.append(style);
+    const style = document.createElement('style'); style.textContent = `${windowStyles}${styles}`; document.head.append(style);
     document.body.innerHTML = `<header style="position:absolute;inset:0 0 auto;height:80px;z-index:10;background:white;display:flex;align-items:center;gap:10px">
         <div id="target-picker"></div><p id="rename-error" hidden></p><p id="status"></p>
         <button id="undo">Undo</button><button id="redo">Redo</button><button id="dock">Dock</button>
