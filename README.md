@@ -25,6 +25,15 @@ The items this package adds to a block's context menu name what they act on in `
 
 `attachCodeWorkspace` installs it. Import `attachScriptSelection` from `@kubohiroya/turbowarp-plus-editor-code-views/script-selection` to use it on its own.
 
+## Scrolling by dragging
+
+In the code area a drag can scroll the view even when it starts on a block, like the hand tool in Adobe's apps and Figma. Shift+drag stays the rectangle selection.
+
+- Holding Space while dragging scrolls without moving blocks, and the cursor shows a hand while Space is held. Space is taken only while the pointer is over the code area and no text field has focus; that press does not reach the project's "when space key pressed". Space elsewhere reaches the project as before. Space with Ctrl, ⌘ or Alt is not taken.
+- A middle-button drag scrolls the same way with no modifier.
+
+`attachCodeWorkspace` installs it. To roll back, revert this change and rebuild, or pin the host to the previous version. Project data is not affected.
+
 ## Rearranging scripts by relationships (Editor #727)
 
 Right-click a free-layout background and choose **Rearrange scripts by relationships**. Preview the current sprite or stage, then confirm or cancel. One Undo/Redo restores the positions and attached comments. Other targets stay fixed. Editable popouts use their existing edit lease; read-only and serial views cannot run this operation.
