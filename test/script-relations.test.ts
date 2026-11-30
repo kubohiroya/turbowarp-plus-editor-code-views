@@ -246,3 +246,29 @@ test('a JSON argument declares one reference per string value of the first objec
         ['array', undefined, '', 'missing']
     ]);
 });
+
+test('a JSON argument with a value path reads the reference from inside each object value', () => {
+    const options = {channel: 'example.scene', argument: 'OPTIONS',
+        json: {objectPaths: [['options'], []], valuePath: ['scene']}};
+    const runtime = {_blockInfo: [{blocks: [
+        {info: {scriptRelations: {targets: [{channel: 'example.scene', argument: 'SCENE'}]}}, json: {type: 'ext_scene'}},
+        {info: {scriptRelations: {references: [options]}}, json: {type: 'ext_choice'}}
+    ]}]};
+    const scene = (id: string, name: string) => [
+        block(id, 'ext_scene', {topLevel: true, inputs: {SCENE: input(`${id}-name`)}}),
+        block(`${id}-name`, 'text', {parent: id, shadow: true, fields: {TEXT: field(name)}})
+    ];
+    const choice = (id: string, json: string) => [
+        block(id, 'ext_choice', {topLevel: true, inputs: {OPTIONS: input(`${id}-options`)}}),
+        block(`${id}-options`, 'text', {parent: id, shadow: true, fields: {TEXT: field(json)}})
+    ];
+    const stage = target('stage', [...scene('upstairs', 'upstairs'), ...scene('outside', 'outside'),
+        ...choice('flat', '{"stairs":{"scene":"upstairs","key":"KeyA"},"door":{"scene":"lost"},"bare":"outside","none":{"key":"KeyC"}}'),
+        ...choice('wrapped', '{"options":{"door":{"scene":"outside","key":"KeyB"}}}')], {runtime});
+    assert.deepEqual(readScriptRelations([stage]).map(({source, destination, label, unresolved}) =>
+        [source.blockId, destination?.blockId, label, unresolved]), [
+        ['flat', 'upstairs', 'stairs → upstairs', undefined],
+        ['flat', undefined, 'door → lost', 'missing'],
+        ['wrapped', 'outside', 'door → outside', undefined]
+    ]);
+});
