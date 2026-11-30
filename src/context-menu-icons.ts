@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import React from 'react';
+import {attachSubmenu, createSubmenuArrow} from './context-submenu.ts';
 
 export function createContextMenuIcons({enabled, addonMessages, styles, renderSectionIcon, createSectionIcon}: {
     enabled: boolean; addonMessages: Record<string, string>; styles: Record<string, string>;
@@ -173,40 +174,58 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
         return {dispose: () => window.removeEventListener('REACT_CONTEXTMENU_SHOW', onShow)};
     }
 
+    /**
+     * Draw the icons of Blockly's context menus, when they are enabled, and the submenus that
+     * menu items carry in `twPlusSubmenu`, such as the other blocks a block can switch to.
+     */
     function installBlockContextMenuIcons (ScratchBlocks, showIcons = enabled) {
-        if (!showIcons || installed.has(ScratchBlocks)) return;
+        if (installed.has(ScratchBlocks)) return;
         const {ContextMenu, WidgetDiv} = ScratchBlocks;
         const populate = ContextMenu.populate_;
-        const data = ScratchBlocks.Constants.Data;
-        const variableOptionCallback = data.VARIABLE_OPTION_CALLBACK_FACTORY;
         const variableChoices = new WeakSet();
 
-        // Blockly uses the project's variable or list name as the label for these choices.
-        data.VARIABLE_OPTION_CALLBACK_FACTORY = function (...args) {
-            const callback = variableOptionCallback.apply(this, args);
-            variableChoices.add(callback);
-            return callback;
+        if (showIcons) {
+            const data = ScratchBlocks.Constants.Data;
+            const variableOptionCallback = data.VARIABLE_OPTION_CALLBACK_FACTORY;
+            // Blockly uses the project's variable or list name as the label for these choices.
+            data.VARIABLE_OPTION_CALLBACK_FACTORY = function (...args) {
+                const callback = variableOptionCallback.apply(this, args);
+                variableChoices.add(callback);
+                return callback;
+            };
+        }
+
+        const decorate = (document, option, isArgument) => {
+            const {text} = option;
+            if (!showIcons || typeof text !== 'string') return option;
+            const action = option.twPlusMenuIcon || (variableChoices.has(option.callback) && 'switch') ||
+                localizedAction(text, ScratchBlocks.Msg, messageActions, '%1') ||
+                localizedAction(text, addonMessages, blockAddonActions, '{var}') ||
+                ((isArgument || Object.keys(addonMessages).some(key => key.startsWith('block-switching/') &&
+                    addonMessages[key] === text)) && 'switch');
+            const icon = createContextMenuIcon(document, action);
+            return icon ? {...option, text: [icon, document.createTextNode(text)]} : option;
         };
 
         // Decorate the final labels before Blockly measures the menu, after addons have read the strings.
         ContextMenu.populate_ = function (options, rtl) {
             const document = WidgetDiv.DIV.ownerDocument;
-            const {Msg} = ScratchBlocks;
             const block = ScratchBlocks.mainWorkspace?.currentGesture_?.targetBlock_;
             const isArgument = block?.type === 'argument_reporter_string_number' ||
                 block?.type === 'argument_reporter_boolean';
-            const decorated = options.map(option => {
-                const {text} = option;
-                if (typeof text !== 'string') return option;
-                const action = option.twPlusMenuIcon || (variableChoices.has(option.callback) && 'switch') ||
-                    localizedAction(text, Msg, messageActions, '%1') ||
-                    localizedAction(text, addonMessages, blockAddonActions, '{var}') ||
-                    ((isArgument || Object.keys(addonMessages).some(key => key.startsWith('block-switching/') &&
-                        addonMessages[key] === text)) && 'switch');
-                const icon = createContextMenuIcon(document, action);
-                return icon ? {...option, text: [icon, document.createTextNode(text)]} : option;
+            const submenus = [];
+            const decorated = options.map((option, index) => {
+                const shown = decorate(document, option, isArgument);
+                if (!Array.isArray(option.twPlusSubmenu) || !option.twPlusSubmenu.length) return shown;
+                submenus.push({index, label: option.text, choices: option.twPlusSubmenu});
+                const text = typeof shown.text === 'string' ? [document.createTextNode(shown.text)] : shown.text;
+                return {...shown, text: [...text, createSubmenuArrow(document)]};
             });
-            return populate.call(this, decorated, rtl);
+            const menu = populate.call(this, decorated, rtl);
+            for (const {index, label, choices} of submenus) {
+                attachSubmenu({ContextMenu, WidgetDiv}, menu, index, {label: String(label), choices}, rtl, ContextMenu);
+            }
+            return menu;
         };
         installed.add(ScratchBlocks);
     }

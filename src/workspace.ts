@@ -220,8 +220,9 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     // The GUI can attach the code area again without letting go of the earlier attachment; only the latest paints.
     visibilities.get(workspace)?.dispose();
     const japanese = () => /^ja(?:-|$)/i.test(blocks.ScratchMsgs?.currentLocale_ ?? homeDocument.documentElement.lang ?? '');
-    const labels = () => japanese() ? {fold: '折りたたみ', unfold: '折りたたみを解除', folded: '折りたたみ中'} :
-        {fold: 'Fold', unfold: 'Unfold', folded: 'Folded'};
+    const labels = () => japanese() ?
+        {fold: 'このスクリプトを折りたたむ', unfold: 'このスクリプトの折りたたみを解除', folded: '折りたたみ中'} :
+        {fold: 'Fold This Script', unfold: 'Unfold This Script', folded: 'Folded'};
     const vmBlock = (id: string) => vm.editingTarget?.blocks._blocks[id];
     const isFolded = (block: StackBlock) => isFoldedDefinition(vmBlock(block.id));
 
@@ -357,9 +358,10 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
         const custom = this.customContextMenu;
         const folded = isFolded(this);
         const id = this.id;
-        this.customContextMenu = function (options: {text: string; enabled: boolean; callback(): void}[]) {
+            this.customContextMenu = function (options: {text: string; enabled: boolean; callback(): void}[]) {
             custom?.call(this, options);
-            options.push({text: folded ? labels().unfold : labels().fold, enabled: true, callback: () => fold(id, !folded)});
+            options.push({text: folded ? labels().unfold : labels().fold, enabled: true, _twPlusMenuRole: 'fold',
+                twPlusMenuIcon: folded ? 'expand' : 'collapse', callback: () => fold(id, !folded)} as typeof options[number]);
         };
         try {
             return showContextMenu.call(this, event);

@@ -440,9 +440,11 @@ export function readScriptRelationGraph(targets: readonly RelationTarget[], Scra
 }
 
 /**
- * Add “Show this function” at the top of the menu of every block that calls a function, in the code area and
+ * Offer the function a block calls on the menu of every block that calls one, in the code area and
  * in the script editors. `find` names the function a block calls, if any; `open` shows it.
- * With `scriptEditor`, free-layout blocks first offer to edit their own containing script.
+ * With `scriptEditor`, free-layout blocks also offer to edit their own containing script and to open
+ * its relationships. The items carry `_twPlusMenuRole` (`showFunction`, `scriptEditor`,
+ * `scriptRelations`), by which the host's menu ordering puts them with what they act on.
  */
 export function attachFunctionCallMenu(ScratchBlocks, {label, find, open, scriptEditor}: {
     label(): string;
@@ -469,7 +471,8 @@ export function attachFunctionCallMenu(ScratchBlocks, {label, find, open, script
                 'このスクリプトを個別の画面で編集する' : 'Edit this script in a separate view'},
             {section: 'calls' as const, text: japanese ?
                 'このスクリプトの呼び出し関係を開く' : 'Open relationships for this script'}
-        ].map(({section, text}) => ({text, twPlusMenuIcon: section, separator: false, enabled: true, callback() {
+        ].map(({section, text}) => ({text, twPlusMenuIcon: section, enabled: true,
+            _twPlusMenuRole: section === 'functions' ? 'scriptEditor' : 'scriptRelations', callback() {
             if (scriptEditor.vm.editingTarget === target && target.blocks._blocks[scriptId]) {
                 scriptEditor.open(scriptId, blockId, section);
             }
@@ -478,28 +481,14 @@ export function attachFunctionCallMenu(ScratchBlocks, {label, find, open, script
         const custom = this.customContextMenu;
         this.customContextMenu = function (options) {
             custom?.call(this, options);
-            if (functionId) options.unshift({text: label(), enabled: true, callback: () => open(functionId)});
-            options.unshift(...scriptOptions);
-        };
-        const {ContextMenu} = ScratchBlocks;
-        const populate = scriptOptions.length ? ContextMenu.populate_ : undefined;
-        if (scriptOptions.length) ContextMenu.populate_ = function (options, rtl) {
-            // Addons reorder ContextMenu.show's options after customContextMenu. Prioritize the final list,
-            // in place so their separator indices and the host's icon decoration still use the same order.
-            for (const priority of [...scriptOptions].reverse()) {
-                const index = options.findIndex(option => option.callback === priority.callback);
-                if (index > 0) options.unshift(...options.splice(index, 1));
+            if (functionId) {
+                options.unshift({text: label(), enabled: true, _twPlusMenuRole: 'showFunction', callback: () => open(functionId)});
             }
-            for (const option of scriptOptions) option.separator = false;
-            if (options.length > 2) options[2].separator = true;
-            const menu = populate.call(this, options, rtl);
-            menu.getChildAt(2)?.getElement().classList.add('tw-script-editor-menu-divider');
-            return menu;
+            options.unshift(...scriptOptions);
         };
         try {
             return showContextMenu.call(this, event);
         } finally {
-            if (scriptOptions.length) ContextMenu.populate_ = populate;
             if (owned) this.customContextMenu = custom;
             else delete this.customContextMenu;
         }

@@ -81,7 +81,9 @@ Matter.js 0.20.0（MIT）で、重力と回転を無効にしたコメント込�
 
 Editor は GUI の React 16 にこれらを描画するので、React 16.14 以降に対応する。
 
-自由配置のブロックの右クリックメニューの先頭に「このスクリプトを個別の画面で編集する」、2番目に「このスクリプトの呼び出し関係を開く」を表示する。途中のブロックや関数呼び出しを選んだ場合も、そのブロックを含むスクリプト全体を開く。ホストは `attachFunctionCallMenu` の `scriptEditor: {vm, locale, open(scriptId, blockId, section)}` を既存の個別編集ペインへ接続する。`section` は先頭の項目では `functions`、2番目では `calls`。左側をハット・関数一覧または中央フォーカスした呼び出し関係にし、右側で編集する。Z/N表示、パレット、読み取り専用、個別編集中の画面には追加しない。既存の「この関数を表示」は呼び出し先を開く項目としてその下に残す。切り戻す場合は `scriptEditor` の接続を外す。
+自由配置のブロックの右クリックメニューに「このスクリプトを個別の画面で編集する」と「このスクリプトの呼び出し関係を開く」を追加する。途中のブロックや関数呼び出しを選んだ場合も、そのブロックを含むスクリプト全体を開く。ホストは `attachFunctionCallMenu` の `scriptEditor: {vm, locale, open(scriptId, blockId, section)}` を既存の個別編集ペインへ接続する。`section` は「個別の画面で編集する」では `functions`、「呼び出し関係を開く」では `calls`。左側をハット・関数一覧または中央フォーカスした呼び出し関係にし、右側で編集する。Z/N表示、パレット、読み取り専用、個別編集中の画面には追加しない。関数を呼ぶブロックには呼び出し先を開く項目も追加する。切り戻す場合は `scriptEditor` の接続を外す。
+
+本パッケージがブロックのメニューに加える項目は、`_twPlusMenuRole` で何に対する操作かを示す（`scriptEditor`・`scriptRelations`・`showFunction`・`fold`・`deleteSelection`、変数・リストの切り替え先は `switchVariableChoice`）。並べ方と区切りは `@kubohiroya/turbowarp-script-transfer` の `finalizeTransferMenu` が決める。`installBlockContextMenuIcons` は、アイコンの表示が無効でも、`twPlusSubmenu` を持つ項目を、ラベルの後ろに矢印を付けたサブメニューとして描く。
 
 ## スクリプト間の矢印
 
