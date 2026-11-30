@@ -74,6 +74,8 @@ export function installScopedVariableReferences(blocks, workspace, getLocale: ()
                         options.push({
                             text: scopedLabel(variable, variables),
                             twPlusMenuIcon: 'switch',
+                            _twPlusMenuRole: 'switchVariableChoice',
+                            _twPlusMenuKind: fieldName === 'LIST' ? 'list' : 'variable',
                             enabled: true,
                             callback: () => field.setValue(id)
                         });

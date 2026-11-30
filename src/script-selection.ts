@@ -468,7 +468,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             if (readOnly() || !selected.has(block.getRootBlock().id)) return undefined;
             const count = deletable().length;
             if (!count) return undefined;
-            return {text: labels(getLocale(), count).remove, enabled: true, callback: deleteSelected};
+            return {text: labels(getLocale(), count).remove, enabled: true, _twPlusMenuRole: 'deleteSelection', callback: deleteSelected};
         },
         dispose() {
             finishMarquee(undefined);

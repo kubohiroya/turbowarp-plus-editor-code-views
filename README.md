@@ -21,6 +21,8 @@ In the free layout, several scripts can be selected and then moved or deleted to
 - Delete or Backspace, or "Delete N selected scripts" in the block context menu, deletes them together. If that removes the definition of a function still in use, the whole deletion is undone with Scratch's warning.
 - Escape, a click on the background, pressing an unselected script or switching sprites clears the selection.
 
+The items this package adds to a block's context menu name what they act on in `_twPlusMenuRole` (`scriptEditor`, `scriptRelations`, `showFunction`, `fold`, `deleteSelection`, and `switchVariableChoice` for the variables or lists to switch to). `finalizeTransferMenu` in `@kubohiroya/turbowarp-script-transfer` orders and divides the menu. `installBlockContextMenuIcons` draws an item carrying `twPlusSubmenu` as a submenu with an arrow after its label, even when menu icons are off.
+
 `attachCodeWorkspace` installs it. Import `attachScriptSelection` from `@kubohiroya/turbowarp-plus-editor-code-views/script-selection` to use it on its own.
 
 ## Rearranging scripts by relationships (Editor #727)

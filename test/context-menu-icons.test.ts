@@ -31,12 +31,36 @@ test('section menu icons use the host shared renderer for React and native Block
     dom.window.close();
 });
 
-test('disabled icons keep native menu population unchanged', () => {
+test('disabled icons pass the native menu options through unchanged', () => {
+    const dom = new JSDOM('<div></div>');
     const icons = createContextMenuIcons({enabled: false, addonMessages: {}, styles: {icon: 'menu-icon'},
         renderSectionIcon: () => {throw new Error('Disabled icon renderer must not run');}});
-    const populate = options => options;
-    const blocks = {ContextMenu: {populate_: populate}};
+    const blocks = {ContextMenu: {populate_: options => options}, WidgetDiv: {DIV: dom.window.document.querySelector('div')}};
     icons.installBlockContextMenuIcons(blocks);
-    assert.equal(blocks.ContextMenu.populate_, populate);
+    const options = [{text: 'Duplicate', twPlusMenuIcon: 'duplicate', enabled: true, callback() {}}];
+    assert.equal(blocks.ContextMenu.populate_(options)[0], options[0]);
     assert.equal(icons.renderContextMenuIcon('functions'), null);
+    dom.window.close();
+});
+
+test('an item with a submenu gets an arrow after its label, with or without icons', () => {
+    for (const enabled of [true, false]) {
+        const dom = new JSDOM('<div></div>');
+        const icons = createContextMenuIcons({enabled, addonMessages: {}, styles: {icon: 'menu-icon'}});
+        let shown;
+        const element = () => dom.window.document.createElement('div');
+        const blocks = {ContextMenu: {populate_: options => {
+            shown = options;
+            return {getElement: element, getChildAt: () => ({getElement: element})};
+        }}, WidgetDiv: {DIV: dom.window.document.querySelector('div'), dispose_: null},
+        Msg: {}, Constants: {Data: {VARIABLE_OPTION_CALLBACK_FACTORY: () => () => {}}}};
+        icons.installBlockContextMenuIcons(blocks);
+        blocks.ContextMenu.populate_([{text: 'Switch This Block', twPlusMenuIcon: 'switch', enabled: true, callback() {},
+            twPlusSubmenu: [{text: '−', enabled: true, callback() {}}]}], false);
+        const parts = shown[0].text;
+        assert.equal(parts.at(-1).className, 'tw-script-view-menu-arrow');
+        assert.equal(parts.at(-2).textContent, 'Switch This Block');
+        assert.equal(parts[0].classList?.contains('menu-icon') ?? false, enabled);
+        dom.window.close();
+    }
 });

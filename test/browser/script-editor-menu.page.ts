@@ -1,5 +1,6 @@
 import './script-arrows.page.ts';
 import {attachFunctionCallMenu} from '../../dist/code-pane.js';
+import {createContextMenuIcons} from '../../dist/context-menu-icons.js';
 import {attachDockedScriptLayout} from '../../dist/script-layout-view.js';
 import {getCodeSession} from '../../dist/workspace.js';
 
@@ -17,6 +18,15 @@ declare const Blockly: any;
         open: id => opened.push({kind: 'callee', id}),
         scriptEditor: {vm, locale, open: (id, block, section) => opened.push({kind: 'script', id, block, section})}
     });
+    createContextMenuIcons({enabled: false, addonMessages: {}, styles: {icon: 'menu-icon'}})
+        .installBlockContextMenuIcons(Blockly);
+    // The options the menu was shown with, as the host's ordering receives them.
+    let shown: {text: unknown; _twPlusMenuRole?: string}[] = [];
+    const show = Blockly.ContextMenu.show;
+    Blockly.ContextMenu.show = function (event, options, rtl) {
+        shown = options;
+        return show.call(this, event, options, rtl);
+    };
     (globalThis as any).menuFixture = {
         workspace, vm, opened,
         async view(value: 'free' | 'z' | 'n') {layout.view.setView(value); await settle();},
@@ -26,10 +36,13 @@ declare const Blockly: any;
         show(id: string) {
             workspace.getBlockById(id).showContextMenu_(new MouseEvent('contextmenu', {clientX: 450, clientY: 240}));
         },
-        prependOption() {
-            const show = Blockly.ContextMenu.show;
+        roles: () => shown.filter(option => option._twPlusMenuRole)
+            .map(option => [option._twPlusMenuRole, String(option.text)]),
+        addSubmenu() {
             Blockly.ContextMenu.show = function (event, options, rtl) {
-                options.unshift({text: 'Addon first item', enabled: true, callback() {}});
+                shown = options;
+                options.push({text: 'このブロックを切り替え', enabled: true, callback() {}, twPlusSubmenu: ['−', '×'].map(text =>
+                    ({text, enabled: true, callback: () => opened.push({kind: 'switch', id: text})}))});
                 return show.call(this, event, options, rtl);
             };
         },
