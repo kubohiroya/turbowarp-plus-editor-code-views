@@ -483,6 +483,8 @@
     border-radius: 8px;
     box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
+/* While the pointer is over it, the minimap is opaque so the code behind does not show through. */
+.tw-workspace-overview:hover, .tw-workspace-overview[data-dragging] { background: var(--ui-primary, white); }
 .tw-workspace-overview[hidden] { display: none; }
 .tw-workspace-overview-viewport {
     cursor: grab;

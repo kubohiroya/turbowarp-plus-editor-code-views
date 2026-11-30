@@ -324,3 +324,36 @@ for (const layout of ['z', 'n'] as const) {
         } finally {await page.close();}
     });
 }
+
+test('n: the minimap menu zooms the serial layout out until every script is in view, without changing the minimap range', async () => {
+    const {page, errors} = await open('n');
+    try {
+        const map = page.locator('[data-workspace-minimap]');
+        const state = () => page.evaluate(() => {
+            const minimap = document.querySelector<SVGSVGElement>('[data-workspace-minimap]');
+            const rect = minimap.querySelector('.tw-workspace-overview-viewport');
+            const shapes = minimap.querySelector<SVGGElement>(':scope > g').getBBox();
+            const svg = document.querySelector<SVGSVGElement>('.tw-script-view-surface svg').viewBox.baseVal;
+            return {scale: (globalThis as any).fixture.workspace.scale,
+                viewBox: minimap.getAttribute('viewBox').split(' ').map(Number), map: [svg.x, svg.y, svg.width, svg.height],
+                viewport: ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name))),
+                shapes: [shapes.x, shapes.y, shapes.width, shapes.height]};
+        });
+        const inside = ([x, y, width, height]: number[], [ix, iy, iwidth, iheight]: number[]) =>
+            ix >= x - 1 && iy >= y - 1 && ix + iwidth <= x + width + 1 && iy + iheight <= y + height + 1;
+        await page.evaluate(() => (globalThis as any).fixture.zoom(3));
+        assert.equal(inside((await state()).viewport, (await state()).shapes), false);
+        const box = await map.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
+        await page.getByRole('menuitem', {name: 'Show in code area'}).hover();
+        await page.getByRole('menuitem', {name: 'All scripts'}).click();
+        await expect.poll(async () => {
+            const current = await state();
+            return current.scale < 3 && inside(current.viewport, current.shapes);
+        }).toBe(true);
+        // The minimap still spans the whole projected map, not only the scripts.
+        const current = await state();
+        assert.ok(inside(current.viewBox, current.map));
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
