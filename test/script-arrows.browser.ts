@@ -215,22 +215,28 @@ test('panning updates endpoint visibility even when native culling leaves the bl
             (globalThis as any).panAnchorReads = 0;
             path.getScreenCTM = function () {(globalThis as any).panAnchorReads++; return read.call(this);};
         });
-        assert.equal(await relation(page).count(), 0, 'both endpoints are outside even if the curve crosses the viewport');
-        const pan = (x: number) => page.evaluate(async value => {
-            const w = (globalThis as any).fixture.workspace;
-            w.translate(value, 0);
-            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        }, x);
-        await pan(900);
         const calls = page.locator('[data-script-relation-layer] > [data-source-call="call-1"]');
-        assert.equal(await calls.count(), 1, 'panning the source into view restores the arrow');
+        // Following an arrow must not lose it while both of its blocks are scrolled out of view.
+        assert.equal(await calls.count(), 1, 'a curve crossing the viewport is drawn although both endpoints are outside');
+        assert.equal(await calls.getAttribute('data-script-external'), null, 'the crossing arrow keeps its real endpoints');
+        assert.equal(await relation(page, 'function').count(), 2, 'the recursion beside the offscreen definition is omitted');
+        const pan = (x: number, y = 0) => page.evaluate(async ([dx, dy]) => {
+            const w = (globalThis as any).fixture.workspace;
+            w.translate(dx, dy);
+            await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        }, [x, y]);
+        await pan(900);
+        assert.equal(await calls.count(), 1, 'panning the source into view keeps the arrow');
         assert.equal(await calls.getAttribute('data-script-external'), null);
         assert.equal(await relation(page, 'function').count(), 2);
         await pan(-1200);
         assert.equal(await calls.count(), 1, 'the destination alone keeps the incoming arrow');
         assert.equal(await relation(page, 'function').count(), 3, 'the now-visible recursive definition is included');
         await pan(310);
-        assert.equal(await relation(page).count(), 0, 'panning both endpoints out removes the arrows again');
+        assert.equal(await calls.count(), 1, 'panning both endpoints out keeps the arrow that still crosses the view');
+        assert.equal(await relation(page, 'function').count(), 2, 'the recursion leaves with its definition');
+        await pan(310, -3000);
+        assert.equal(await relation(page).count(), 0, 'arrows whose whole route is outside the viewport are omitted');
         assert.equal(await page.evaluate(() => (globalThis as any).panAnchorReads), 0,
             'viewport transitions reuse measured endpoints instead of reading block geometry again');
         assert.deepEqual(errors, []);

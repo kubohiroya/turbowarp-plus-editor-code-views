@@ -360,14 +360,48 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
         }};
     }
 
-    function inViewport({source, destination}: Drawing, matrix: DOMMatrix, area: DOMRect) {
-        return [source, destination].some(anchor => {
-            if (!anchor) return false;
-            const first = transform(matrix, anchor.box);
-            const last = transform(matrix, {x: anchor.box.x + anchor.box.width, y: anchor.box.y + anchor.box.height});
-            return Math.max(first.x, last.x) > area.left && Math.min(first.x, last.x) < area.right &&
-                Math.max(first.y, last.y) > area.top && Math.min(first.y, last.y) < area.bottom;
-        });
+    /**
+     * A box that certainly contains the arrow, read from the anchor boxes alone so culling needs no outline cuts.
+     * Each Bézier segment stays inside the hull of its control points, which the box covers.
+     */
+    function routeBounds({relation, source, destination, serialRoute}: Drawing): Box {
+        const boxes = [source, destination].filter(Boolean).map(anchor => anchor.box);
+        let left = Math.min(...boxes.map(box => box.x));
+        let right = Math.max(...boxes.map(box => box.x + box.width));
+        let top = Math.min(...boxes.map(box => box.y));
+        const bottom = Math.max(...boxes.map(box => box.y + box.height));
+        // An external link is pinned to the viewport edge, so only its local block decides whether it is shown.
+        if (source && destination) {
+            // Control points sit `bend` beyond each end, and the ends lie inside their boxes.
+            const bend = Math.max(36, (right - left) / 2);
+            left -= bend;
+            right += bend;
+            const recursive = relation.source.scriptId === relation.destination.scriptId &&
+                relation.source.targetId === relation.destination.targetId;
+            if (recursive) {
+                left -= 72;
+                right += 144;
+                top -= 64;
+            }
+            if (serialRoute) {
+                right = Math.max(right, serialRoute.right);
+                top = Math.min(top, serialRoute.top);
+                left = Math.min(left, (serialRoute.left ?? left) - serialRoute.clearance);
+            }
+        }
+        return {x: left, y: top, width: right - left, height: bottom - top};
+    }
+
+    // Screen pixels for the stroke, the arrowhead and the ×n badge drawn around a route.
+    const routeMargin = 24;
+    /** Omit only arrows that certainly cannot be seen, so an arrow being followed does not vanish while scrolling. */
+    function inViewport(drawing: Drawing, matrix: DOMMatrix, area: DOMRect) {
+        const box = routeBounds(drawing);
+        const first = transform(matrix, box);
+        const last = transform(matrix, {x: box.x + box.width, y: box.y + box.height});
+        const margin = drawing.source && drawing.destination ? routeMargin : 0;
+        return Math.max(first.x, last.x) + margin > area.left && Math.min(first.x, last.x) - margin < area.right &&
+            Math.max(first.y, last.y) + margin > area.top && Math.min(first.y, last.y) - margin < area.bottom;
     }
 
     function render() {
