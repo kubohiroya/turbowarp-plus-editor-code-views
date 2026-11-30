@@ -43,7 +43,14 @@ export interface ScriptRelationReferenceDeclaration {
      * path that names an object is used (`[]` is the root), and each of its string property values is
      * one reference, labelled `key → value`. Other values are ignored.
      */
-    json?: {objectPaths: readonly (readonly string[])[]};
+    json?: {
+        objectPaths: readonly (readonly string[])[];
+        /**
+         * Read each property value as an object and take the string at this path in it, as `scene` in
+         * `{"next": {"scene": "ending", "key": "Space"}}`. Property values without a string there are ignored.
+         */
+        valuePath?: readonly string[];
+    };
 }
 
 interface RelationBlockInfo {
@@ -139,7 +146,7 @@ function append<K, V>(map: Map<K, V[]>, key: K, value: V) {
     else map.set(key, [value]);
 }
 
-type Declared = {channel: string; argument: string; json?: {objectPaths: string[][]}};
+type Declared = {channel: string; argument: string; json?: {objectPaths: string[][]; valuePath?: string[]}};
 type DeclarationIndex = {
     targets: Map<string, Declared[]>;
     references: Map<string, Declared[]>;
@@ -156,18 +163,25 @@ function declarations(value: unknown, key: 'targets' | 'references'): Declared[]
         typeof entry.channel === 'string' && relationChannel.test(entry.channel) &&
         typeof entry.argument === 'string' && relationArgument.test(entry.argument))
         .map(({channel, argument, json}) => {
-            const paths = key === 'references' && json && typeof json === 'object' &&
-                Array.isArray((json as {objectPaths?: unknown}).objectPaths) ?
-                (json as {objectPaths: unknown[]}).objectPaths.filter((path): path is string[] => Array.isArray(path) &&
-                    path.length <= 8 && path.every(part => typeof part === 'string')).slice(0, 8) : undefined;
-            return paths?.length ? {channel, argument, json: {objectPaths: paths.map(path => [...path])}} : {channel, argument};
+            const declared = key === 'references' && json && typeof json === 'object' ?
+                json as {objectPaths?: unknown; valuePath?: unknown} : undefined;
+            const paths = Array.isArray(declared?.objectPaths) ?
+                declared.objectPaths.filter(isPropertyPath).slice(0, 8) : undefined;
+            if (!paths?.length) return {channel, argument};
+            const valuePath = isPropertyPath(declared?.valuePath) && declared.valuePath.length ? [...declared.valuePath] : undefined;
+            return {channel, argument, json: {objectPaths: paths.map(path => [...path]), ...(valuePath ? {valuePath} : {})}};
         });
+}
+
+function isPropertyPath(path: unknown): path is string[] {
+    return Array.isArray(path) && path.length <= 8 && path.every(part => typeof part === 'string');
 }
 
 const jsonReferenceLimit = 64 * 1024;
 
 /** The `key → value` pairs of the first declared object path; undefined when the text is not such JSON. */
-function jsonReferences(text: string, objectPaths: string[][]): {key: string; value: string}[] | undefined {
+function jsonReferences(text: string, {objectPaths, valuePath}: {objectPaths: string[][]; valuePath?: string[]}):
+    {key: string; value: string}[] | undefined {
     if (text.length > jsonReferenceLimit) return undefined;
     let root: unknown;
     try {
@@ -177,11 +191,16 @@ function jsonReferences(text: string, objectPaths: string[][]): {key: string; va
     }
     const isObject = (value: unknown): value is Record<string, unknown> =>
         Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-    for (const path of objectPaths) {
-        let current: unknown = root;
+    const follow = (start: unknown, path: readonly string[]) => {
+        let current = start;
         for (const part of path) current = isObject(current) && Object.hasOwn(current, part) ? current[part] : undefined;
+        return current;
+    };
+    for (const path of objectPaths) {
+        const current = follow(root, path);
         if (isObject(current)) {
-            return Object.entries(current).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+            return Object.entries(current).map(([key, value]) => [key, valuePath ? follow(value, valuePath) : value])
+                .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
                 .map(([key, value]) => ({key, value}));
         }
     }
@@ -300,7 +319,7 @@ function readDeclaredRelations(programs: readonly Program[]): ScriptRelation[] {
                     relations.push({...base, label: '', unresolved: unresolved ?? 'missing'});
                     continue;
                 }
-                const pairs = json ? jsonReferences(value, json.objectPaths) : undefined;
+                const pairs = json ? jsonReferences(value, json) : undefined;
                 if (json && !pairs) {
                     relations.push({...base, label: '', unresolved: 'missing'});
                     continue;
