@@ -1,4 +1,5 @@
 import {getScriptProjection, type ScriptProjection} from './script-projection.ts';
+import {attachSubmenu, createSubmenuArrow, type SubmenuOption} from './context-submenu.ts';
 
 type OverviewOptions = {
     workspace: any;
@@ -7,7 +8,41 @@ type OverviewOptions = {
     getCorner?(metrics: any): {right: number; bottom: number};
     watermark?: HTMLElement;
     getWatermark?(): HTMLElement | undefined | null;
+    /** The editor's language for the minimap's menu; defaults to the document's `lang`. */
+    getLocale?(): string;
 };
+
+/** Which part of the code area the minimap shows. */
+export type OverviewRange = 'map' | 'scripts' | 'topLeft';
+/** How many times the standard size the minimap is drawn. */
+export type OverviewSize = 1 | 1.5 | 2;
+
+const rangeKey = 'tw-plus:workspace-overview-range';
+const sizeKey = 'tw-plus:workspace-overview-size';
+const ranges: OverviewRange[] = ['map', 'scripts', 'topLeft'];
+const sizes: OverviewSize[] = [2, 1.5, 1];
+
+const menuText = {
+    en: {range: 'Map range', map: 'Whole map', scripts: 'All scripts', topLeft: 'Top-left script',
+        size: 'Minimap size', 2: 'Large (x2)', 1.5: 'Medium (x1.5)', 1: 'Small (x1)'},
+    ja: {range: '表示範囲', map: 'マップを全体表示', scripts: 'すべてのスクリプトを表示', topLeft: '左上端スクリプトを表示',
+        size: 'ミニマップのサイズ', 2: '大 (x2)', 1.5: '中 (x1.5)', 1: '小 (x1)'}
+};
+
+function readPreference<T>(view: Window, key: string, allowed: readonly T[], fallback: T): T {
+    try {
+        const stored = view.localStorage.getItem(key);
+        return allowed.find(value => String(value) === stored) ?? fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function writePreference(view: Window, key: string, value: string | number) {
+    try {view.localStorage.setItem(key, String(value));} catch { /* The choice then lasts for this minimap only. */ }
+}
+
+type Box = {x: number; y: number; width: number; height: number};
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
@@ -39,7 +74,7 @@ function sharedTranslation(before: ScriptPosition[] | undefined, after: ScriptPo
 
 /** A cached overview drawn from public block geometry; offscreen culling never changes the project map. */
 export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 0, getCorner,
-    watermark, getWatermark}: OverviewOptions) {
+    watermark, getWatermark, getLocale}: OverviewOptions) {
     const container = workspace.getInjectionDiv() as HTMLElement;
     const document = container.ownerDocument;
     const view = document.defaultView;
@@ -62,6 +97,11 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     map.append(shapes, clip);
     container.append(map);
     const paths = new Map<string, SVGPathElement>();
+    const pathScripts = new WeakMap<SVGPathElement, string>();
+    let range = readPreference(view, rangeKey, ranges, 'map');
+    let size = readPreference(view, sizeKey, sizes, 1);
+    // Each script's bounds in the shapes' own coordinates, measured once per shape refresh.
+    let scriptBoxes: Box[] | undefined;
     let needsShapes = true;
     let needsPlacement = false;
     let sampledPositions: ScriptPosition[] | undefined;
@@ -79,9 +119,9 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     function refreshShapes() {
         const retained = new Set<string>();
         const additions = document.createDocumentFragment();
-        const painting: [string, string, string, string][] = [];
-        const paint = (id: string, data: string, fill: string, transform: string) => {
-            painting.push([id, data, fill, transform]);
+        const painting: [string, string, string, string, string][] = [];
+        const paint = (id: string, data: string, fill: string, transform: string, script: string) => {
+            painting.push([id, data, fill, transform, script]);
         };
         const projection = getScriptProjection(workspace);
         if (projection) {
@@ -94,7 +134,8 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
                 if (!id || !data || !matrix) continue;
                 const transform = inverse.multiply(matrix);
                 paint(id, data, source.getAttribute('fill') || view.getComputedStyle(source).fill,
-                    `matrix(${transform.a} ${transform.b} ${transform.c} ${transform.d} ${transform.e} ${transform.f})`);
+                    `matrix(${transform.a} ${transform.b} ${transform.c} ${transform.d} ${transform.e} ${transform.f})`,
+                    source.closest('[data-script-view-block]')?.getAttribute('data-script-view-block') ?? id);
             }
         } else {
             for (const block of workspace.getAllBlocks(false)) {
@@ -105,11 +146,11 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
                 if (!data) continue;
                 const position = block.getRelativeToSurfaceXY();
                 paint(block.id, data, source.getAttribute('fill') || block.getColour(),
-                    `translate(${position.x} ${position.y})${block.RTL ? ' scale(-1 1)' : ''}`);
+                    `translate(${position.x} ${position.y})${block.RTL ? ' scale(-1 1)' : ''}`, block.getRootBlock()?.id ?? block.id);
             }
         }
         // Measure every projected path before updating the live overview's cached shapes.
-        for (const [id, data, fill, transform] of painting) {
+        for (const [id, data, fill, transform, script] of painting) {
             retained.add(id);
             let path = paths.get(id);
             if (!path) {
@@ -120,10 +161,53 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             attribute(path, 'd', data);
             attribute(path, 'fill', fill);
             attribute(path, 'transform', transform);
+            pathScripts.set(path, script);
         }
         for (const [id, path] of paths) if (!retained.has(id)) {path.remove(); paths.delete(id);}
         if (additions.childNodes.length) shapes.append(additions);
         needsShapes = false;
+        scriptBoxes = undefined;
+    }
+
+    /** Measures each script's painted bounds. Only the script ranges need this, so the whole map never pays for it. */
+    function measureScripts() {
+        const boxes = new Map<string, Box>();
+        for (const path of paths.values()) {
+            const script = pathScripts.get(path);
+            const matrix = path.transform.baseVal.consolidate()?.matrix;
+            if (!script) continue;
+            const box = path.getBBox();
+            const corners = [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height],
+                [box.x + box.width, box.y + box.height]].map(([x, y]) =>
+                matrix ? new view.DOMPoint(x, y).matrixTransform(matrix) : {x, y});
+            const left = Math.min(...corners.map(point => point.x)), top = Math.min(...corners.map(point => point.y));
+            const right = Math.max(...corners.map(point => point.x)), bottom = Math.max(...corners.map(point => point.y));
+            const previous = boxes.get(script);
+            const x = Math.min(left, previous?.x ?? left), y = Math.min(top, previous?.y ?? top);
+            boxes.set(script, {x, y,
+                width: Math.max(right, previous ? previous.x + previous.width : right) - x,
+                height: Math.max(bottom, previous ? previous.y + previous.height : bottom) - y});
+        }
+        return [...boxes.values()].filter(box => Number.isFinite(box.x + box.y + box.width + box.height));
+    }
+
+    /** The area the chosen range shows, around the scripts, or undefined to show the whole map. */
+    function scriptArea(shift: {x: number; y: number}): Box | undefined {
+        if (range === 'map') return;
+        scriptBoxes ??= measureScripts();
+        if (!scriptBoxes.length) return;
+        const left = Math.min(...scriptBoxes.map(box => box.x)), top = Math.min(...scriptBoxes.map(box => box.y));
+        let chosen: Box[] = scriptBoxes;
+        if (range === 'topLeft') {
+            // The script whose corner is nearest the corner of all scripts.
+            const distance = (box: Box) => Math.hypot(box.x - left, box.y - top);
+            chosen = [scriptBoxes.reduce((best, box) => distance(box) < distance(best) ? box : best)];
+        }
+        const x = Math.min(...chosen.map(box => box.x)), y = Math.min(...chosen.map(box => box.y));
+        const width = Math.max(...chosen.map(box => box.x + box.width)) - x;
+        const height = Math.max(...chosen.map(box => box.y + box.height)) - y;
+        const margin = Math.max(width, height) * .05 + 8;
+        return {x: x + shift.x - margin, y: y + shift.y - margin, width: width + 2 * margin, height: height + 2 * margin};
     }
 
     function render() {
@@ -149,10 +233,11 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         }
         const corner = getCorner?.(metrics);
         if (!watermark?.isConnected) watermark = getWatermark?.() ?? undefined;
-        const mapWidth = Math.min(164, metrics.viewWidth * .4) * .8;
-        let mapHeight = Math.min(104, metrics.viewHeight * .35) * .8;
+        const mapWidth = Math.min(164 * size, metrics.viewWidth * Math.min(.7, .4 * size)) * .8;
+        let mapHeight = Math.min(104 * size, metrics.viewHeight * Math.min(.7, .35 * size)) * .8;
         const spacing = zoomHeight ? zoomHeight + 8 : 0;
-        if (watermark && corner) mapHeight = Math.min(mapHeight, Math.max(0, corner.bottom - spacing - 8) * .6);
+        // A larger minimap takes room from the watermark above it.
+        if (watermark && corner) mapHeight = Math.min(mapHeight, Math.max(0, corner.bottom - spacing - 8) * (size > 1 ? .9 : .6));
         const right = corner ? container.clientWidth - corner.right : undefined;
         const bottom = corner ? container.clientHeight - corner.bottom + spacing :
             (metrics.toolboxPosition === ScratchBlocks.TOOLBOX_AT_BOTTOM ? metrics.toolboxHeight : 0) + 16;
@@ -175,6 +260,9 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             shapes.removeAttribute('transform');
         }
         needsPlacement = false;
+        const offset = shapes.transform.baseVal.consolidate()?.matrix;
+        const shown = scriptArea({x: offset?.e ?? 0, y: offset?.f ?? 0});
+        if (shown) Object.assign(area, shown);
         map.toggleAttribute('hidden', false);
         const viewBox = `${area.x} ${area.y} ${area.width} ${area.height}`;
         attribute(map, 'viewBox', viewBox); attribute(clip, 'viewBox', viewBox);
@@ -325,9 +413,51 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         delete map.dataset.dragging;
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) map.addEventListener(type, finish, {signal: events.signal});
+
+    // The minimap's own menu: which part it shows, and how large it is.
+    map.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const {ContextMenu, WidgetDiv} = ScratchBlocks;
+        if (!ContextMenu?.populate_ || !WidgetDiv?.show) return;
+        const locale = getLocale?.() || document.documentElement.lang || 'en';
+        const text = /^ja(?:-|$)/i.test(locale) ? menuText.ja : menuText.en;
+        const rtl = Boolean(workspace.RTL);
+        const owner = map;
+        const trigger = (label: string): SubmenuOption =>
+            ({text: [document.createTextNode(label), createSubmenuArrow(document)], enabled: true, callback() {}});
+        const choose = <T>(values: T[], current: T, apply: (value: T) => void) => values.map(value => ({
+            text: text[String(value) as keyof typeof text],
+            enabled: true,
+            checked: value === current,
+            callback() {apply(value);}
+        }));
+        hideTarget();
+        const menu = ContextMenu.populate_([trigger(text.range), trigger(text.size)], rtl);
+        const outside = new view.AbortController();
+        WidgetDiv.show(owner, rtl, () => {
+            outside.abort();
+            menu.dispose();
+        });
+        attachSubmenu(ScratchBlocks, menu, 0, {label: text.range, choices: choose(ranges, range, value => {
+            range = value;
+            writePreference(view, rangeKey, value);
+            schedule();
+        })}, rtl, owner);
+        attachSubmenu(ScratchBlocks, menu, 1, {label: text.size, choices: choose(sizes, size, value => {
+            size = value;
+            writePreference(view, sizeKey, value);
+            schedule();
+        })}, rtl, owner);
+        ContextMenu.position_(menu, event, rtl);
+        document.addEventListener('pointerdown', down => {
+            if (!WidgetDiv.DIV?.contains(down.target as Node)) WidgetDiv.hideIfOwner(owner);
+        }, {capture: true, signal: outside.signal});
+    }, {signal: events.signal});
     projectionChanged();
     return {dispose() {
         disposed = true;
+        ScratchBlocks.WidgetDiv?.hideIfOwner?.(map);
         events.abort(); changes.disconnect(); scrolling.disconnect(); resize.disconnect();
         if (frame !== undefined) view.cancelAnimationFrame(frame);
         map.remove(); paths.clear();
