@@ -149,7 +149,8 @@ test('the ▼ button opens the editor; groups dragged onto a tab become the pale
     await expect(sourceTile(page, 'motion').locator('.tw-bpe-badge')).toHaveCount(0);
     // Maximize.
     await editor.getByRole('button', {name: 'Maximize'}).click();
-    await expect(editor).toHaveAttribute('data-maximized', '');
+    await expect(editor).toHaveAttribute('data-size', 'full');
+    await expect(editor.getByRole('button', {name: 'Restore'})).toHaveAttribute('aria-pressed', 'true');
     await shot(page, '4-second-tab');
     // Cancel keeps the palette as it was.
     await editor.getByRole('button', {name: 'Cancel'}).click();
@@ -497,6 +498,8 @@ test('a group kept open in a folder opens its block list, at its saved size, whe
 
 test('a folder goes into a folder, opens inside it in the grid and the preview, and in the palette opens from it', async () => {
     const {page, errors} = await open();
+    // Both folders and the open folder's panel must fit in the palettes pane at once, under the dialog frame's header.
+    await page.setViewportSize({width: 1200, height: 1000});
     await page.getByRole('button', {name: 'Open the block palette editor'}).click();
     const editor = editorOf(page);
     await editor.getByRole('button', {name: 'Maximize'}).click();

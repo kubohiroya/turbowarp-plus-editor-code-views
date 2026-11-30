@@ -1,3 +1,4 @@
+import {createPlusDialog, dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
 
 export function installProcedureEditor({blocks, workspace, getLocale, canEdit, commit}) {
     const document = workspace.getInjectionDiv().ownerDocument as Document;
@@ -20,42 +21,40 @@ export function installProcedureEditor({blocks, workspace, getLocale, canEdit, c
         const ja = /^ja(?:-|$)/i.test(getLocale());
         const text = ja ? {
             title: 'ブロック定義', input: '引数を追加（数値または文字列）', boolean: '真偽値の引数を追加',
-            label: 'ラベルを追加', warp: '画面を再描画せずに実行する', cancel: 'キャンセル', save: 'OK',
+            label: 'ラベルを追加', warp: '画面を再描画せずに実行する', cancel: 'キャンセル', save: 'OK', close: '閉じる',
             duplicate: 'このブロック定義はすでにあります。'
         } : {
             title: 'Block definition', input: 'Add number or text input', boolean: 'Add boolean input',
-            label: 'Add label', warp: 'Run without screen refresh', cancel: 'Cancel', save: 'OK',
+            label: 'Add label', warp: 'Run without screen refresh', cancel: 'Cancel', save: 'OK', close: 'Close',
             duplicate: 'This block definition already exists.'
         };
-        const dialog = document.createElement('dialog');
-        dialog.className = 'twPlusProcedureDialog';
-        dialog.setAttribute('aria-label', text.title);
-        dialog.innerHTML = `<form>
-            <h2></h2>
-            <div data-procedure-workspace></div>
+        const frame = createPlusDialog(document, {
+            title: text.title, closeLabel: text.close, className: 'twPlusProcedureDialog', onRequestClose: () => cancel()
+        });
+        const {dialog} = frame;
+        const form = document.createElement('form');
+        form.innerHTML = `<div data-procedure-workspace></div>
             <div data-procedure-buttons></div>
             <label><input type="checkbox"><span></span></label>
-            <p role="alert" hidden></p>
-            <footer class="tw-plus-dialog-actions"></footer>
-        </form>`;
-        dialog.querySelector('h2').textContent = text.title;
-        dialog.querySelector('label span').textContent = text.warp;
-        const error = dialog.querySelector('p');
-        const form = dialog.querySelector('form');
-        const addButton = (container, label, onClick?: () => void) => {
+            <p role="alert" hidden></p>`;
+        form.querySelector('label span').textContent = text.warp;
+        const error = form.querySelector('p');
+        const footer = dialogActions(document);
+        form.append(footer);
+        frame.body.append(form);
+        const addButton = (container: HTMLElement, label: string, onClick?: () => void) => {
             const button = document.createElement('button');
             button.type = onClick ? 'button' : 'submit';
             button.textContent = label;
             if (onClick) button.addEventListener('click', onClick);
-            dialog.querySelector(container).appendChild(button);
+            container.appendChild(button);
             return button;
         };
-        const area = dialog.querySelector<HTMLElement>('[data-procedure-workspace]');
-        document.body.appendChild(dialog);
-        dialog.showModal();
+        const area = form.querySelector<HTMLElement>('[data-procedure-workspace]');
+        frame.showModal();
 
-        // ScratchBlocks positions its text editor in document coordinates.
-        // The full-viewport dialog keeps that widget inside the modal focus scope.
+        // ScratchBlocks positions its text editor in document coordinates. Inside the dialog it keeps
+        // to the modal focus scope, and the style sheet fixes it to the viewport so the coordinates hold.
         const widget = blocks.WidgetDiv.DIV;
         dialog.appendChild(widget);
         const draft = blocks.inject(area, {
@@ -70,7 +69,7 @@ export function installProcedureEditor({blocks, workspace, getLocale, canEdit, c
         declaration.initSvg();
         declaration.render();
         declaration.moveBy(16, 20);
-        const warp = dialog.querySelector('input');
+        const warp = form.querySelector('input');
         warp.checked = declaration.getWarp();
 
         cancel = () => {
@@ -79,14 +78,11 @@ export function installProcedureEditor({blocks, workspace, getLocale, canEdit, c
             document.body.appendChild(widget);
             draft.dispose();
             workspace.markFocused();
-            dialog.close();
+            frame.close();
             dialog.remove();
         };
-        dialog.addEventListener('cancel', event => {
-            event.preventDefault();
-            cancel();
-        });
-        const addPart = (label, add) => addButton('[data-procedure-buttons]', label, () => {
+        const buttons = form.querySelector<HTMLElement>('[data-procedure-buttons]');
+        const addPart = (label, add) => addButton(buttons, label, () => {
             blocks.WidgetDiv.hide(true);
             declaration.onChangeFn();
             add.call(declaration);
@@ -94,8 +90,8 @@ export function installProcedureEditor({blocks, workspace, getLocale, canEdit, c
         addPart(text.input, declaration.addStringNumberExternal);
         addPart(text.boolean, declaration.addBooleanExternal);
         addPart(text.label, declaration.addLabelExternal);
-        addButton('footer', text.cancel, () => cancel()).dataset.dialogAction = 'cancel';
-        addButton('footer', text.save).dataset.dialogAction = 'confirm';
+        dialogAction(addButton(footer, text.cancel, () => cancel()), 'cancel');
+        dialogAction(addButton(footer, text.save), 'confirm');
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!canEdit()) {

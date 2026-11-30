@@ -11,6 +11,7 @@
  *
  * The selection is screen state only; it is never saved with the project.
  */
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 
 type Point = {x: number; y: number};
 type Rect = {left: number; top: number; right: number; bottom: number};
@@ -56,8 +57,9 @@ export const rectFromCorners = (a: Point, b: Point): Rect => ({
 export const intersects = (a: Rect, b: Rect) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
 
 const labels = (locale: string, count: number) => /^ja(?:-|$)/i.test(locale) ?
-    {remove: `選択した${count}個のスクリプトを削除`} :
-    {remove: count === 1 ? 'Delete 1 selected script' : `Delete ${count} selected scripts`};
+    {remove: `選択した${count}個のスクリプトを削除`, inUse: '削除を取り消しました', ok: 'OK', close: '閉じる'} :
+    {remove: count === 1 ? 'Delete 1 selected script' : `Delete ${count} selected scripts`,
+        inUse: 'The deletion was undone', ok: 'OK', close: 'Close'};
 
 /** A block as the VM stores it. */
 interface VMBlock {
@@ -273,8 +275,22 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         window.setTimeout(() => {
             const after = orphanCalls(workspace);
             if (![...after].some(code => !before.has(code))) return;
-            window.alert(blocks.Msg?.PROCEDURE_USED ?? 'This function is in use.');
             workspace.undo(false);
+            const text = labels(getLocale(), 0);
+            const frame = createPlusDialog(document, {title: text.inUse, closeLabel: text.close, size: 'small',
+                className: 'tw-script-selection-notice'});
+            const message = document.createElement('p');
+            message.className = 'tw-plus-dialog__message';
+            message.textContent = blocks.Msg?.PROCEDURE_USED ?? 'This function is in use.';
+            const ok = dialogAction(document.createElement('button'), 'confirm');
+            ok.type = 'button';
+            ok.textContent = text.ok;
+            ok.addEventListener('click', () => frame.close());
+            frame.body.append(message);
+            frame.actions(ok);
+            frame.dialog.addEventListener('close', () => frame.dialog.remove(), {once: true});
+            frame.showModal();
+            ok.focus();
         });
     }
 

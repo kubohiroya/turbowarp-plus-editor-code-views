@@ -1,3 +1,4 @@
+import {createPlusDialog, dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {isCodeWorkspace as isRecordedCodeWorkspace} from './code-workspace-registry.ts';
 import {applyPlan, planMerge, planScopeChange, refreshEditor, undoPlan,
     type Plan, type Refusal, type VmLike} from './variable-merge-plan.ts';
@@ -212,15 +213,21 @@ const element = <K extends keyof HTMLElementTagNameMap>(document: Document, tag:
  * Ask before a change, or explain why it cannot be made when there is no `onConfirm`.
  * @returns {HTMLDialogElement} The open dialog.
  */
-export const openVariableMergeDialog = (document: Document, {title, lead, details = [], warnings = [], confirm, cancel, onConfirm}: {
+export const openVariableMergeDialog = (document: Document, {title, lead, details = [], warnings = [], confirm, cancel, close: closeLabel, onConfirm}: {
     title: string; lead: string; details?: string[]; warnings?: string[];
-    confirm: string; cancel?: string; onConfirm?: () => void;
+    confirm: string; cancel?: string; close: string; onConfirm?: () => void;
 }) => {
-    const dialog = element(document, 'dialog', 'twPlusVariableMergeDialog');
-    dialog.setAttribute('aria-label', title);
+    let open = true;
+    const close = () => {
+        if (!open) return;
+        open = false;
+        frame.close();
+        frame.dialog.remove();
+    };
+    const frame = createPlusDialog(document, {title, closeLabel, className: 'twPlusVariableMergeDialog', onRequestClose: close});
     const form = element(document, 'form');
     form.method = 'dialog';
-    form.append(element(document, 'h2', undefined, title), element(document, 'p', 'twPlusVariableMergeLead', lead));
+    form.append(element(document, 'p', 'twPlusVariableMergeLead', lead));
     if (details.length) {
         const list = element(document, 'ul', 'twPlusVariableMergeDetails');
         for (const line of details) list.append(element(document, 'li', undefined, line));
@@ -231,43 +238,25 @@ export const openVariableMergeDialog = (document: Document, {title, lead, detail
         warning.setAttribute('role', 'note');
         form.append(warning);
     }
-    const footer = element(document, 'footer', 'tw-plus-dialog-actions');
     let cancelButton: HTMLButtonElement | null = null;
     if (onConfirm && cancel) {
-        cancelButton = element(document, 'button', undefined, cancel);
+        cancelButton = dialogAction(element(document, 'button', undefined, cancel), 'cancel');
         cancelButton.type = 'button';
-        cancelButton.dataset.dialogAction = 'cancel';
-        footer.append(cancelButton);
     }
-    const submit = element(document, 'button', undefined, confirm);
+    const submit = dialogAction(element(document, 'button', undefined, confirm), 'confirm');
     submit.type = 'submit';
-    submit.dataset.dialogAction = 'confirm';
-    footer.append(submit);
-    form.append(footer);
-    dialog.append(form);
+    form.append(dialogActions(document, ...(cancelButton ? [cancelButton, submit] : [submit])));
+    frame.body.append(form);
 
-    let open = true;
-    const close = () => {
-        if (!open) return;
-        open = false;
-        if (dialog.open) dialog.close();
-        dialog.remove();
-    };
     cancelButton?.addEventListener('click', close);
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-    });
     form.addEventListener('submit', event => {
         event.preventDefault();
         close();
         onConfirm?.();
     });
-    document.body.append(dialog);
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
+    frame.showModal();
     (cancelButton ?? submit).focus();
-    return dialog;
+    return frame.dialog;
 };
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -417,14 +406,14 @@ export function installVariableMerge (vm: VmLike & {blockListener?: unknown}, Sc
         if (!document) return;
         const m = variableMergeMessages(getLocale());
         if ('refusal' in result) {
-            openVariableMergeDialog(document, {title: m.refusedTitle, lead: describeRefusal(result.refusal, m), confirm: m.ok});
+            openVariableMergeDialog(document, {title: m.refusedTitle, lead: describeRefusal(result.refusal, m), confirm: m.ok, close: m.close});
             return;
         }
         const {plan} = result;
         const text = describePlan(plan, m);
         const done = plan.kind === 'merge' ? m.merged(plan.source.name, plan.destination.name) :
             plan.kind === 'global' ? m.madeGlobal(plan.source.name, kindOf(plan)) : m.madeLocal(plan.source.name, kindOf(plan));
-        openVariableMergeDialog(document, {...text, cancel: m.cancel, onConfirm: () => carryOut(document, plan, done)});
+        openVariableMergeDialog(document, {...text, cancel: m.cancel, close: m.close, onConfirm: () => carryOut(document, plan, done)});
     };
 
     // Renaming: the validator refuses a taken name with an alert. When the name belongs to another

@@ -1,3 +1,5 @@
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
+import type {PlusDialog} from '@kubohiroya/turbowarp-plus-editor-windows';
 export type FieldAction = {id: string; label: string};
 export type FieldActionPanel = {title: string; actions: readonly FieldAction[]};
 
@@ -35,42 +37,39 @@ export function readFieldActionPanel(editor: ProgrammaticExtensionField, value: 
 }
 
 export function createFieldActionDialog(document: Document) {
-    let current: HTMLDialogElement | undefined;
+    let current: PlusDialog | undefined;
     const close = () => {
         current?.close();
-        current?.remove();
+        current?.dialog.remove();
         current = undefined;
     };
     return {close, show(panel: FieldActionPanel, select: (id: string) => void, locale?: string) {
         close();
-        const dialog = document.createElement('dialog');
-        const title = document.createElement('h2');
-        title.textContent = panel.title;
-        dialog.setAttribute('aria-label', panel.title);
-        dialog.append(title);
+        const ja = /^ja(?:-|$)/i.test(locale ?? '');
+        const frame = createPlusDialog(document, {
+            title: panel.title, closeLabel: ja ? '閉じる' : 'Close', size: 'small',
+            className: 'tw-field-action-dialog', onRequestClose: close
+        });
+        // The extension's actions are the choices of the body; the action row only cancels.
+        const choices = document.createElement('div');
+        choices.className = 'tw-field-action-choices';
         for (const {id, label} of panel.actions) {
             const button = document.createElement('button');
+            button.type = 'button';
             button.textContent = label;
             button.addEventListener('click', () => {
                 close();
                 select(id);
             });
-            dialog.append(button);
+            choices.append(button);
         }
-        const cancel = document.createElement('button');
-        cancel.textContent = /^ja(?:-|$)/i.test(locale) ? 'キャンセル' : 'Cancel';
+        const cancel = dialogAction(document.createElement('button'), 'cancel');
+        cancel.type = 'button';
+        cancel.textContent = ja ? 'キャンセル' : 'Cancel';
         cancel.addEventListener('click', close);
-        cancel.dataset.dialogAction = 'cancel';
-        const footer = document.createElement('div');
-        footer.className = 'tw-plus-dialog-actions';
-        footer.append(cancel);
-        dialog.append(footer);
-        dialog.addEventListener('cancel', event => {
-            event.preventDefault();
-            close();
-        });
-        document.body.append(dialog);
-        current = dialog;
-        dialog.showModal();
+        frame.body.append(choices);
+        frame.actions(cancel);
+        current = frame;
+        frame.showModal();
     }};
 }

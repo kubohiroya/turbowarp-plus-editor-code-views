@@ -1,5 +1,6 @@
 // Real VM and Scratch Blocks fixture for selecting several scripts. All input stays inside the headless page.
 import styles from '../../src/styles.css';
+import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachCodeWorkspace} from '../../dist/workspace.js';
 
 declare const EditorRuntime: any;
@@ -33,7 +34,7 @@ const script = (id: string, x: number, y: number) => ({
 
 (globalThis as any).setup = async () => {
     const style = document.createElement('style');
-    style.textContent = styles as unknown as string;
+    style.textContent = `${windowStyles}${styles}`;
     document.head.append(style);
     const blocks = {
         ...script('a', 40, 40), ...script('b', 320, 40), ...script('c', 40, 300), ...script('d', 320, 300),

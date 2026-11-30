@@ -1,3 +1,4 @@
+import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {arrangeScripts, type LayoutDirection, type ScriptOrder} from './script-layout.ts';
 import {moveScripts, paintScripts, readScripts, type LayoutEvents, type LayoutWorkspace} from './script-layout-workspace.ts';
 
@@ -15,24 +16,25 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
     events.fireNow_();
     const originalTarget = target();
     const scripts = readScripts(workspace);
-    const dialog = document.createElement('dialog');
-    dialog.className = 'tw-script-layout-dialog';
-    dialog.setAttribute('aria-label', translate('Rearrange Code Blocks', 'コードブロックの再配置'));
-    const title = document.createElement('h2');
-    title.textContent = dialog.getAttribute('aria-label');
+    const frame = createPlusDialog(document, {
+        title: translate('Rearrange Code Blocks', 'コードブロックの再配置'), closeLabel: translate('Close', '閉じる'),
+        className: 'tw-script-layout-dialog', onRequestClose: () => close()
+    });
+    const {dialog} = frame;
     const controls = document.createElement('div');
     controls.className = 'tw-script-layout-options';
     const preview = document.createElement('div');
     preview.className = 'tw-script-layout-preview';
     preview.tabIndex = 0;
     preview.setAttribute('aria-label', translate('Layout preview', '再配置のプレビュー'));
-    const footer = document.createElement('footer');
-    footer.className = 'tw-plus-dialog-actions';
     const status = document.createElement('p');
+    status.className = 'tw-script-layout-status';
     status.setAttribute('role', 'status');
-    const cancel = document.createElement('button');
+    const cancel = dialogAction(document.createElement('button'), 'cancel');
+    cancel.type = 'button';
     cancel.textContent = translate('Cancel', 'キャンセル');
-    const apply = document.createElement('button');
+    const apply = dialogAction(document.createElement('button'), 'confirm');
+    apply.type = 'button';
     apply.textContent = translate('Rearrange', '再配置する');
     const order = select(translate('Order', '順序'), [
         ['z', translate('Z · by row', 'Z方式（行順）')], ['n', translate('N · by column', 'N方式（列順）')]
@@ -66,8 +68,11 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
         status.textContent = scripts.length ? '' : translate('There are no scripts to rearrange.', '再配置するスクリプトがありません。');
     }
 
+    let closed = false;
     function close() {
-        if (dialog.open) dialog.close();
+        if (closed) return;
+        closed = true;
+        frame.close();
         dialog.remove();
     }
 
@@ -92,13 +97,10 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
         close();
         if (placements.length) workspace.centerOnBlock(placements[0].script.id);
     });
-    cancel.dataset.dialogAction = 'cancel';
-    apply.dataset.dialogAction = 'confirm';
-    footer.append(status, cancel, apply);
-    dialog.append(title, controls, preview, footer);
-    document.body.append(dialog);
+    frame.body.append(controls, preview, status);
+    frame.actions(cancel, apply);
     update();
-    dialog.showModal();
+    frame.showModal();
     order.focus();
     return {close};
 }

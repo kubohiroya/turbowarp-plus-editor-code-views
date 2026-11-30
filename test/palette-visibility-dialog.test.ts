@@ -18,9 +18,16 @@ test('the alternative prompts for the shown palette layout and hides groups only
         return document.querySelector('dialog.tw-palette-replacement-dialog');
     };
     let dialog = openReplacement();
-    assert.equal(dialog.getAttribute('aria-label'), '標準のリストを隠しますか？');
+    assert.ok(dialog.classList.contains('tw-plus-dialog'));
+    assert.equal(document.getElementById(dialog.getAttribute('aria-labelledby')).textContent, '標準のリストを隠しますか？');
     assert.match(dialog.textContent, /代替拡張.*物語用/u);
-    dialog.querySelector('button').click();
+    // Cancel on the left, the main action on the right, and the × in the header.
+    assert.deepEqual([...dialog.querySelectorAll('.tw-plus-dialog-actions > button')].map(button => button.dataset.dialogAction),
+        ['cancel', 'confirm']);
+    dialog.querySelector('[data-dialog-action="cancel"]').click();
+    assert.equal(hidden, 0);
+    dialog = openReplacement();
+    dialog.querySelector('.tw-plus-dialog__close').click();
     assert.equal(hidden, 0);
     dialog = openReplacement();
     dialog.dispatchEvent(new dom.window.Event('cancel', {cancelable: true}));
@@ -28,6 +35,6 @@ test('the alternative prompts for the shown palette layout and hides groups only
     dialog = openReplacement();
     dialog.querySelector('.tw-palette-visibility-apply').click();
     assert.equal(hidden, 1);
-    assert.equal(closed, 3);
+    assert.equal(closed, 4);
     assert.equal(document.querySelector('dialog.tw-palette-replacement-dialog'), null);
 });

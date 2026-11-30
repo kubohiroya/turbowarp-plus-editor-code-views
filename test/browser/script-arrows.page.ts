@@ -1,5 +1,6 @@
 // Real VM and Scratch Blocks fixture for script relationship drawing. All input stays inside the headless page.
 import styles from '../../src/styles.css';
+import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachScriptArrows} from '../../dist/script-arrows.js';
 import {setFoldedDefinition} from '../../dist/procedure-edits.js';
 import {paintScripts, readScripts} from '../../dist/script-layout-workspace.js';
@@ -40,7 +41,7 @@ const receiver = (id: string, x: number, y: number) => ({
 
 (globalThis as any).setup = async () => {
     const style = document.createElement('style');
-    style.textContent = styles as unknown as string;
+    style.textContent = `${windowStyles}${styles}`;
     document.head.append(style);
     const primary = {
         start: block('start', 'event_whenflagclicked', {topLevel: true, x: 30, y: 40, next: 'call-1'}),

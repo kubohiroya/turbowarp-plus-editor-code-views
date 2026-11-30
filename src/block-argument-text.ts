@@ -1,3 +1,4 @@
+import {createPlusDialog, dialogAction, dialogActions} from '@kubohiroya/turbowarp-plus-editor-windows';
 
 /**
  * Long text in a block argument.
@@ -46,9 +47,9 @@ export const argumentTextCut = (text: string, columns = ARGUMENT_TEXT_COLUMNS): 
 export const editsInDialog = (text: string) => argumentTextCut(text) !== undefined;
 
 const text = (locale: string) => /^ja(?:-|$)/i.test(locale) ? {
-    title: 'テキストを編集', cancel: 'キャンセル', save: '保存'
+    title: 'テキストを編集', cancel: 'キャンセル', save: '保存', close: '閉じる'
 } : {
-    title: 'Edit text', cancel: 'Cancel', save: 'Save'
+    title: 'Edit text', cancel: 'Cancel', save: 'Save', close: 'Close'
 };
 
 /**
@@ -63,13 +64,14 @@ const text = (locale: string) => /^ja(?:-|$)/i.test(locale) ? {
 export const openArgumentTextDialog = (document: Document, value: string, locale: string,
     save: (value: string) => void, caret = value.length) => {
     const labels = text(locale);
-    const dialog = document.createElement('dialog');
-    dialog.className = 'twPlusArgumentTextDialog';
-    dialog.setAttribute('aria-label', labels.title);
+    let open = true;
+    const frame = createPlusDialog(document, {
+        title: labels.title, closeLabel: labels.close, className: 'twPlusArgumentTextDialog',
+        onRequestClose: () => close()
+    });
+    const {dialog} = frame;
     const form = document.createElement('form');
     form.method = 'dialog';
-    const heading = document.createElement('h2');
-    heading.textContent = labels.title;
     const area = document.createElement('textarea');
     area.value = value;
     area.spellcheck = false;
@@ -77,29 +79,21 @@ export const openArgumentTextDialog = (document: Document, value: string, locale
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = labels.cancel;
-    cancel.dataset.dialogAction = 'cancel';
+    dialogAction(cancel, 'cancel');
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.textContent = labels.save;
-    submit.dataset.dialogAction = 'confirm';
-    const footer = document.createElement('footer');
-    footer.className = 'tw-plus-dialog-actions';
-    footer.append(cancel, submit);
-    form.append(heading, area, footer);
-    dialog.append(form);
+    dialogAction(submit, 'confirm');
+    form.append(area, dialogActions(document, cancel, submit));
+    frame.body.append(form);
 
-    let open = true;
     const close = () => {
         if (!open) return;
         open = false;
-        if (dialog.open) dialog.close();
+        frame.close();
         dialog.remove();
     };
     cancel.addEventListener('click', close);
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-    });
     form.addEventListener('submit', event => {
         event.preventDefault();
         const next = area.value;
@@ -113,8 +107,7 @@ export const openArgumentTextDialog = (document: Document, value: string, locale
         }
     });
 
-    document.body.append(dialog);
-    dialog.showModal();
+    frame.showModal();
     area.focus();
     const at = Math.max(0, Math.min(caret, area.value.length));
     area.setSelectionRange(at, at);

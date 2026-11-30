@@ -311,23 +311,6 @@
 
 /* Long text arguments. */
 
-.twPlusArgumentTextDialog {
-    box-sizing: border-box;
-    width: min(36rem, calc(100% - 2rem));
-    max-width: none;
-    padding: 1rem;
-    border: 0;
-    border-radius: 0.75rem;
-    background: Canvas;
-    color: CanvasText;
-}
-.twPlusArgumentTextDialog::backdrop {
-    background: #17212a80;
-}
-.twPlusArgumentTextDialog h2 {
-    margin-top: 0;
-    font-size: 1.1rem;
-}
 .twPlusArgumentTextDialog textarea {
     box-sizing: border-box;
     display: block;
@@ -343,23 +326,6 @@
 
 /* Merging variables and changing their scope. */
 
-.twPlusVariableMergeDialog {
-    box-sizing: border-box;
-    width: min(32rem, calc(100% - 2rem));
-    max-width: none;
-    padding: 1rem;
-    border: 0;
-    border-radius: 0.75rem;
-    background: Canvas;
-    color: CanvasText;
-}
-.twPlusVariableMergeDialog::backdrop {
-    background: #17212a80;
-}
-.twPlusVariableMergeDialog h2 {
-    margin-top: 0;
-    font-size: 1.1rem;
-}
 .twPlusVariableMergeDetails {
     margin: 0.5rem 0;
     padding-left: 1.25rem;
@@ -405,51 +371,30 @@
     height: 1rem;
 }
 
-/* The function editor. */
+/* The function editor. Its frame is the common dialog (createPlusDialog). */
 
-.twPlusProcedureDialog {
-    position: fixed;
-    inset: 0;
-    box-sizing: border-box;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    overflow: visible;
-    background: transparent;
-}
-.twPlusProcedureDialog::backdrop {
-    background: #17212a80;
-}
-.twPlusProcedureDialog > form {
-    box-sizing: border-box;
-    max-width: min(38rem, calc(100% - 2rem));
-    margin: min(12vh, 4rem) auto 0;
-    padding: 1rem;
-    border-radius: 0.75rem;
-    background: Canvas;
-    color: CanvasText;
-}
-.twPlusProcedureDialog h2 {
-    margin-top: 0;
-}
 .twPlusProcedureDialog [data-procedure-workspace] {
     position: relative;
     height: 7rem;
     border: 1px solid GrayText;
 }
-.twPlusProcedureDialog [data-procedure-buttons],
-.twPlusProcedureDialog footer {
+.twPlusProcedureDialog [data-procedure-buttons] {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-block: 0.75rem;
 }
-.twPlusProcedureDialog footer {
-    justify-content: flex-end;
+/* ScratchBlocks places its text editor in viewport coordinates; inside the dialog it must not follow the dialog's offset. */
+.twPlusProcedureDialog > .blocklyWidgetDiv {
+    position: fixed;
+}
+
+/* The actions a trusted extension offers for one field. */
+
+.tw-field-action-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
 }
 
 /* Code previews. */
@@ -824,63 +769,12 @@
     cursor: pointer;
 }
 
-.tw-serial-script-editor {
-    position: fixed;
-    inset: 0;
-    box-sizing: border-box;
-    width: 100vw;
-    height: 100vh;
-    max-width: none;
-    max-height: none;
-    margin: 0;
-    padding: 1rem;
-    border: 0;
-    background: var(--ui-primary, Canvas);
-    color: var(--text-primary, CanvasText);
-    font: 0.9rem/1.4 system-ui, sans-serif;
-}
+/* The full-size script editor. Its frame is the common dialog (createPlusDialog, size full). */
 
-.tw-serial-script-editor[open] {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-}
-
-.tw-serial-script-editor > h2 {
-    margin: 0;
-    font-size: 1.1rem;
-}
-
-.tw-serial-script-editor > [data-serial-script-editor] {
+.tw-serial-script-editor [data-serial-script-editor] {
     position: relative;
-    flex: 1;
-    min-height: 0;
-}
-
-.tw-serial-script-editor > button {
-    align-self: flex-end;
-    padding: 0.5rem 1.5rem;
-}
-
-.tw-script-layout-dialog {
-    box-sizing: border-box;
-    width: min(44rem, calc(100% - 2rem));
-    max-height: calc(100% - 2rem);
-    padding: 1.25rem;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.75rem;
-    background: var(--ui-primary, Canvas);
-    color: var(--text-primary, CanvasText);
-    font: 0.9rem/1.4 system-ui, sans-serif;
-}
-
-.tw-script-layout-dialog::backdrop {
-    background: #17212a80;
-}
-
-.tw-script-layout-dialog > h2 {
-    margin: 0 0 1rem;
-    font-size: 1.1rem;
+    block-size: 100%;
+    min-block-size: 0;
 }
 
 .tw-script-layout-options {
@@ -896,16 +790,6 @@
     gap: 0.5rem;
 }
 
-.tw-script-layout-options select,
-.tw-script-layout-dialog button {
-    padding: 0.35rem 0.55rem;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.35rem;
-    background: var(--ui-primary, Canvas);
-    color: inherit;
-    font: inherit;
-}
-
 .tw-script-layout-preview {
     height: min(45vh, 22rem);
     overflow: auto;
@@ -914,23 +798,19 @@
     background: color-mix(in srgb, var(--ui-primary, Canvas) 94%, currentColor);
 }
 
-.tw-script-layout-dialog > footer {
+/* What the preview shows or why it cannot be applied, in the body under the preview. */
+.tw-script-layout-status {
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.5rem;
-    margin-top: 0.75rem;
+    min-block-size: 1.4em;
+    margin: 0.75rem 0 0;
 }
 
-.tw-script-layout-dialog [role="status"] {
+.tw-script-layout-status > [role="status"] {
     flex: 1;
     margin: 0;
-}
-
-.tw-script-layout-dialog button:last-child:not(:disabled) {
-    background: var(--looks-secondary, #7951d1);
-    color: white;
 }
 
 /* Scripts the one-script mode leaves out, and the body of a folded script. ScratchBlocks sets the display of
@@ -939,163 +819,9 @@
     display: none !important;
 }
 
-/* Which block groups the palette shows for one sprite or the stage. */
-.tw-palette-visibility-dialog {
-    box-sizing: border-box;
-    width: min(36rem, calc(100% - 2rem));
-    max-height: calc(100% - 2rem);
-    padding: 0;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.75rem;
-    background: var(--ui-primary, Canvas);
-    color: var(--text-primary, CanvasText);
-    font: 0.9rem/1.4 system-ui, sans-serif;
-}
-
-.tw-palette-visibility-dialog::backdrop {
-    background: #17212a80;
-}
-
-.tw-palette-visibility {
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100vh - 4rem);
-}
-
-.tw-palette-visibility > header,
-.tw-palette-visibility > section,
-.tw-palette-visibility > footer {
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--ui-black-transparent, #80808040);
-}
-
-.tw-palette-visibility > section:last-of-type {
-    overflow: auto;
-}
-
-.tw-palette-visibility-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.75rem;
-}
-
-.tw-palette-visibility-header h2 {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 500;
-}
-
-.tw-palette-visibility-header p,
-.tw-palette-visibility h3 {
-    margin: 0;
-    font-size: 0.8rem;
-    font-weight: 400;
-    opacity: 0.75;
-}
-
-.tw-palette-visibility h3 {
-    margin-bottom: 0.5rem;
-}
-
-.tw-palette-visibility button,
-.tw-palette-visibility input[type="text"] {
-    padding: 0.3rem 0.6rem;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.35rem;
-    background: var(--ui-primary, Canvas);
-    color: inherit;
-    font: inherit;
-}
-
-.tw-palette-visibility-close {
-    border: none !important;
-    font-size: 1.1rem !important;
-    line-height: 1;
-}
-
-.tw-palette-visibility-sets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-
-.tw-palette-visibility-sets button[aria-pressed="true"] {
-    border-color: var(--looks-secondary, #7951d1);
-    color: var(--looks-secondary, #7951d1);
-}
-
-.tw-palette-visibility-add-set {
-    border-style: dashed !important;
-}
-
-.tw-palette-visibility-naming {
-    display: inline-flex;
-    gap: 0.4rem;
-}
-
-.tw-palette-visibility-standard {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
-    gap: 0.35rem 0.75rem;
-}
-
-.tw-palette-visibility-standard label,
-.tw-palette-visibility-extension-groups label {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-}
-
-/* A group name may hold line breaks, in the palette's category menu and in the settings screen. */
-.scratchCategoryMenuItemLabel,
-.tw-palette-visibility-extension-groups label {
+/* A group name may hold line breaks in the palette's category menu. */
+.scratchCategoryMenuItemLabel {
     white-space: pre-line;
-}
-
-/* The groups one extension declares, chosen one by one inside its row. */
-.tw-palette-visibility-extension-groups {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 0.25rem 0.75rem;
-    margin-top: 0.4rem;
-}
-
-/* A group that other groups are nested in takes a whole line, with the nested groups indented under it. */
-.tw-palette-visibility-extension-group-tree {
-    grid-column: 1 / -1;
-}
-
-.tw-palette-visibility-extension-group-tree > .tw-palette-visibility-extension-groups {
-    margin-top: 0.15rem;
-    padding-inline-start: 1.4rem;
-}
-
-.tw-palette-visibility-used {
-    font-size: 0.75rem;
-    color: var(--ui-warning, #b45309);
-}
-
-.tw-palette-visibility .twextsec-rows {
-    margin: 0;
-}
-
-.tw-palette-visibility-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    border-bottom: none !important;
-}
-
-.tw-palette-visibility-footer > span:last-child {
-    display: flex;
-    gap: 0.5rem;
-}
-
-.tw-palette-visibility-apply {
-    background: var(--looks-secondary, #7951d1) !important;
-    color: white !important;
 }
 
 /* The ▼ button at the end of the category menu, and the menu it opens. */
@@ -1221,61 +947,6 @@
 [data-tw-received-copy] {
     outline: 3px solid var(--looks-secondary, #855cd6);
     outline-offset: 1px;
-}
-
-
-.tw-palette-visibility-copy {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-
-.tw-palette-visibility select {
-    padding: 0.3rem 0.6rem;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.35rem;
-    background: var(--ui-primary, Canvas);
-    color: inherit;
-    font: inherit;
-}
-
-/* 「まとめて選ぶ」: the shortcuts and the copy source side by side, as two ways to make the same choice. */
-.tw-palette-visibility-quick {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.6rem;
-}
-
-.tw-palette-visibility-quick[data-columns="2"] {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-}
-
-.tw-palette-visibility-panel {
-    padding: 0.55rem 0.65rem;
-    border: 1px solid var(--ui-black-transparent, #80808040);
-    border-radius: 0.45rem;
-}
-
-.tw-palette-visibility-panel h4 {
-    margin: 0 0 0.45rem;
-    font-size: 0.85rem;
-    font-weight: 500;
-}
-
-/* A group under the pointer, and the groups a shortcut or copy source under the pointer would choose. */
-.tw-palette-visibility-standard label,
-.tw-palette-visibility-extension-groups label {
-    padding: 0.15rem 0.3rem;
-    border-radius: 0.3rem;
-}
-
-.tw-palette-visibility-standard label:hover,
-.tw-palette-visibility-standard label[data-highlighted],
-.tw-palette-visibility-extension-groups label:hover,
-.tw-palette-visibility-extension-groups label[data-highlighted],
-.tw-palette-visibility .twextsec-row:not([data-extension]):hover,
-.tw-palette-visibility .twextsec-row[data-highlighted] {
-    background: color-mix(in srgb, var(--looks-secondary, #7951d1) 16%, transparent);
 }
 
 /* The child palettes of the block palette's groups: each floats just above the palette it opens from. */
@@ -1417,32 +1088,7 @@
     margin: 0.35rem 0.2rem;
 }
 
-/* The block palette editor. */
-.tw-block-palette-editor-dialog {
-    box-sizing: border-box;
-    width: min(72rem, calc(100% - 2rem));
-    height: min(48rem, calc(100% - 2rem));
-    max-width: none;
-    max-height: none;
-    padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: 0.75rem;
-    background: var(--ui-primary, Canvas);
-    color: var(--text-primary, CanvasText);
-    font: 0.85rem/1.35 system-ui, sans-serif;
-}
-
-.tw-block-palette-editor-dialog[data-maximized] {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    border-radius: 0;
-}
-
-.tw-block-palette-editor-dialog::backdrop {
-    background: #17212a80;
-}
+/* The block palette editor. Its frame is the common dialog (createPlusDialog, size large, or full when maximized). */
 
 .tw-bpe {
     --tw-bpe-line: var(--ui-black-transparent, #80808040);
@@ -1451,7 +1097,61 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    height: 100%;
+    block-size: min(40rem, calc(100dvh - 12rem));
+    font-size: 0.85rem;
+    line-height: 1.35;
+}
+
+.tw-block-palette-editor-dialog[data-size="full"] .tw-bpe {
+    block-size: 100%;
+}
+
+.tw-bpe > .tw-plus-dialog-actions {
+    flex: none;
+}
+
+/* The maximize button sits in the frame's header, just left of the ×, and takes the ×'s round shape. */
+.tw-bpe-maximize {
+    position: absolute;
+    inset-inline-end: 3.25rem;
+    display: grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    color: inherit;
+    background: var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+    box-shadow: 0 0 0 2px var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+    cursor: pointer;
+    transition: transform .15s ease-out, box-shadow .15s ease-out;
+}
+
+.tw-bpe-maximize:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 4px var(--ui-black-transparent, hsla(0, 0%, 0%, .15));
+}
+
+.tw-bpe-maximize:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.tw-bpe-maximize svg {
+    inline-size: .875rem;
+    block-size: .875rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+}
+
+.tw-bpe-prompt input {
+    box-sizing: border-box;
+    inline-size: 100%;
+    padding: 0.4rem 0.5rem;
+    font: inherit;
 }
 
 .tw-bpe[data-dragging] {
@@ -1459,58 +1159,13 @@
     user-select: none;
 }
 
-.tw-bpe-header,
-.tw-bpe-footer {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.45rem 0.75rem;
-}
-
-.tw-bpe-header {
-    border-bottom: 1px solid var(--tw-bpe-line);
-}
-
-.tw-bpe-header h2 {
-    margin: 0;
-    font-size: 1rem;
-}
-
-.tw-bpe-header-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-}
-
-.tw-bpe-footer {
-    justify-content: flex-end;
-    border-top: 1px solid var(--tw-bpe-line);
-}
-
 .tw-bpe button {
     font: inherit;
 }
 
-.tw-bpe-footer button,
-.tw-bpe-prompt-actions button {
-    min-width: 6rem;
-    padding: 0.35rem 0.9rem;
-    border: 1px solid var(--tw-bpe-line);
-    border-radius: 0.4rem;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-}
-
-.tw-bpe .tw-bpe-primary {
-    border-color: var(--tw-bpe-accent);
-    background: var(--tw-bpe-accent);
-    color: #fff;
-}
-
 .tw-bpe-close {
+    display: grid;
+    place-items: center;
     width: 1.75rem;
     height: 1.75rem;
     padding: 0;
@@ -1518,8 +1173,17 @@
     border-radius: 0.35rem;
     background: transparent;
     color: inherit;
-    font-size: 1.2rem;
     cursor: pointer;
+}
+
+/* The common × (closeIcon), drawn with the text colour. */
+.tw-bpe-close svg {
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
 }
 
 .tw-bpe-close:hover {
@@ -2238,46 +1902,6 @@
 .tw-bpe-check {
     display: inline-block;
     width: 1rem;
-}
-
-.tw-bpe-prompt-backdrop {
-    position: absolute;
-    inset: 0;
-    z-index: 30;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #17212a40;
-}
-
-.tw-bpe-prompt {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    width: min(22rem, calc(100% - 2rem));
-    padding: 0.9rem 1rem;
-    border: 1px solid var(--tw-bpe-line);
-    border-radius: 0.6rem;
-    background: var(--ui-primary, Canvas);
-    box-shadow: 0 6px 24px #0004;
-}
-
-.tw-bpe-prompt h3 {
-    margin: 0;
-    font-size: 0.95rem;
-}
-
-.tw-bpe-prompt input {
-    padding: 0.4rem 0.5rem;
-    border: 1px solid var(--tw-bpe-line);
-    border-radius: 0.35rem;
-    font: inherit;
-}
-
-.tw-bpe-prompt-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
 }
 
 .tw-bpe-ghost {

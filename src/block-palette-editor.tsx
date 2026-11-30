@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import {createDockview, DefaultTab, themeLight} from 'dockview';
+import {closeIcon, createPlusDialog, PlusDialogActions, PlusDialogFrame} from '@kubohiroya/turbowarp-plus-editor-windows';
 import type {DockviewApi, TabPartInitParameters} from 'dockview';
 import {appendLayoutItem, duplicatePaletteLayout, insertLayoutItem, itemAt, layoutUsage, materializePaletteLayout, moveLayoutItem,
     newLayoutKey, orderSourceGroups, pathOfKey, removeLayoutItem, resolvePaletteLayout, setLayoutWindow, updateLayoutItem,
@@ -119,7 +120,6 @@ interface Prompt {
 
 interface EditorState {
     saved: SavedPaletteLayouts;
-    maximized: boolean;
     sizes: [number, number, number];
     popover: {id: string; x: number; y: number} | null;
     menu: Menu | null;
@@ -207,7 +207,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         const saved = withDefaultLayout(props.initial && structuredClone(props.initial),
             (isJapanese(props.locale) ? messages.ja : messages.en).defaultName);
         this.state = {
-            saved, maximized: false, sizes: [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
+            saved, sizes: [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
             openFolders: new Set(), dial: false, drag: null, mounts: new Map()
         };
     }
@@ -831,7 +831,8 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                 <div className="tw-bpe-popover-header">
                     <GroupIcon group={group} size={22} />
                     <strong>{group.name}</strong>
-                    <button type="button" className="tw-bpe-close" aria-label={text.close} onClick={() => this.setState({popover: null})}>×</button>
+                    <button type="button" className="tw-bpe-close" aria-label={text.close} title={text.close}
+                        ref={appendCloseIcon} onClick={() => this.setState({popover: null})} />
                 </div>
                 {group.extensionName && <p className="tw-bpe-popover-meta">{text.extension}: {group.extensionName}</p>}
                 {nested.length > 0 && (
@@ -932,33 +933,31 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
             this.setState({prompt: null});
         };
         return (
-            <div className="tw-bpe-prompt-backdrop" onPointerDown={event => {
-                if (event.target === event.currentTarget) this.setState({prompt: null});
-            }}>
-                <form className="tw-bpe-prompt" role="dialog" aria-label={prompt.title} onSubmit={event => {
+            <PlusDialogFrame title={prompt.title} closeLabel={text.close} size="small" className="tw-bpe-prompt"
+                onRequestClose={() => this.setState({prompt: null})}>
+                <form onSubmit={event => {
                     event.preventDefault();
                     submit();
                 }}>
-                    <h3>{prompt.title}</h3>
                     <input type="text" aria-label={text.label} value={prompt.value} autoFocus
                         onFocus={event => event.currentTarget.select()}
                         onChange={event => {
                             const value = event.currentTarget.value;
                             this.setState(state => state.prompt && {prompt: {...state.prompt, value}});
                         }} />
-                    <div className="tw-bpe-prompt-actions">
-                        <button type="button" onClick={() => this.setState({prompt: null})}>{text.cancel}</button>
-                        <button type="submit" className="tw-bpe-primary">{text.ok}</button>
-                    </div>
+                    <PlusDialogActions>
+                        <button type="button" data-dialog-action="cancel" onClick={() => this.setState({prompt: null})}>{text.cancel}</button>
+                        <button type="submit" data-dialog-action="confirm">{text.ok}</button>
+                    </PlusDialogActions>
                 </form>
-            </div>
+            </PlusDialogFrame>
         );
     }
 
     render() {
         const text = this.text;
         const {horizontal, onCancel, onApply} = this.props;
-        const {sizes, drag, maximized} = this.state;
+        const {sizes, drag} = this.state;
         const splitter = (index: 0 | 1) => (
             <div className="tw-bpe-splitter" role="separator" aria-orientation={horizontal ? 'horizontal' : 'vertical'}
                 onPointerDown={event => this.startSplit(event, index)} />
@@ -972,19 +971,6 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                     if (this.state.popover && !target.closest('.tw-bpe-popover, .tw-bpe-source-tile')) this.setState({popover: null});
                     if (this.state.dial && !target.closest('.tw-bpe-dial')) this.setState({dial: false});
                 }}>
-                <header className="tw-bpe-header">
-                    <h2>{text.title}</h2>
-                    <span className="tw-bpe-header-controls">
-                        <button type="button" className="tw-bpe-close tw-bpe-maximize"
-                            aria-label={maximized ? text.restore : text.maximize} title={maximized ? text.restore : text.maximize}
-                            aria-pressed={maximized} onClick={() => {
-                                const value = !maximized;
-                                this.setState({maximized: value});
-                                this.root.current?.closest('dialog')?.toggleAttribute('data-maximized', value);
-                            }}>{maximized ? '❐' : '□'}</button>
-                        <button type="button" className="tw-bpe-close" aria-label={text.close} title={text.close} onClick={onCancel}>×</button>
-                    </span>
-                </header>
                 <div className="tw-bpe-panels">
                     <div className="tw-bpe-pane" style={{flex: `${sizes[0]} 1 0`}}>{this.renderSource()}</div>
                     {splitter(0)}
@@ -992,10 +978,10 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                     {splitter(1)}
                     <div className="tw-bpe-pane" style={{flex: `${sizes[2]} 1 0`}}>{this.renderPreview()}</div>
                 </div>
-                <footer className="tw-bpe-footer">
-                    <button type="button" onClick={onCancel}>{text.cancel}</button>
-                    <button type="button" className="tw-bpe-primary" onClick={() => onApply(this.result())}>{text.apply}</button>
-                </footer>
+                <PlusDialogActions>
+                    <button type="button" data-dialog-action="cancel" onClick={onCancel}>{text.cancel}</button>
+                    <button type="button" data-dialog-action="confirm" onClick={() => onApply(this.result())}>{text.apply}</button>
+                </PlusDialogActions>
                 {this.renderPopover()}
                 {this.renderMenu()}
                 {this.renderPrompt()}
@@ -1215,25 +1201,61 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
     </div>;
 }
 
-/** Opens the editor as a modal `<dialog>` in `document`. Returns the function that closes it. */
+/** Draws the common × into a close button that React renders empty. */
+const appendCloseIcon = (button: HTMLButtonElement | null) => {
+    if (button && !button.firstChild) button.append(closeIcon(button.ownerDocument));
+};
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** The maximize button's square, or two overlapping squares when it restores. */
+const maximizeIcon = (document: Document, maximized: boolean) => {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', maximized ? 'M5.5 3.5h7v7M3.5 5.5h7v7h-7z' : 'M3.5 3.5h9v9h-9z');
+    svg.append(path);
+    return svg;
+};
+
+/**
+ * Opens the editor in the common dialog frame in `document`. Returns the function that closes it.
+ * The maximize button sits in the frame's header, left of the ×, and switches the frame between its large and full sizes.
+ */
 export function openBlockPaletteEditor(document: Document, props: BlockPaletteEditorProps): () => void {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'tw-block-palette-editor-dialog';
-    dialog.setAttribute('aria-label', (isJapanese(props.locale) ? messages.ja : messages.en).title);
-    document.body.append(dialog);
+    const text = isJapanese(props.locale) ? messages.ja : messages.en;
     let open = true;
     const close = () => {
         if (!open) return;
         open = false;
-        ReactDOM.unmountComponentAtNode(dialog);
-        if (dialog.open && typeof dialog.close === 'function') dialog.close();
-        dialog.remove();
+        ReactDOM.unmountComponentAtNode(frame.body);
+        frame.close();
+        frame.dialog.remove();
     };
-    dialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        close();
-        props.onCancel();
+    const frame = createPlusDialog(document, {
+        title: text.title, closeLabel: text.close, size: 'large', className: 'tw-block-palette-editor-dialog',
+        onRequestClose: () => {
+            close();
+            props.onCancel();
+        }
     });
+    const maximize = document.createElement('button');
+    maximize.type = 'button';
+    maximize.className = 'tw-bpe-maximize';
+    const showMaximized = (maximized: boolean) => {
+        frame.dialog.dataset.size = maximized ? 'full' : 'large';
+        const label = maximized ? text.restore : text.maximize;
+        maximize.title = label;
+        maximize.setAttribute('aria-label', label);
+        maximize.setAttribute('aria-pressed', String(maximized));
+        maximize.replaceChildren(maximizeIcon(document, maximized));
+    };
+    showMaximized(false);
+    maximize.addEventListener('click', () => showMaximized(frame.dialog.dataset.size !== 'full'));
+    frame.dialog.querySelector('.tw-plus-dialog__close')!.before(maximize);
+    frame.showModal();
     ReactDOM.render(React.createElement(BlockPaletteEditor, {
         ...props,
         onApply: saved => {
@@ -1248,8 +1270,6 @@ export function openBlockPaletteEditor(document: Document, props: BlockPaletteEd
             close();
             props.onManageExtensions!(saved);
         })
-    }), dialog);
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
+    }), frame.body);
     return close;
 }
