@@ -32,6 +32,9 @@ declare const Blockly: any;
     (globalThis as any).semanticFixture = {
         ...f, geometry, saved,
         background() {workspace.showContextMenu_(new MouseEvent('contextmenu', {clientX: 460, clientY: 280}));},
+        // The Code menu's command; the docked code area's background menu no longer offers it.
+        relation() {layout.view.openRelationLayout();},
+        canRelate() {return layout.view.canRelate();},
         async view(value) {layout.view.setView(value); await f.settle();},
         allow(value) {allowed = value;},
         readOnly(value) {workspace.options.readOnly = value;},
