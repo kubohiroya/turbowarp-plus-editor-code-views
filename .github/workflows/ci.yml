@@ -21,3 +21,10 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+
+  lowest-dependencies:
+    # Each ranged @kubohiroya dependency at the lowest version its range admits
+    # (turbowarp-plus-packages docs/dependency-range-policy.ja.md, 3.5).
+    uses: kubohiroya/turbowarp-plus-packages/.github/workflows/lowest-dependencies.yml@main
+    with:
+      node-version: '26'
