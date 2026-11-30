@@ -3,6 +3,7 @@ import type {AttachPreviewMinimap, AttachWorkspaceNavigation} from './workspace.
 import {getDockedScriptLayout, setDockedRelationVisibility, type ScriptView} from './script-layout-view.ts';
 import {readScriptRelations, type RelationTarget} from './script-relations.ts';
 import type {ScriptRelationVisibility} from './script-arrows.ts';
+import {getPalettePaneChoice} from './palette-pane-choice.ts';
 
 type Pane = {id: string; targetId: string; section: number};
 type Bridge = NonNullable<ReturnType<typeof getCodeSession>['bridge']>;
@@ -16,6 +17,8 @@ export type SavedCodePane = {
     y: number;
     scriptView?: ScriptView;
     relationVisibility?: ScriptRelationVisibility;
+    /** The block palette layout the tab shows, by ID, when it chose one in the block palette editor. */
+    paletteLayout?: string;
 };
 
 const scriptViews: readonly ScriptView[] = ['free', 'z', 'n'];
@@ -24,17 +27,21 @@ const finite = (value: unknown, limit: number): value is number =>
 
 /** Read a saved code area back, or nothing if it does not have the shape `serialize` writes. */
 export function readSavedCodePane(value: Record<string, unknown>): SavedCodePane | undefined {
-    const {scale, x, y, scriptView, relationVisibility} = value;
+    const {scale, x, y, scriptView, relationVisibility, paletteLayout} = value;
     if (!finite(scale, 100) || scale <= 0 || !finite(x, 1e7) || !finite(y, 1e7)) return;
     const visibility = relationVisibility as Partial<ScriptRelationVisibility> | null;
     return {scale, x, y, ...(scriptViews.includes(scriptView as ScriptView) && {scriptView: scriptView as ScriptView}),
         ...(visibility && typeof visibility.function === 'boolean' && typeof visibility.message === 'boolean' &&
             {relationVisibility: {function: visibility.function, message: visibility.message,
-                ...(typeof visibility.reference === 'boolean' && {reference: visibility.reference})}})};
+                ...(typeof visibility.reference === 'boolean' && {reference: visibility.reference})}}),
+        ...(typeof paletteLayout === 'string' && paletteLayout.length <= 200 && {paletteLayout})};
 }
 
 export function createCodePaneAdapter(vm, locale: string, attachMinimap?: AttachPreviewMinimap) {
     const session = getCodeSession(vm);
+    const palettes = getPalettePaneChoice(vm);
+    // A tab that chose its own palette is saved again with it.
+    palettes.subscribeChosen(() => session.changed());
     const label = /^ja(?:-|$)/i.test(locale) ? 'このペインでコードを編集' : 'Edit code in this pane';
     const views = new Map<string, ScriptView>();
     const visibilities = new Map<string, ScriptRelationVisibility>();
@@ -118,6 +125,7 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
             focused.delete(paneId);
             views.delete(paneId);
             visibilities.delete(paneId);
+            palettes.forget(paneId);
             if (current === paneId) {
                 current = undefined;
                 setDockedRelationVisibility(vm, {function: true, message: true});
@@ -149,8 +157,10 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
             const scriptView = presentation ? presentation.scriptView : views.get(pane.id) ??
                 getDockedScriptLayout(vm)?.view.view;
             const relationVisibility = visibilities.get(pane.id) ?? shown.relationVisibility;
+            const paletteLayout = palettes.get(pane.id);
             return {scale: shown.scale, x: shown.x, y: shown.y, ...(scriptView && {scriptView}),
-                ...(relationVisibility && {relationVisibility: {...relationVisibility}})};
+                ...(relationVisibility && {relationVisibility: {...relationVisibility}}),
+                ...(paletteLayout !== undefined && {paletteLayout})};
         },
         /** A presentation from a saved code area. The preview draws it without the chrome of the code area. */
         deserialize(pane: Pane, value: Record<string, unknown>): Presentation | undefined {
@@ -158,6 +168,7 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
             const saved = readSavedCodePane(value);
             if (!saved) return;
             if (saved.scriptView) views.set(pane.id, saved.scriptView);
+            palettes.set(pane.id, saved.paletteLayout);
             if (saved.relationVisibility) visibilities.set(pane.id, {...saved.relationVisibility});
             else visibilities.delete(pane.id);
             for (const listener of visibilityListeners) listener();
@@ -169,6 +180,7 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
             pending = undefined;
             if (pane.section !== 0) return;
             current = pane.id;
+            palettes.setCurrent(pane.id);
             if (!visibilities.has(pane.id) && presentation?.relationVisibility) {
                 visibilities.set(pane.id, {...presentation.relationVisibility});
                 for (const listener of visibilityListeners) listener();

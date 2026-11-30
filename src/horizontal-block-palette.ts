@@ -16,6 +16,7 @@ import type {PaletteSourceGroup} from './block-palette-editor.js';
 import {activePaletteLayout, appendLayoutItem, applyPaletteLayoutToTree, layoutPaletteOrder, layoutReferences, newLayoutKey,
     layoutMembers, pathOfKey, removeLayoutItem} from './palette-layout.js';
 import type {AppliedPaletteLayout, PaletteLayout, SavedPaletteLayouts} from './palette-layout.js';
+import {getPalettePaneChoice} from './palette-pane-choice.js';
 import {attachPaletteCategoryGroups, hasCategoryGroups} from
     './palette-category-groups.js';
 
@@ -71,8 +72,14 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         if (paletteStore) paletteStore.setLayouts(saved);
         else ownLayouts = saved && structuredClone(saved);
     };
-    /** The layout the palette shows, made in the block palette editor, or nothing to show every group. */
-    const activeLayout = (): PaletteLayout | undefined => activePaletteLayout(currentLayouts());
+    /**
+     * The layouts with the one the palette shows as the active one. The code area's palette shows the layout its code
+     * tab chose; other palettes, such as a sprite's own window, show the project's choice.
+     */
+    const shownLayouts = (codeArea = true) => codeArea && paletteVM ?
+        getPalettePaneChoice(paletteVM).shown(currentLayouts()) : currentLayouts();
+    /** The layout the code area's palette shows, made in the block palette editor, or nothing to show every group. */
+    const activeLayout = (): PaletteLayout | undefined => activePaletteLayout(shownLayouts());
     /** Keeps a change to the layout the palette shows, such as one made by reordering or pinning in the palette. */
     const changeActiveLayout = (layout: PaletteLayout) => {
         const saved = currentLayouts();
@@ -196,6 +203,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             vm.runtime.emitProjectChanged();
             refreshPalettes();
         };
+        // Another code tab, with its own palette, can take the code area.
+        const unsubscribeChoice = getPalettePaneChoice(vm).subscribe(refreshPalettes);
         // An extension added from the library joins the layout the palette shows, so its blocks are offered.
         const added = (info: {id?: string}) => {
             if (info?.id && paletteStore === store) referenceInActiveLayout([info.id]);
@@ -281,6 +290,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 else delete vm.shareBlocksToTargetWithReceipt;
             }
             unregister?.();
+            unsubscribeChoice();
             removeExtensionGroups();
             if (paletteVM === vm) paletteVM = null;
             if (paletteStore === store) {
@@ -675,8 +685,10 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             return result;
         };
         const openExtensionLibrary = () => openHostLibrary(doc);
+        const inCodeArea = () => workspace === getScratchBlocks()?.getMainWorkspace?.();
         const keepLayouts = (saved: SavedPaletteLayouts) => {
-            setLayouts(saved);
+            // The palette chosen in the code area belongs to its code tab, not to every tab.
+            setLayouts(inCodeArea() && paletteVM ? getPalettePaneChoice(paletteVM).keep(saved, currentLayouts()) : saved);
             paletteVM?.runtime.emitProjectChanged();
             refreshPalettes();
         };
@@ -684,7 +696,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             locale: getLocale(),
             horizontal,
             groups: sourceGroups(),
-            initial: currentLayouts(),
+            initial: shownLayouts(inCodeArea()),
             onApply: keepLayouts,
             onCancel() {},
             onManageExtensions(saved) {
@@ -705,7 +717,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             if (tree) {
                 lastTree = tree.cloneNode(true) as Element;
                 // The default palette holds every block group the toolbox offers, in the source panel's order.
-                shownLayout = activePaletteLayout(currentLayouts(), sourceGroups().map(group => group.id));
+                shownLayout = activePaletteLayout(shownLayouts(inCodeArea()), sourceGroups().map(group => group.id));
                 applied = undefined;
                 const found = groups.prepare(tree, {
                     catalog: paletteVM ? catalogOf(paletteVM, getLocale()) : undefined,
