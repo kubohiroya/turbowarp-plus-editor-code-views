@@ -493,6 +493,16 @@
     vector-effect: non-scaling-stroke;
 }
 .tw-workspace-overview[data-dragging], .tw-workspace-overview[data-dragging] .tw-workspace-overview-viewport { cursor: grabbing; }
+.tw-workspace-overview-target {
+    pointer-events: none;
+    fill: var(--looks-secondary, #855cd6);
+    fill-opacity: .08;
+    stroke: var(--looks-secondary, #855cd6);
+    stroke-width: 1.5px;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+}
+.tw-workspace-overview-target[hidden] { display: none; }
 [dir] .tw-workspace-overview-watermark[data-plus-workspace-watermark] {
     inset: auto var(--plus-watermark-right, 1.25rem) var(--plus-watermark-bottom, 1.25rem) auto;
 }

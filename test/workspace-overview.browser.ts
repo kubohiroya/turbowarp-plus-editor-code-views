@@ -59,7 +59,7 @@ test('minimap clicks and viewport drags move the actual workspace', async () => 
     const box = await map.boundingBox();
     await page.mouse.click(box.x + box.width * .8, box.y + box.height * .7);
     await expect.poll(() => page.evaluate(() => (globalThis as any).fixture.workspace.getMetrics().viewLeft)).not.toBe(before);
-    const viewport = map.locator('rect');
+    const viewport = map.locator('.tw-workspace-overview-viewport');
     const center = await viewport.evaluate((element: SVGRectElement) => {
         const point = new DOMPoint(element.x.baseVal.value + element.width.baseVal.value / 2,
             element.y.baseVal.value + element.height.baseVal.value / 2).matrixTransform(element.getScreenCTM());
@@ -69,6 +69,27 @@ test('minimap clicks and viewport drags move the actual workspace', async () => 
     await page.mouse.move(center.x, center.y); await page.mouse.down();
     await page.mouse.move(center.x - 8, center.y - 6, {steps: 3}); await page.mouse.up();
     await expect.poll(() => page.evaluate(() => (globalThis as any).fixture.workspace.getMetrics().viewLeft)).not.toBe(previous);
+    await page.close();
+});
+
+test('hovering the minimap previews the view a click produces, and leaving hides it', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    const target = map.locator('.tw-workspace-overview-target');
+    await expect(target).toBeHidden();
+    const box = await map.boundingBox();
+    const rect = (selector: string) => map.locator(selector).evaluate((element: SVGRectElement) =>
+        ['x', 'y', 'width', 'height'].map(name => Math.round(Number(element.getAttribute(name)))));
+    // Near a corner, the preview is clamped to where the view can actually go.
+    for (const [fx, fy] of [[.8, .7], [.02, .03]]) {
+        await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
+        await expect(target).toBeVisible();
+        const preview = await rect('.tw-workspace-overview-target');
+        await page.mouse.down(); await page.mouse.up();
+        await expect.poll(() => rect('.tw-workspace-overview-viewport')).toEqual(preview);
+    }
+    await page.mouse.move(box.x - 40, box.y - 40);
+    await expect(target).toBeHidden();
     await page.close();
 });
 

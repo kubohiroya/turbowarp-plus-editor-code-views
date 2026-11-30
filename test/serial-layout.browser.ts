@@ -263,7 +263,7 @@ for (const layout of ['z', 'n'] as const) {
             for (const gap of geometry.gaps) assert.ok(gap >= 47, `visible gap ${gap}`);
             geometry.actual.forEach((value, index) => assert.ok(Math.abs(value - geometry.expected[index]) < .01));
             await page.locator('.tw-script-view-surface').evaluate(surface => surface.scrollTo(0, 240));
-            await expect.poll(() => page.locator('[data-workspace-minimap] rect').getAttribute('y')).not.toBe('0');
+            await expect.poll(() => page.locator('[data-workspace-minimap] .tw-workspace-overview-viewport').getAttribute('y')).not.toBe('0');
             await page.locator('[data-workspace-minimap]').click({position: {x: 65, y: 6}});
             await expect.poll(() => page.locator('.tw-script-view-surface').evaluate(surface => surface.scrollTop)).toBe(0);
             await page.evaluate(() => (globalThis as any).fixture.layout('free'));

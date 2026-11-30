@@ -54,7 +54,11 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     clip.setAttribute('overflow', 'hidden');
     const viewport = element('rect');
     viewport.classList.add('tw-workspace-overview-viewport');
-    clip.append(viewport);
+    // Where a click would place the view, shown while the pointer hovers the overview.
+    const target = element('rect');
+    target.classList.add('tw-workspace-overview-target');
+    target.toggleAttribute('hidden', true);
+    clip.append(viewport, target);
     map.append(shapes, clip);
     container.append(map);
     const paths = new Map<string, SVGPathElement>();
@@ -63,6 +67,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     let sampledPositions: ScriptPosition[] | undefined;
     let frame: number | undefined;
     let disposed = false;
+    let hover: {x: number; y: number} | undefined;
     const attribute = (node: Element, name: string, value: string | number) => {
         const text = String(value);
         if (node.getAttribute(name) !== text) node.setAttribute(name, text);
@@ -155,6 +160,9 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         const borderY = container.offsetHeight - container.clientHeight - container.clientTop;
         const positions = projection && (needsShapes || needsPlacement) ? scriptPositions(projection) : undefined;
         const shift = needsPlacement && !needsShapes ? sharedTranslation(sampledPositions, positions) : undefined;
+        const hoverMatrix = hover && map.getScreenCTM();
+        const destination = hoverMatrix && hover ?
+            clickedView(new view.DOMPoint(hover.x, hover.y).matrixTransform(hoverMatrix.inverse())) : undefined;
 
         // All layout reads above precede writes. Identical values do not invalidate the editor's styles.
         if (needsShapes || needsPlacement && !shift) {
@@ -172,6 +180,8 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         attribute(map, 'viewBox', viewBox); attribute(clip, 'viewBox', viewBox);
         for (const [name, value] of Object.entries(area)) attribute(clip, name, value);
         for (const [name, value] of Object.entries({x, y, width, height})) attribute(viewport, name, value);
+        if (destination) for (const [name, value] of Object.entries(destination)) attribute(target, name, value);
+        if (target.hasAttribute('hidden') !== !destination) target.toggleAttribute('hidden', !destination);
         style(map, 'width', `${mapWidth}px`); style(map, 'height', `${mapHeight}px`);
         style(map, 'bottom', `${bottom}px`);
         if (right !== undefined) style(map, 'right', `${right}px`);
@@ -224,6 +234,25 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     view.addEventListener('resize', schedule, {signal: events.signal});
     view.addEventListener('scroll', schedule, {signal: events.signal, passive: true});
 
+    /** The view a click at this overview point produces: centred on it, within the same limits as moveView. */
+    function clickedView(center: DOMPoint) {
+        const projection = getScriptProjection(workspace);
+        const metrics = workspace.getMetrics();
+        if (!metrics || (!projection && !workspace.scrollbar)) return;
+        const scale = workspace.scale;
+        const width = (projection ? projection.surface.clientWidth : metrics.viewWidth) / scale;
+        const height = (projection ? projection.surface.clientHeight : metrics.viewHeight) / scale;
+        const clamp = (value: number, minimum: number, maximum: number) => Math.max(minimum, Math.min(value, Math.max(minimum, maximum)));
+        const left = center.x - width / 2, top = center.y - height / 2;
+        if (projection) {
+            const surface = projection.surface;
+            return {x: clamp(left, 0, (surface.scrollWidth - surface.clientWidth) / scale),
+                y: clamp(top, 0, (surface.scrollHeight - surface.clientHeight) / scale), width, height};
+        }
+        return {x: clamp(left, metrics.contentLeft / scale, (metrics.contentLeft + metrics.contentWidth - metrics.viewWidth) / scale),
+            y: clamp(top, metrics.contentTop / scale, (metrics.contentTop + metrics.contentHeight - metrics.viewHeight) / scale),
+            width, height};
+    }
     const moveView = (left: number, top: number) => {
         const projection = getScriptProjection(workspace);
         if (projection) {
@@ -265,6 +294,21 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         }
     };
     map.addEventListener('pointermove', move, {signal: events.signal});
+    const showTarget = (event: PointerEvent) => {
+        // Touch has no hover, and a drag already moves the view itself.
+        const next = event.pointerType === 'touch' || pointer?.moved ? undefined : {x: event.clientX, y: event.clientY};
+        if (!next && !hover) return;
+        hover = next;
+        schedule();
+    };
+    const hideTarget = () => {
+        if (!hover) return;
+        hover = undefined;
+        schedule();
+    };
+    map.addEventListener('pointerover', showTarget, {signal: events.signal});
+    map.addEventListener('pointermove', showTarget, {signal: events.signal});
+    map.addEventListener('pointerleave', hideTarget, {signal: events.signal});
     const finish = (event: PointerEvent) => {
         if (pointer?.id !== event.pointerId) return;
         if (event.type === 'pointerup') {
