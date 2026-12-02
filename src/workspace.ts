@@ -10,6 +10,7 @@ import {captureCodePreviewChrome} from './preview-chrome.ts';
 import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptView, getDockedScriptLayout, getDockedRelationVisibility, type ScriptView} from './script-layout-view.ts';
 import {attachScriptArrows, registerScriptRelationNavigation, type ScriptRelationVisibility} from './script-arrows.ts';
+import {attachFunctionPurityMarks} from './function-purity-marks.ts';
 import type {RelationBlock, ScriptEndpoint} from './script-relations.ts';
 import {fitScriptInWorkspace} from './script-fit.ts';
 
@@ -1111,6 +1112,7 @@ function attachProcedureEditor({vm, blocks, workspace, options, onError, homeDoc
     vm.runtime.on('PROJECT_CHANGED', scheduleLoad);
     const relations = attachScriptArrows({workspace: editor, vm, getTarget: () => target,
         getLocale: () => locale});
+    const purity = attachFunctionPurityMarks({workspace: editor, vm, getTarget: () => target, getLocale: () => locale});
     load();
 
     // In a modal dialog the rest of the page is inert, including the text and dropdown editors
@@ -1130,6 +1132,7 @@ function attachProcedureEditor({vm, blocks, workspace, options, onError, homeDoc
         dispose() {
             toolboxListeners.delete(refreshPalette);
             relations.dispose();
+            purity.dispose();
             navigation?.dispose();
             element.removeAttribute('data-code-hover-surface');
             element.removeAttribute('data-hover-palette');
