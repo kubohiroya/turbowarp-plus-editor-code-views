@@ -355,7 +355,7 @@ export function registerScriptRelationResolver(resolver: ScriptRelationResolver)
  * Broadcasts fan out; conflicting function definitions and computed names stay unresolved.
  */
 export function readScriptRelations(targets: readonly RelationTarget[],
-    options: {resolvers?: readonly ScriptRelationResolver[]} = {}): ScriptRelation[] {
+    options: {resolvers?: readonly ScriptRelationResolver[]; onlyProcedures?: boolean} = {}): ScriptRelation[] {
     const seenTargets = new Set<string>();
     const programs = targets.filter(target => {
         if (target.isOriginal === false || seenTargets.has(target.id)) return false;
@@ -377,7 +377,8 @@ export function readScriptRelations(targets: readonly RelationTarget[],
                 const prototype = blocks[block.inputs?.custom_block?.block ?? ''];
                 const code = prototype?.opcode === 'procedures_prototype' ? prototype.mutation?.proccode : undefined;
                 if (typeof code === 'string') append(own, code, destination);
-            } else if (block.opcode === `${namedPrefix}defineFunction`) {
+            } else if (options.onlyProcedures) continue;
+            else if (block.opcode === `${namedPrefix}defineFunction`) {
                 // A named definition's NAME is required to be literal, including its shadow connection.
                 const input = block.inputs?.NAME;
                 if (input?.block && input.block !== input.shadow) continue;
@@ -406,7 +407,8 @@ export function readScriptRelations(targets: readonly RelationTarget[],
                 name = typeof block.mutation?.proccode === 'string' ? block.mutation.proccode : undefined;
                 destinations = procedures.get(target.id)?.get(name) ?? [];
                 hasInput = name !== undefined;
-            } else if (block.opcode === 'event_broadcast' || block.opcode === 'event_broadcastandwait') {
+            } else if (options.onlyProcedures) continue;
+            else if (block.opcode === 'event_broadcast' || block.opcode === 'event_broadcastandwait') {
                 kind = 'message';
                 wait = block.opcode === 'event_broadcastandwait';
                 name = inputLiteral(block, blocks, 'BROADCAST_INPUT');
@@ -442,6 +444,7 @@ export function readScriptRelations(targets: readonly RelationTarget[],
             }
         }
     }
+    if (options.onlyProcedures) return relations;
     relations.push(...readDeclaredRelations(programs));
     for (const resolver of [...registeredResolvers, ...options.resolvers ?? []]) {
         try {

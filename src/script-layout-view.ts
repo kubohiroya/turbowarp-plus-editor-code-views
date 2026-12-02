@@ -4,6 +4,7 @@ import {openRearrangement, type RearrangementContext} from './script-layout-dial
 import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace} from './script-view-menu.ts';
 import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptArrows, type ScriptRelationContext, type ScriptRelationVisibility} from './script-arrows.ts';
+import {attachFunctionPurityMarks} from './function-purity-marks.ts';
 import {attachCodeZoomRange} from './code-zoom.ts';
 import {setScriptProjection, type ScriptProjection} from './script-projection.ts';
 import {openSerialScriptEditor} from './serial-script-editor.ts';
@@ -24,6 +25,7 @@ interface ViewOptions {
     onChange?(view: ScriptView): void;
     hasWorkspaceMenu?(): boolean;
     relations?: ScriptRelationContext;
+    getPureFunctionBlocks?(): readonly string[];
     semanticLayout?: Pick<SemanticLayoutContext, 'events' | 'canArrange'>;
     /**
      * Whether the free layout's background menu offers to rearrange the scripts by relationships. A code area
@@ -42,7 +44,7 @@ const choices = [
 
 export function attachScriptView({
     workspace, ScratchBlocks, getLocale, mount, initialView = 'free', canShowBlock, onChange, hasWorkspaceMenu = () => true,
-    relations: relationContext, semanticLayout, deletions, relationLayoutInMenu = true
+    relations: relationContext, getPureFunctionBlocks, semanticLayout, deletions, relationLayoutInMenu = true
 }: ViewOptions) {
     const injection = workspace.getInjectionDiv();
     const restoreZoomRange = attachCodeZoomRange(workspace);
@@ -90,6 +92,9 @@ export function attachScriptView({
         schedule();
     });
     const relations = relationContext && attachScriptArrows({workspace, getLocale, ...relationContext});
+    const purity = relationContext && (relationContext.vm || getPureFunctionBlocks) && attachFunctionPurityMarks({
+        workspace, vm: relationContext.vm, getTarget: relationContext.getTarget, getLocale, getPureFunctionBlocks
+    });
     const japanese = () => /^ja(?:-|$)/i.test(getLocale());
 
     function setFold(ids: string[], value?: boolean) {
@@ -313,6 +318,7 @@ export function attachScriptView({
     return {
         update,
         relations,
+        purity,
         labels,
         get view() { return view; },
         setView,
@@ -332,6 +338,7 @@ export function attachScriptView({
             if (frame !== undefined) window.cancelAnimationFrame(frame);
             menu.dispose();
             relations?.dispose();
+            purity?.dispose();
             surface.remove();
             gutter.remove();
             foldButtons.clear();

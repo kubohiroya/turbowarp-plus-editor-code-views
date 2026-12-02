@@ -69,11 +69,12 @@ export function startCodePopout({ScratchBlocks, PopupLayout, attachWorkspaceNavi
     let backpackDrop = false;
     let lease;
     let editable = false;
-    let history = {canUndo: false, canRedo: false, blocks: {}, scriptRelations: []};
+    let history = {canUndo: false, canRedo: false, blocks: {}, scriptRelations: [], pureFunctionBlocks: [] as string[]};
     let group;
     let edits = [];
     const scriptView = attachScriptView({workspace, ScratchBlocks, getLocale: () => locale,
         mount: workspaceArea, canShowBlock: () => editable && !blockedSnapshot,
+        getPureFunctionBlocks: () => history.pureFunctionBlocks,
         semanticLayout: {events: ScratchBlocks.Events, canArrange: () =>
             editable && !blockedSnapshot && document.hasFocus() && !mount.inert && !workspace.isDragging()},
         hasWorkspaceMenu: () => !mount.inert,
@@ -179,6 +180,7 @@ export function startCodePopout({ScratchBlocks, PopupLayout, attachWorkspaceNavi
         updateWorkspaceAccess();
         buttons();
         scriptView.relations?.update();
+        scriptView.purity?.update();
     }
 
     function flush() {
