@@ -22,14 +22,17 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
             const definition = page.locator(nativeMark('definition'));
             await definition.waitFor({state: 'attached'});
             assert.deepEqual(await definition.evaluate(mark => {
-                const title = mark.parentElement!.querySelector(':scope > text.blocklyText')!.getBoundingClientRect();
-                const {left, right, top, bottom} = mark.getBoundingClientRect();
+                const text = mark.parentElement!.querySelector(':scope > text.blocklyText')!;
+                const label = text.getBoundingClientRect();
+                const {left, bottom} = mark.getBoundingClientRect();
                 return {
-                    upperRight: (left + right) / 2 > title.right && (top + bottom) / 2 < title.top,
-                    whiteBox: mark.querySelector('rect')?.getAttribute('fill') === '#fff',
+                    label: text.textContent?.trim(),
+                    alignedLeft: Math.abs(left - label.left) < 1,
+                    gapAbove: label.top - bottom > 0 && label.top - bottom < 4,
+                    whiteCircle: mark.querySelector('circle')?.getAttribute('fill') === '#fff',
                     greenCheck: mark.querySelector('path')?.getAttribute('stroke') === '#087a44'
                 };
-            }), {upperRight: true, whiteBox: true, greenCheck: true});
+            }), {label: 'define', alignedLeft: true, gapAbove: true, whiteCircle: true, greenCheck: true});
             assert.equal(await page.locator(nativeMark('call-1')).getAttribute('aria-label'), 'Pure function');
             assert.equal(await page.locator(nativeMark('call-2')).count(), 1);
             assert.equal(await page.locator(nativeMark('send')).count(), 0);

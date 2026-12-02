@@ -29,19 +29,15 @@ interface Options {
 const marker = 'data-tw-plus-pure-function';
 const svg = 'http://www.w3.org/2000/svg';
 const green = '#087a44';
+const markRadius = 6;
 function createMark(document: Document) {
     const group = document.createElementNS(svg, 'g');
     group.setAttribute(marker, '');
     group.setAttribute('role', 'img');
     const title = document.createElementNS(svg, 'title');
-    const box = document.createElementNS(svg, 'rect');
-    box.setAttribute('x', '-6');
-    box.setAttribute('y', '-6');
-    box.setAttribute('width', '12');
-    box.setAttribute('height', '12');
-    box.setAttribute('rx', '1.5');
-    box.setAttribute('fill', '#fff');
-    box.setAttribute('stroke', green);
+    const circle = document.createElementNS(svg, 'circle');
+    circle.setAttribute('r', String(markRadius));
+    circle.setAttribute('fill', '#fff');
     const check = document.createElementNS(svg, 'path');
     check.setAttribute('d', 'M-3.4 0l2.3 2.4 4.5-4.8');
     check.setAttribute('fill', 'none');
@@ -49,7 +45,7 @@ function createMark(document: Document) {
     check.setAttribute('stroke-width', '1.7');
     check.setAttribute('stroke-linecap', 'round');
     check.setAttribute('stroke-linejoin', 'round');
-    group.append(title, box, check);
+    group.append(title, circle, check);
     return group;
 }
 
@@ -59,7 +55,7 @@ function markPosition(block: RenderedBlock, root: SVGElement): string | undefine
         const label = root.querySelector<SVGTextElement>(':scope > text.blocklyText');
         const bounds = label?.getBBox();
         if (!bounds?.width) return;
-        const offset = `translate(${bounds.x + bounds.width + 4},${bounds.y - 3})`;
+        const offset = `translate(${bounds.x + markRadius},${bounds.y - markRadius - 2})`;
         const transform = label.getAttribute('transform');
         return transform ? `${transform} ${offset}` : offset;
     }
