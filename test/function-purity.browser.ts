@@ -19,7 +19,17 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
             assert.equal(await page.locator(nativeMark('definition')).count(), 0, 'recursive callee');
             assert.equal(await page.locator(nativeMark('call-1')).count(), 0);
             await page.evaluate(() => (globalThis as any).purityFixture.detachRecursive());
-            await page.locator(nativeMark('definition')).waitFor({state: 'attached'});
+            const definition = page.locator(nativeMark('definition'));
+            await definition.waitFor({state: 'attached'});
+            assert.deepEqual(await definition.evaluate(mark => {
+                const title = mark.parentElement!.querySelector(':scope > text.blocklyText')!.getBoundingClientRect();
+                const {left, right, top, bottom} = mark.getBoundingClientRect();
+                return {
+                    upperRight: (left + right) / 2 > title.right && (top + bottom) / 2 < title.top,
+                    whiteBox: mark.querySelector('rect')?.getAttribute('fill') === '#fff',
+                    greenCheck: mark.querySelector('path')?.getAttribute('stroke') === '#087a44'
+                };
+            }), {upperRight: true, whiteBox: true, greenCheck: true});
             assert.equal(await page.locator(nativeMark('call-1')).getAttribute('aria-label'), 'Pure function');
             assert.equal(await page.locator(nativeMark('call-2')).count(), 1);
             assert.equal(await page.locator(nativeMark('send')).count(), 0);
