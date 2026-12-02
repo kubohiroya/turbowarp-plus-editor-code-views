@@ -98,3 +98,62 @@ export function readPureFunctionBlocks(target: RelationTarget, isAddonBlock: (co
     }
     return verified;
 }
+
+const endInputs = Symbol();
+type PurityResult = {input: unknown[]; ids: readonly string[]};
+const purityResults = new WeakMap<RelationTarget, PurityResult>();
+
+/** Reuse a result across view updates when the program read by the analyzer has not changed. */
+export function readCachedPureFunctionBlocks(target: RelationTarget, isAddonBlock: (code: string) => boolean): readonly string[] {
+    const blocks = target.blocks._blocks;
+    const previous = purityResults.get(target);
+    const input = previous?.input ?? [];
+    let count = 0;
+    let changed = !previous;
+    // The signature is updated in place. Publish it with the matching result only after both succeed.
+    purityResults.delete(target);
+    const record = (value: unknown) => {
+        if (changed || !Object.is(input[count], value)) {
+            input[count] = value;
+            changed = true;
+        }
+        count++;
+    };
+    record(target.id);
+    record(target.isOriginal);
+    // VM block records are mutable. Record the inputs to procedure resolution and purity checking,
+    // leaving out coordinates, comments and inactive input links.
+    for (const id of Object.keys(blocks)) {
+        const block = blocks[id];
+        record(id);
+        record(block.id);
+        record(block.opcode);
+        record(block.parent);
+        record(block.next);
+        record(block.topLevel);
+        record(block.shadow);
+        switch (block.opcode) {
+            case 'procedures_definition':
+                record(block.inputs?.custom_block?.block);
+                break;
+            case 'procedures_prototype':
+            case 'procedures_call': {
+                const code = block.mutation?.proccode;
+                if (block.opcode === 'procedures_prototype') record(String(block.mutation?.argumentnames));
+                record(code);
+                record(typeof code === 'string' && isAddonBlock(code));
+                break;
+            }
+            case 'argument_reporter_string_number':
+            case 'argument_reporter_boolean':
+                record(block.fields?.VALUE?.value);
+                break;
+        }
+        if (block.inputs) for (const name of Object.keys(block.inputs)) record(block.inputs[name].block);
+        record(endInputs);
+    }
+    const result = !changed && count === input.length ? previous : {input, ids: readPureFunctionBlocks(target, isAddonBlock)};
+    input.length = count;
+    purityResults.set(target, result);
+    return result.ids;
+}

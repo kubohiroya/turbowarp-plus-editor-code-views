@@ -1,4 +1,4 @@
-import {readPureFunctionBlocks} from './function-purity.ts';
+import {readCachedPureFunctionBlocks} from './function-purity.ts';
 import type {RelationTarget} from './script-relations.ts';
 
 interface RenderedBlock {
@@ -80,7 +80,7 @@ export function attachFunctionPurityMarks({workspace, vm, getTarget, getLocale, 
         const target = getTarget();
         if (dirty) {
             ids = getPureFunctionBlocks?.() ??
-                (target && vm ? readPureFunctionBlocks(target, code => Boolean(vm.runtime?.getAddonBlock?.(code))) : []);
+                (target && vm ? readCachedPureFunctionBlocks(target, code => Boolean(vm.runtime?.getAddonBlock?.(code))) : []);
             dirty = false;
         }
         const label = /^ja(?:-|$)/i.test(getLocale()) ? '純粋関数' : 'Pure function';

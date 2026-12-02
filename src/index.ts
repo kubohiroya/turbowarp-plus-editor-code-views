@@ -7,7 +7,7 @@ import {capture, createHistory, restore, workspaceXML} from './history.ts';
 import {removeObsoleteProcedureInputs} from './procedure-edits.ts';
 import {decodeEdit, isCodeEdit, isCommentEdit} from './protocol.ts';
 import {readScriptRelations, type ScriptEndpoint} from './script-relations.ts';
-import {readPureFunctionBlocks} from './function-purity.ts';
+import {readCachedPureFunctionBlocks} from './function-purity.ts';
 
 export {attachDockedCodeExtensions} from './code-extensions.ts';
 export type {NativeFieldEditSession} from './native-extension-field.ts';
@@ -108,7 +108,7 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
         ...histories.get(target).state, xml, dynamicShapes: dynamicShapesFor(target),
         blocks: target.blocks._blocks,
         scriptRelations: readScriptRelations(vm.runtime.targets.filter(selectable)),
-        pureFunctionBlocks: readPureFunctionBlocks(target, code => Boolean(vm.runtime.getAddonBlock?.(code))),
+        pureFunctionBlocks: readCachedPureFunctionBlocks(target, code => Boolean(vm.runtime.getAddonBlock?.(code))),
         nativeFieldGraphics: vm.editingTarget === target ? projectNativeFieldGraphics(vm.runtime, target, workspace) : []
     });
     const extensionsFor = target => getCodeExtensions(vm.runtime, target);

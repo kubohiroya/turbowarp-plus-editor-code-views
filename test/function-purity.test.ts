@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readPureFunctionBlocks} from '../src/function-purity.ts';
+import {readCachedPureFunctionBlocks, readPureFunctionBlocks} from '../src/function-purity.ts';
 import {registerScriptRelationResolver, type RelationBlock} from '../src/script-relations.ts';
 
 const block = (id: string, opcode: string, values: Partial<RelationBlock> = {}): RelationBlock => ({id, opcode, ...values});
@@ -89,4 +89,37 @@ test('purity analysis never invokes extension-provided relationship resolvers', 
     } finally {
         remove();
     }
+});
+
+test('cached purity follows structural VM changes and reuses results after moving a stack', () => {
+    const records = [
+        ...definition('base', 'return', ['value']),
+        block('return', 'procedures_return', {parent: 'base', inputs: {VALUE: {block: 'parameter', shadow: 'number'}}}),
+        block('parameter', 'argument_reporter_string_number', {parent: 'return', fields: {VALUE: {value: 'value'}}}),
+        block('number', 'math_number', {parent: 'return', shadow: true}),
+        block('random', 'operator_random', {parent: 'return'}),
+        ...definition('outer', 'nested'), call('nested', 'base', {parent: 'outer'})
+    ];
+    const blocks = Object.fromEntries(records.map(record => [record.id, record]));
+    const target = {id: 'sprite', blocks: {_blocks: blocks}};
+    const noAddon = (_code: string) => false;
+    const result = () => readCachedPureFunctionBlocks(target, noAddon);
+    const original = result();
+    assert.deepEqual([...original].sort(), ['base', 'nested', 'outer']);
+
+    blocks.base.x = 100;
+    blocks.base.y = 200;
+    assert.equal(result(), original);
+
+    blocks.return.inputs!.VALUE.block = 'random';
+    assert.deepEqual(result(), []);
+    blocks.return.inputs!.VALUE.block = 'parameter';
+    assert.deepEqual([...result()].sort(), ['base', 'nested', 'outer']);
+
+    blocks['base-prototype'].mutation!.argumentnames = '["renamed"]';
+    assert.deepEqual(result(), []);
+    blocks['base-prototype'].mutation!.argumentnames = '["value"]';
+    assert.deepEqual([...result()].sort(), ['base', 'nested', 'outer']);
+
+    assert.deepEqual(readCachedPureFunctionBlocks(target, code => code === 'base'), []);
 });
