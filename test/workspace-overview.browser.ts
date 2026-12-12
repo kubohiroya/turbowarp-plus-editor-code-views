@@ -101,6 +101,7 @@ const chooseFromMenu = async (page, menu: string, choice: string, radio = false)
     const item = page.getByRole(radio ? 'menuitemradio' : 'menuitem', {name: choice});
     await item.click();
     await expect(item).toHaveCount(0);
+    await page.evaluate(() => (globalThis as any).fixture.settle());
 };
 const overviewState = page => page.evaluate(() => {
     const map = document.querySelector<SVGSVGElement>('[data-workspace-minimap]');
@@ -187,6 +188,12 @@ test('the minimap size is chosen from its menu and remembered, and the minimap i
     await chooseFromMenu(page, 'Minimap size', 'Large (x2)', true);
     await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(small.width * 1.5);
     const large = await map.boundingBox();
+    await chooseFromMenu(page, 'Minimap size', 'Extra large (x3)', true);
+    await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(large.width);
+    const extraLarge = await map.boundingBox();
+    await chooseFromMenu(page, 'Minimap size', 'Largest (x4)', true);
+    await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(extraLarge.width);
+    await expect.poll(async () => (await map.boundingBox()).height).toBeGreaterThan(extraLarge.height);
     await chooseFromMenu(page, 'Minimap size', 'Medium (x1.5)', true);
     await expect.poll(async () => (await map.boundingBox()).width).toBeLessThan(large.width);
 
@@ -198,6 +205,117 @@ test('the minimap size is chosen from its menu and remembered, and the minimap i
     await page.keyboard.press('Escape');
     await page.evaluate(async () => {await (globalThis as any).fixture.attachOverview();});
     await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(small.width * 1.2);
+    await page.close();
+});
+
+test('all four minimap corners are selectable and remembered, including Japanese menus', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    const boxes = [];
+    for (const [choice, stored] of [['Top left', 'top-left'], ['Top right', 'top-right'],
+        ['Bottom right', 'bottom-right'], ['Bottom left', 'bottom-left']]) {
+        await chooseFromMenu(page, 'Minimap position', choice, true);
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('tw-plus:workspace-overview-position'))).toBe(stored);
+        boxes.push(await map.boundingBox());
+    }
+    assert.ok(boxes[0].x < boxes[1].x && boxes[0].y < boxes[3].y);
+    assert.ok(boxes[2].x > boxes[3].x && boxes[2].y > boxes[1].y);
+    assert.equal(boxes[0].x, boxes[3].x);
+    assert.equal(boxes[1].x, boxes[2].x);
+    await page.evaluate(() => document.documentElement.lang = 'ja');
+    await chooseFromMenu(page, 'ミニマップの表示位置', '右上', true);
+    await chooseFromMenu(page, 'ミニマップのサイズ', '最大 (x4)', true);
+    const chosen = await map.boundingBox();
+    await page.reload();
+    await page.evaluate(async () => {await (globalThis as any).setup(); await (globalThis as any).fixture.attachOverview();});
+    await expect.poll(() => map.boundingBox()).toEqual(chosen);
+    await map.click({button: 'right'});
+    await page.getByRole('menuitem', {name: 'Minimap position'}).hover();
+    await expect(page.getByRole('menuitemradio', {name: 'Top right'})).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(4);
+    await page.keyboard.press('Escape');
+    await map.click({button: 'right'});
+    await page.getByRole('menuitem', {name: 'Minimap size'}).hover();
+    await expect(page.getByRole('menuitemradio')).toHaveCount(5);
+    await expect(page.getByRole('menuitemradio', {name: 'Largest (x4)'})).toHaveAttribute('aria-checked', 'true');
+    await page.close();
+});
+
+test('top corners stack the map, zoom controls and thumbnail, and keep them in a resized workspace', async () => {
+    const page = await open();
+    await page.evaluate(async () => {
+        const f = (globalThis as any).fixture;
+        const container = f.workspace.getInjectionDiv();
+        const watermark = document.createElement('div');
+        const img = document.createElement('img');
+        img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="red"/></svg>');
+        watermark.style.position = 'absolute';
+        watermark.append(img);
+        container.append(watermark);
+        const zoom = document.createElement('div');
+        zoom.dataset.testZoom = '';
+        zoom.style.cssText = 'position:absolute;width:112px;height:32px';
+        container.append(zoom);
+        await f.attachOverview({zoomHeight: 32, zoomWidth: 112, watermark,
+            getCorner: () => ({right: container.clientWidth - 12, bottom: container.clientHeight - 12}),
+            placeZoom: position => {
+                if (!position) {zoom.removeAttribute('style'); return;}
+                zoom.style.cssText = `position:absolute;width:112px;height:32px;left:${position.left}px;top:${position.top}px`;
+            }});
+    });
+    const map = page.locator('[data-workspace-minimap]');
+    const zoom = page.locator('[data-test-zoom]');
+    const thumbnail = page.locator('[data-plus-workspace-watermark]');
+    for (const corner of ['Top left', 'Top right', 'Bottom right', 'Bottom left']) {
+        await chooseFromMenu(page, 'Minimap position', corner, true);
+        for (const size of ['Small (x1)', 'Large (x2)', 'Extra large (x3)', 'Largest (x4)']) {
+            await chooseFromMenu(page, 'Minimap size', size, true);
+            await expect.poll(async () => {
+                const m = await map.boundingBox(), z = await zoom.boundingBox(), t = await thumbnail.boundingBox();
+                const aligned = corner.endsWith('left') ? Math.abs(m.x - z.x) < 1 && Math.abs(m.x - t.x) < 1 :
+                    Math.abs(m.x + m.width - z.x - z.width) < 1 && Math.abs(m.x + m.width - t.x - t.width) < 1;
+                const ordered = corner.startsWith('Top') ? m.y + m.height < z.y && z.y + z.height < t.y :
+                    t.y + t.height < m.y && m.y + m.height < z.y;
+                return aligned && ordered;
+            }).toBe(true);
+        }
+    }
+    await page.setViewportSize({width: 640, height: 360});
+    await page.evaluate(() => (globalThis as any).fixture.settle());
+    for (const corner of ['Top left', 'Top right', 'Bottom right', 'Bottom left']) {
+        await chooseFromMenu(page, 'Minimap position', corner, true);
+        await expect.poll(async () => {
+            const container = await map.locator('..').boundingBox();
+            const elements = await Promise.all([map.boundingBox(), zoom.boundingBox(), thumbnail.boundingBox()]);
+            return elements.every(b => contains([container.x, container.y, container.width, container.height],
+                [b.x, b.y, b.width, b.height]) && contains([0, 0, 640, 360], [b.x, b.y, b.width, b.height]));
+        }).toBe(true);
+    }
+    await page.evaluate(() => (globalThis as any).fixture.disposeOverview());
+    await expect(zoom).not.toHaveAttribute('style');
+    await expect(thumbnail).toHaveCount(0);
+    await page.close();
+});
+
+test('invalid or unavailable saved settings retain usable defaults and allow menu changes', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    const original = await map.boundingBox();
+    await page.evaluate(async () => {
+        localStorage.setItem('tw-plus:workspace-overview-size', 'Infinity');
+        localStorage.setItem('tw-plus:workspace-overview-position', 'outside');
+        await (globalThis as any).fixture.attachOverview();
+    });
+    await expect.poll(() => map.boundingBox()).toEqual(original);
+    await page.evaluate(async () => {
+        Object.defineProperty(window, 'localStorage', {get() {throw new Error('Storage disabled');}});
+        await (globalThis as any).fixture.attachOverview();
+    });
+    await expect.poll(() => map.boundingBox()).toEqual(original);
+    await chooseFromMenu(page, 'Minimap position', 'Top right', true);
+    await chooseFromMenu(page, 'Minimap size', 'Largest (x4)', true);
+    await expect.poll(async () => (await map.boundingBox()).width).toBeGreaterThan(original.width);
+    assert.ok((await map.boundingBox()).y < original.y);
     await page.close();
 });
 

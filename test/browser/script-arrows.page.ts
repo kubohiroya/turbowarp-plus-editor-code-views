@@ -102,9 +102,9 @@ const receiver = (id: string, x: number, y: number) => ({
     };
     (globalThis as any).fixture = {
         get arrows() {return arrows;}, vm, workspace, host, fold, settle,
-        async attachOverview() {
+        async attachOverview(options = {}) {
             overview?.dispose();
-            overview = attachWorkspaceOverview({workspace, ScratchBlocks: Blockly});
+            overview = attachWorkspaceOverview({workspace, ScratchBlocks: Blockly, ...options});
             await settle();
         },
         disposeOverview() {overview?.dispose();},

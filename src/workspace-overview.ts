@@ -5,6 +5,9 @@ type OverviewOptions = {
     workspace: any;
     ScratchBlocks: any;
     zoomHeight?: number;
+    zoomWidth?: number;
+    /** Position the host's zoom controls in injection-div coordinates; null restores their own placement. */
+    placeZoom?(position: {left: number; top: number} | null): void;
     getCorner?(metrics: any): {right: number; bottom: number};
     watermark?: HTMLElement;
     getWatermark?(): HTMLElement | undefined | null;
@@ -15,17 +18,24 @@ type OverviewOptions = {
 /** Which part of the code area the menu brings into view. The minimap itself always shows the whole map. */
 export type OverviewRange = 'map' | 'scripts' | 'topLeft';
 /** How many times the standard size the minimap is drawn. */
-export type OverviewSize = 1 | 1.5 | 2;
+export type OverviewSize = 1 | 1.5 | 2 | 3 | 4;
+export type OverviewPosition = 'top-left' | 'top-right' | 'bottom-right' | 'bottom-left';
 
 const sizeKey = 'tw-plus:workspace-overview-size';
+const positionKey = 'tw-plus:workspace-overview-position';
 const ranges: OverviewRange[] = ['map', 'scripts', 'topLeft'];
-const sizes: OverviewSize[] = [2, 1.5, 1];
+const sizes: OverviewSize[] = [4, 3, 2, 1.5, 1];
+const positions: OverviewPosition[] = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
 
 const menuText = {
     en: {range: 'Show in code area', map: 'Whole map', scripts: 'All scripts', topLeft: 'Top-left script',
-        size: 'Minimap size', 2: 'Large (x2)', 1.5: 'Medium (x1.5)', 1: 'Small (x1)'},
+        size: 'Minimap size', 4: 'Largest (x4)', 3: 'Extra large (x3)', 2: 'Large (x2)', 1.5: 'Medium (x1.5)', 1: 'Small (x1)',
+        position: 'Minimap position', 'top-left': 'Top left', 'top-right': 'Top right',
+        'bottom-right': 'Bottom right', 'bottom-left': 'Bottom left'},
     ja: {range: '表示範囲', map: 'マップを全体表示', scripts: 'すべてのスクリプトを表示', topLeft: '左上端スクリプトを表示',
-        size: 'ミニマップのサイズ', 2: '大 (x2)', 1.5: '中 (x1.5)', 1: '小 (x1)'}
+        size: 'ミニマップのサイズ', 4: '最大 (x4)', 3: '特大 (x3)', 2: '大 (x2)', 1.5: '中 (x1.5)', 1: '小 (x1)',
+        position: 'ミニマップの表示位置', 'top-left': '左上', 'top-right': '右上',
+        'bottom-right': '右下', 'bottom-left': '左下'}
 };
 
 function readPreference<T>(view: Window, key: string, allowed: readonly T[], fallback: T): T {
@@ -72,7 +82,7 @@ function sharedTranslation(before: ScriptPosition[] | undefined, after: ScriptPo
 }
 
 /** A cached overview drawn from public block geometry; offscreen culling never changes the project map. */
-export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 0, getCorner,
+export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 0, zoomWidth = 0, placeZoom, getCorner,
     watermark, getWatermark, getLocale}: OverviewOptions) {
     const container = workspace.getInjectionDiv() as HTMLElement;
     const document = container.ownerDocument;
@@ -98,6 +108,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     const paths = new Map<string, SVGPathElement>();
     const pathScripts = new WeakMap<SVGPathElement, string>();
     let size = readPreference(view, sizeKey, sizes, 1);
+    let position = readPreference<OverviewPosition | undefined>(view, positionKey, positions, undefined);
     // A range chosen from the menu, waiting to be brought into view. 'wait' holds it until a zoomed projection is redrawn.
     let goal: {range: OverviewRange; phase: 'fit' | 'wait' | 'move'; box?: Box} | undefined;
     // Each script's bounds in the shapes' own coordinates, measured once per shape refresh.
@@ -232,14 +243,46 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         }
         const corner = getCorner?.(metrics);
         if (!watermark?.isConnected) watermark = getWatermark?.() ?? undefined;
-        const mapWidth = Math.min(164 * size, metrics.viewWidth * Math.min(.7, .4 * size)) * .8;
+        let mapWidth = Math.min(164 * size, metrics.viewWidth * Math.min(.7, .4 * size)) * .8;
         let mapHeight = Math.min(104 * size, metrics.viewHeight * Math.min(.7, .35 * size)) * .8;
         const spacing = zoomHeight ? zoomHeight + 8 : 0;
         // A larger minimap takes room from the watermark above it.
         if (watermark && corner) mapHeight = Math.min(mapHeight, Math.max(0, corner.bottom - spacing - 8) * (size > 1 ? .9 : .6));
-        const right = corner ? container.clientWidth - corner.right : undefined;
-        const bottom = corner ? container.clientHeight - corner.bottom + spacing :
+        let right = corner ? container.clientWidth - corner.right : undefined;
+        let bottom = corner ? container.clientHeight - corner.bottom + spacing :
             (metrics.toolboxPosition === ScratchBlocks.TOOLBOX_AT_BOTTOM ? metrics.toolboxHeight : 0) + 16;
+        let watermarkSize = corner ? Math.max(0, Math.min(64, corner.bottom - spacing - mapHeight - 8)) : 0;
+        let watermarkBottom = bottom + mapHeight + 8;
+        let watermarkRight = right;
+        let zoomPosition: {left: number; top: number} | null = null;
+        if (position) {
+            const scrollbar = workspace.scrollbar ? ScratchBlocks.Scrollbar.scrollbarThickness : 0;
+            const rect = container.getBoundingClientRect();
+            const leftEdge = Math.max(metrics.absoluteLeft + 12, -rect.left - container.clientLeft + 12);
+            const topEdge = Math.max((metrics.absoluteTop || 0) + 12, -rect.top - container.clientTop + 12);
+            const rightFlyout = metrics.toolboxPosition === ScratchBlocks.TOOLBOX_AT_RIGHT ? metrics.flyoutWidth || 0 : 0;
+            const bottomFlyout = metrics.toolboxPosition === ScratchBlocks.TOOLBOX_AT_BOTTOM ? metrics.flyoutHeight || 0 : 0;
+            const rightEdge = Math.max(leftEdge, Math.min(container.clientWidth - 12,
+                metrics.absoluteLeft + metrics.viewWidth - rightFlyout - scrollbar - 12,
+                document.documentElement.clientWidth - rect.left - container.clientLeft - 12));
+            const bottomEdge = Math.max(topEdge, Math.min(container.clientHeight - 12,
+                (metrics.absoluteTop || 0) + metrics.viewHeight - bottomFlyout - scrollbar - 12,
+                document.documentElement.clientHeight - rect.top - container.clientTop - 12));
+            const atTop = position.startsWith('top-'), atLeft = position.endsWith('-left');
+            const availableHeight = bottomEdge - topEdge;
+            mapWidth = Math.min(mapWidth, rightEdge - leftEdge);
+            mapHeight = Math.min(mapHeight, Math.max(0, availableHeight - spacing));
+            watermarkSize = Math.max(0, Math.min(64, availableHeight - mapHeight - spacing - 8));
+            const mapLeft = atLeft ? leftEdge : rightEdge - mapWidth;
+            const mapTop = atTop ? topEdge : bottomEdge - spacing - mapHeight;
+            right = container.clientWidth - mapLeft - mapWidth;
+            bottom = container.clientHeight - mapTop - mapHeight;
+            const zoomTop = atTop ? mapTop + mapHeight + 8 : bottomEdge - zoomHeight;
+            zoomPosition = {left: atLeft ? leftEdge : rightEdge - zoomWidth, top: zoomTop};
+            const watermarkTop = atTop ? mapTop + mapHeight + spacing + 8 : mapTop - 8 - watermarkSize;
+            watermarkBottom = container.clientHeight - watermarkTop - watermarkSize;
+            watermarkRight = atLeft ? container.clientWidth - leftEdge - watermarkSize : container.clientWidth - rightEdge;
+        }
         const borderX = container.offsetWidth - container.clientWidth - container.clientLeft;
         const borderY = container.offsetHeight - container.clientHeight - container.clientTop;
         const positions = projection && (needsShapes || needsPlacement) ? scriptPositions(projection) : undefined;
@@ -268,14 +311,15 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         if (target.hasAttribute('hidden') !== !destination) target.toggleAttribute('hidden', !destination);
         style(map, 'width', `${mapWidth}px`); style(map, 'height', `${mapHeight}px`);
         style(map, 'bottom', `${bottom}px`);
-        if (right !== undefined) style(map, 'right', `${right}px`);
-        else style(map, 'left', `${metrics.absoluteLeft + 12}px`);
-        if (watermark && corner) {
+        style(map, 'right', right !== undefined ? `${right}px` : 'auto');
+        style(map, 'left', right !== undefined ? 'auto' : `${metrics.absoluteLeft + 12}px`);
+        placeZoom?.(zoomPosition);
+        if (watermark && (corner || position)) {
             if (!watermark.classList.contains('tw-workspace-overview-watermark')) watermark.classList.add('tw-workspace-overview-watermark');
             if (!watermark.hasAttribute('data-plus-workspace-watermark')) watermark.dataset.plusWorkspaceWatermark = '';
-            style(watermark, '--plus-watermark-right', `${right + borderX}px`);
-            style(watermark, '--plus-watermark-bottom', `${bottom + mapHeight + 8 + borderY}px`);
-            style(watermark, '--plus-watermark-size', `${Math.max(0, Math.min(64, corner.bottom - spacing - mapHeight - 8))}px`);
+            style(watermark, '--plus-watermark-right', `${watermarkRight + borderX}px`);
+            style(watermark, '--plus-watermark-bottom', `${watermarkBottom + borderY}px`);
+            style(watermark, '--plus-watermark-size', `${watermarkSize}px`);
         }
         if (goal && goal.phase !== 'wait') bringIntoView(goal, area, width, height, Boolean(projection));
     }
@@ -442,7 +486,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) map.addEventListener(type, finish, {signal: events.signal});
 
-    // The minimap's own menu: which part of the code area to bring into view, and how large the minimap is.
+    // The minimap's own menu: which part of the code area to bring into view, its size and its corner.
     map.addEventListener('contextmenu', event => {
         event.preventDefault();
         event.stopPropagation();
@@ -462,7 +506,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             callback() {apply(value);}
         }));
         hideTarget();
-        const menu = ContextMenu.populate_([trigger(text.range), trigger(text.size)], rtl);
+        const menu = ContextMenu.populate_([trigger(text.range), trigger(text.size), trigger(text.position)], rtl);
         const outside = new view.AbortController();
         WidgetDiv.show(owner, rtl, () => {
             outside.abort();
@@ -477,6 +521,12 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
             writePreference(view, sizeKey, value);
             schedule();
         })}, rtl, owner);
+        attachSubmenu(ScratchBlocks, menu, 2, {label: text.position,
+            choices: choose(positions, position ?? (getCorner ? 'bottom-right' : 'bottom-left'), value => {
+                position = value;
+                writePreference(view, positionKey, value);
+                schedule();
+            })}, rtl, owner);
         ContextMenu.position_(menu, event, rtl);
         document.addEventListener('pointerdown', down => {
             if (!WidgetDiv.DIV?.contains(down.target as Node)) WidgetDiv.hideIfOwner(owner);
@@ -489,6 +539,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
         events.abort(); changes.disconnect(); scrolling.disconnect(); resize.disconnect();
         if (frame !== undefined) view.cancelAnimationFrame(frame);
         map.remove(); paths.clear();
+        placeZoom?.(null);
         if (watermark) {
             watermark.classList.remove('tw-workspace-overview-watermark');
             delete watermark.dataset.plusWorkspaceWatermark;
