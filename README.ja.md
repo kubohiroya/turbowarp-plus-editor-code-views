@@ -38,6 +38,14 @@ Z／N配置内の矢印は、スクリプト群の右外側へ96px以上張り�
 
 `attachCodeWorkspace` が自動で組み込みます。切り戻しは、この変更を revert して再ビルドするか、ホストの依存固定を以前の版へ戻します。作品データには影響しません。
 
+## 純粋関数の印
+
+純粋だと確かめられた関数（自作ブロック）には、定義のハットと、その関数を呼ぶすべてのブロックに、白い丸に緑のチェックの印を出す。ツールチップは「純粋関数」（英語では "Pure function"）。印は表示だけで、作品には保存せず、コードも変えない。
+
+関数が純粋なのは、本体が、定数・その関数自身の引数・算術・比較・論理・文字列の演算（`+ - × ÷`、あまり、四捨五入、数学関数、`< = >`、かつ、または、ではない、結合、文字目、長さ、含む）・「もし」・「もし／でなければ」・「繰り返す」・「返す」だけを使い、呼ぶのも別の純粋な関数だけのとき。自分自身を呼ぶ関数（直接でも循環でも）、自分の引数以外の引数レポーターを読む関数、そのほかのブロック（変数・リスト・調べる・動き・拡張のブロック・名前つき関数）を使う関数、アドオンのブロックには付かない。関数の呼び出しには、その関数が純粋で、入力も純粋なときに付く。調べるのはスプライトとステージ自身で、クローンは対象外。
+
+`attachCodeWorkspace` と別窓のコードは、印を自分で描く。`attachScriptView` で自前の表示を作るホストは、`relations` に `vm` を渡すか、純粋なブロックの ID を返す `getPureFunctionBlocks()` を渡すと印が出る（`createCodeSession` はこれを `pureFunctionBlocks` として送る）。ワークスペースの外で作品が変わったあとは、`view.purity.update()` で描き直す。
+
 ## 関係に基づく再配置（Editor #727）
 
 メニューバーの「コード」メニュー（Workbench の `./code-menu`）で「スクリプトを意味に応じて再配置する…」を選ぶと、現在のスプライト／ステージの再配置をプレビューする。メニューバーのない別窓では、自由配置の背景の右クリックメニューに出す。「再配置する」で確定し、取消では作品を変更しない。Undo／Redo各1回で座標と付属コメントを戻せる。別窓では編集権を持つ画面だけで実行でき、他スプライトの座標は動かさない。
@@ -90,6 +98,11 @@ Matter.js 0.20.0（MIT）で、重力と回転を無効にしたコメント込�
 | `./sprite-restore-history` | 「編集 → スプライトの復元」で、直前の1件だけでなく、削除した最近の10件まで順に戻せるようにする（`attachSpriteRestoreHistory({store, vm})`、GUI の Redux ストアを渡す） |
 | `./sprite-copy-notice` | `attachSpriteCopyNotice`。スプライト一覧の上で離したスクリプトがスプライトや背景にコピーされたとき、そのタイルに印を付け、コピー先を示す通知を出す。通知の「元に戻す」でコピーを取り除く |
 | `./asset-edit-session`・`./dockview-unsaved` | 素材の編集のセッションと、Dockview のタブの未保存の印。ホストが GUI のエディターとレイアウトにつなぐ |
+| `./horizontal-block-palette` | `createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary, styles, showPaletteMenu})`。横並びのブロックパレット（カテゴリの並べ替えと検索、グループの子パレット、別窓のパレット、ブロックパレットエディタを含む）。スタイルシートは `./horizontal-block-palette.css` |
+| `./context-menu-icons` | `createContextMenuIcons({enabled, addonMessages, styles, ...})`。エディターのメニューのアイコン（`renderMenuIcon`・`renderContextMenuIcon`・`attachAssetContextMenuIcons`）と、Blockly のブロックのメニューとその `twPlusSubmenu` のサブメニューを描く `installBlockContextMenuIcons(ScratchBlocks)`。スタイルシートは `./context-menu-icons.css` |
+| `./palette-delete-preview` | `createPaletteDeletePreview(styles).installPaletteDeletePreview(ScratchBlocks)`。削除になるブロックをパレットの上までドラッグしている間、パレット（カテゴリのメニューとブロックの一覧）に影を重ね、離すと削除になることを示す。スタイルシートは `./palette-delete-preview.css` |
+| `./code-popout` | `startCodePopout(...)`。別窓のコードのページ。`location.hash` のチケットを受け取り、その窓のコード表示・対象の選択・元に戻す／やり直しを動かす |
+| `./desktop-code` | `createDesktopCode({host, layoutMenu})`。windows パッケージの surface を通して、対象のコードをデスクトップの別窓に開く（同時に2つまで）。`desktopCodeEnabled`・`openDesktopCode()`・`attachDesktopCode(context)` を返し、dispose すると窓をもとのドックに戻す |
 | `./styles.css` | 上のすべてのスタイルシート |
 
 `@kubohiroya/turbowarp-plus-editor-code-views/styles.css` をグローバルなスタイルシートとして読み込む。アイコンのメニュー、ダイアログの枠と操作ボタンに使う `@kubohiroya/turbowarp-plus-editor-windows`（0.3.0 以上）の `styles.css` もあわせて読み込む。このパッケージのダイアログは、すべてその共通の枠（`createPlusDialog`／`PlusDialogFrame`）で開く。閉じる操作は見出し帯の右端の丸い×だけで、Esc は×と同じ動きをし、背景のクリックでは閉じない。下部の操作列は、キャンセルを左、主操作を右に置く。`window.alert`・`confirm`・`prompt` は使わない。
