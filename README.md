@@ -64,7 +64,7 @@ The existing static relationship extractor supplies function calls, named functi
 
 External and unresolved links are identified in the preview. Dynamic names do not acquire invented destinations; static relationships do not guarantee execution order. Program, target or geometry changes invalidate the preview. Recalculate before applying. Native block moves own attached-comment undo; comment notifications still reach the VM and popout protocol. Failed queued moves are rolled back before dispatch.
 
-Existing `attachDockedScriptLayout` integration enables the menu without GUI changes. Custom editable `attachScriptView` hosts pass `semanticLayout: {events, canArrange}` alongside `relations`; read-only hosts omit it. Run `npm run build`, `node --test test/semantic-script-layout.test.ts test/script-relations.test.ts` and `node --test test/semantic-layout.browser.ts` (headless) for focused verification. Roll back the package and host dependency pin together. No project-format migration or new metadata is needed.
+This package owns the menu, the preview and the moves. Existing `attachDockedScriptLayout` integration enables the menu without GUI changes or startup flags. Custom editable `attachScriptView` hosts pass `semanticLayout: {events, canArrange}` alongside `relations`; read-only hosts omit it. Run `npm run build`, `node --test test/semantic-script-layout.test.ts test/script-relations.test.ts` and `node --test test/semantic-layout.browser.ts` (headless) for focused verification. Roll back the package and host dependency pin together. No project-format migration or new metadata is needed; saved positions remain ordinary project data.
 
 
 ### Free-layout background menu
