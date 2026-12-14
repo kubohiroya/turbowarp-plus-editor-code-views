@@ -10,6 +10,12 @@ Opening a function or hat adjusts the zoom to its rendered script and places the
 
 Hosts with a separate workspace can call `fitScriptInWorkspace(workspace, scriptId, ScratchBlocks)` from the root or `./sprite-code-windows` export. It returns `false` if the viewport or block is not ready, so the host can retry after layout.
 
+The minimap of the Z/N layouts shows the order of the visible scripts and the scroll range. Clicking a script opens its editing view, and the Z/N layout is kept after it closes. The editing view pins the first block and does not move the free-layout coordinates saved with the project. The gap between scripts is at least 64 units, and at least 48px on screen. The background context menu offers "Collapse All" and "Expand All".
+
+In the Z/N layouts, arrows extend at least 96px outside the right edge of the scripts and bend up or down on separate routes. The ▼/▶ buttons on the left edge sit at the top of each script, and a click or Enter/Space toggles that script's folding. They stay on the left edge while scrolling horizontally and follow the scripts when scrolling vertically and zooming.
+
+To roll these changes back, revert this change and rebuild. If the host pins the package to an earlier version, also check compatibility with the APIs added by the feature migration. Switching to the free layout alone shows the original arrangement. Folding uses an existing flag in the project, so "Expand All" undoes it.
+
 ## Selecting several scripts
 
 In the free layout, several scripts can be selected and then moved or deleted together. The selection is screen state and is not saved with the project.
@@ -48,13 +54,13 @@ A function is pure when its body uses only constants, its own arguments, arithme
 
 ## Rearranging scripts by relationships (Editor #727)
 
-Choose **Rearrange Scripts by Relationships…** in the menu bar's **Code** menu (Workbench's `./code-menu`); a popped-out code window, which has no menu bar, offers it in the free-layout background menu. Preview the current sprite or stage, then confirm or cancel. One Undo/Redo restores the positions and attached comments. Other targets stay fixed. Editable popouts use their existing edit lease; read-only and serial views cannot run this operation.
+Choose **Rearrange Scripts by Relationships…** in the menu bar's **Code** menu (Workbench's `./code-menu`); a popped-out code window, which has no menu bar, offers it in the free-layout background menu. Preview the current sprite or stage, then confirm with the rearrange button or cancel; cancelling leaves the project unchanged. One Undo/Redo restores the positions and attached comments. Other targets stay fixed. Editable popouts use their existing edit lease; read-only and serial views cannot run this operation.
 
-The existing static relationship extractor supplies function calls, named functions and messages. An iterative SCC pass groups cycles; longest-path ranks and four barycentric sweeps arrange the resulting DAG. Disconnected components occupy separate bands. These bounded, testable rank constraints do not require an additional ELK dependency. Matter.js 0.20.0 (MIT) relaxes comment-inclusive rectangles with gravity and rotation disabled. Fixed steps and canonical ID order make repeated layouts stable. Simulation yields every eight steps and stops on convergence or after 120 steps. Deterministic packing and final collision checks preserve ranks and avoid loose comments. Limits are 1000 scripts, 10000 relations and 1000 loose comments; unsupported input leaves the project unchanged.
+The existing static relationship extractor supplies function calls, named functions and messages. An iterative SCC pass groups cycles; longest-path ranks and four barycentric sweeps arrange the resulting DAG. Disconnected components occupy separate bands. These bounded, testable rank constraints do not require an additional ELK dependency. Matter.js 0.20.0 (MIT) relaxes comment-inclusive rectangles with gravity and rotation disabled. Fixed steps and canonical ID order make repeated layouts stable. Simulation yields to the event loop every eight steps, stops on convergence or after 120 steps, and is aborted by cancelling or disposing the view. Deterministic packing and final collision checks preserve ranks and avoid loose comments. Limits are 1000 scripts, 10000 relations and 1000 loose comments; unsupported input, exceeding a limit or a failed measurement leaves the original arrangement unchanged.
 
 External and unresolved links are identified in the preview. Dynamic names do not acquire invented destinations; static relationships do not guarantee execution order. Program, target or geometry changes invalidate the preview. Recalculate before applying. Native block moves own attached-comment undo; comment notifications still reach the VM and popout protocol. Failed queued moves are rolled back before dispatch.
 
-Existing `attachDockedScriptLayout` integration enables the menu without GUI changes. Custom editable `attachScriptView` hosts pass `semanticLayout: {events, canArrange}` alongside `relations`; read-only hosts omit it. Run `npm run build`, the semantic-layout and relationship unit tests, and `node --test test/semantic-layout.browser.ts` for focused headless verification. Roll back the package and host dependency pin together. No project-format migration or new metadata is needed.
+Existing `attachDockedScriptLayout` integration enables the menu without GUI changes. Custom editable `attachScriptView` hosts pass `semanticLayout: {events, canArrange}` alongside `relations`; read-only hosts omit it. Run `npm run build`, `node --test test/semantic-script-layout.test.ts test/script-relations.test.ts` and `node --test test/semantic-layout.browser.ts` (headless) for focused verification. Roll back the package and host dependency pin together. No project-format migration or new metadata is needed.
 
 
 ### Free-layout background menu
@@ -62,6 +68,44 @@ Existing `attachDockedScriptLayout` integration enables the menu without GUI cha
 The free-layout background menu is ordered, with a divider between groups (`arrangeWorkspaceMenu`): what to put here (Script Transfer's paste, which names what the clipboard holds, and load from file), add comment, items this package does not know (addons), the layout view submenu, then deletion ("Delete N blocks not under a hat", Blockly's "Delete N blocks"). Undo and redo are in the Edit menu and the clean-up is in the Code menu, so the background menu leaves them out.
 
 `./workspace-tidy` counts and deletes the stacks no hat starts (their top block joins a stack or an input) and this sprite's unused local variables and lists. A variable another sprite reads through the "of" sensing block counts as used. Each deletion is one undo step. `getDockedScriptLayout(vm)` hands these, the view choice and folding to the Code menu.
+
+## Arrows between scripts
+
+Behind the code, function calls are drawn as purple solid lines and message sends as orange dashed lines. "Broadcast and wait" uses a dash of line width 7 and gap 5; "broadcast" uses a finer dash of half that (3.5 and 2.5), and no hourglass icon is shown. The normal layout, the Z/N layouts, folding, previews and popped-out windows use the same drawing. Recursion is shown as a line that loops outside the script. Selection and hover emphasis change thickness and opacity only, never the colour or line style of a relation kind.
+
+Function calls and message sends always leave from the right of the caller or sender and enter the left of the callee or receiver. The sides are not swapped when the layout is reversed. A self-call also loops outside the script and returns to the left side.
+
+Normal lines and arrowheads are drawn at 20% strength, and the lines related to a selection, hover or drag are emphasized. Starting a drag never makes only the unrelated lines suddenly fade.
+
+Only arrows that certainly cannot appear on screen are omitted. An arrow whose start and end are both off screen is still shown if its route may cross the screen, so following an arrow while scrolling never loses it midway. The route's extent comes from the frames of the blocks at both ends and the width of the curve's bend (including recursion loops and detours around vertical stacks). An arrow to another sprite is drawn toward the edge of the screen, so it is shown only while the local block is on screen. A block off screen that native optimization hides keeps its connection point, and the arrow still points to the real one. This visibility check is also updated by scrolling and zooming.
+
+Relations are read from the project data, and calls hidden from view by folding are kept. While expanded they connect from the calling block; while folded, from the visible hat. Overlapping calls to the same hat and destination show a count. A destination in another sprite or outside a single-script view can be followed from the guide at the edge of the screen. A call whose destination changes with a variable or the like is shown as "decided at run time", and an invisible default value is not taken as the destination.
+
+An arrow whose source or destination cannot be drawn in the same panel is shown at 5% strength for its line, arrowhead, waiting mark and count. The same strength is kept while hover, selection or drag emphasis is active.
+
+While a script is dragged, the arrows into and out of it become thicker and darker, and the whole of the related scripts on screen is highlighted with a light background colour (no bounding-box border). Unrelated arrows fade, and for a counterpart off screen the destination guide is emphasized. The colours and line styles of functions and messages are kept. It works the same while folded, and the temporary emphasis is cleared when the drag ends, the arrows are hidden or the view is disposed. It keeps following even if Blockly moves a block to another SVG during the move.
+
+`attachDockedScriptLayout` and the preview and function editor of `attachCodeWorkspace` get it automatically. For a view without a VM, pass `relations: {getTarget, getRelations, getTargetName, navigate}` to `attachScriptView`. `getRelations` uses the `scriptRelations` that the parent `createCodeSession` passes, and `getTarget` uses the `blocks` of that target. `getTargetName` returns names from the existing list of targets, so the guide can tell apart other sprites that receive the same message. After receiving a projection, call `view.relations.update()`. A relations-only update goes through `relations`, and moving to a destination goes through `relation-navigate`/`relation-focus`, using the existing edit collection and target switching. A window being edited is not made to reload its XML for the history update.
+
+The colours are defined in the shared CSS variables `--tw-script-function-stroke` and `--tw-script-message-stroke`. In light and dark themes the lightness changes but the kind stays the same, and the line style also tells them apart. The existing function-call diagram and the minimap also use the function variable.
+
+At the bottom of the left-edge column of the free-layout panel are "Function" and "Message" display buttons, the same as in the call-relations panel. Both are on by default and switch independently. The choice is kept per code pane, and is reflected in saving and restoring the workspace, inactive previews and the Z/N views. A hidden kind is also removed from the destination guide and the drag emphasis, and hiding both stops the arrow coordinate calculation. The host connects the code pane adapter's `relations.getVisibility(paneId)`, `setVisibility(paneId, value)` and `subscribe(listener)` to its existing toolbar.
+
+The arrow layer is separate from the block canvas, so changing a line does not regenerate every block of the minimap. The size of the visible area is read once per drawing, line coordinates are measured, and then the necessary DOM updates are batched. Scrolling reuses the internal lines and block connection points and updates only the lines that reach the screen edge. Lines that did not change are not rebuilt even when an unrelated script is edited.
+
+The minimap's drawing and input belong to `attachWorkspaceOverview`; the host passes hooks for the workspace, layout and thumbnail retrieval. A native display change that hides off-screen blocks does not rescan shapes, and while scrolling only the frame of the visible range is updated. Block edits also keep the existing path and rewrite only the shape, position and colour that need it. Arrow outlines share the same path shape, combine a coarse scan with refinement of intersections, and use measured connection points while scrolling.
+
+The minimap's context menu chooses its position (top left, top right, bottom right, bottom left) and its size (1x, 1.5x, 2x, 3x, 4x). The choice is saved in the browser, and when unset the previous placement and 1x are used. On the top side, the minimap, the zoom buttons and the thumbnail of the current icon are stacked in that order from the top; on the bottom side the previous order is kept. If the visible area is narrow, the size is limited to fit. The host passes `zoomWidth`, `zoomHeight` and `placeZoom` to move the buttons along with it. `placeZoom(null)` restores the host's default placement. To roll back, revert the Code Views and Workbench changes together, return the Editor's dependency pin to the earlier version and rebuild. No project data migration is needed.
+
+In the Z layout, the script bodies and the entry to editing are shown first. A bundled JavaScript Worker computes the arrow intersections in a batch, and the arrows and the minimap are drawn afterwards. Outlines and the intersections per height are cached, and results are not applied to a stale screen when the projection switches. The earlier SVG calculation is used for seams of outlines that have several horizontal steps in the middle, for paths that cannot be interpreted, and where the Worker is unavailable. The free layout and the N layout also use the earlier SVG calculation. The Worker is bundled with Code Views, so the host needs no Worker delivery setting. To roll back, revert this change or return the host's dependency pin to the verified version before it, and rebuild. No project data migration is needed.
+
+The free layout and code previews can shrink to 2%. Use the normal zoom buttons or the wheel; reset returns to the earlier initial zoom. The minimum zoom is changed only while a code view is connected, and Blockly's defaults for other uses are not changed.
+
+Only the destinations needed for the relation being selected, hovered or dragged are drawn short. `readScriptRelationGraph(targets, ScratchBlocks)`, which feeds the call-relations diagram, returns the same relation data plus the hat text, target name and position of each destination script. The direction of the diagram is operated at the bottom of the left-edge column of the call-relations panel.
+
+To roll back, return the pinned code-views and workbench dependencies to the version before the change and rebuild. The added `relationVisibility` is an optional workspace setting, and does not change the project's code, coordinates or edit history.
+
+It is shown by default, and the project's save format does not change. For a complete rollback, return to the package pins and wiring from before the introduction. Related: [Editor #683](https://github.com/kubohiroya/turbowarp-plus-editor/issues/683).
 
 ## Entry points
 
@@ -101,6 +145,8 @@ Load `@kubohiroya/turbowarp-plus-editor-code-views/styles.css` as a global style
 
 `attachCodeWorkspace` and `attachDockedScriptLayout` take `presentationElements(injection)`, which returns the host's elements around the workspace: `wrapper`, `extensionButton` and `watermark`. The docked script layout marks the watermark with `data-code-watermark` and the extension button with `data-code-extension-button`, and the stylesheet hides them by those marks on a hover surface and in an inactive split view.
 
+The free-layout block context menu gets "Edit This Script in a Separate View" and "Open This Script's Call Relations". Choosing an intermediate block or a function call also opens the whole script that contains it. The host connects `scriptEditor: {vm, locale, open(scriptId, blockId, section)}` of `attachFunctionCallMenu` to its existing separate editing pane. `section` is `functions` for "Edit in a separate view" and `calls` for "Open call relations". The left side shows the hat and function list or the call relations focused on the center, and editing happens on the right. The items are not added in the Z/N views, the palette, read-only views or views already being edited separately. A block that calls a function also gets an item that opens the callee. To roll back, disconnect `scriptEditor`.
+
 ### Saved code areas
 
 The code pane adapter (`createCodePaneAdapter`) has `serialize(pane, presentation?)` and `deserialize(pane, value)` for the workbench's saved workspace, which the Editor keeps in the SB3. A tab keeps the zoom, scroll position and script view of its code area as `{scale, x, y, scriptView?}`. Without a presentation, `serialize` reads the code area on screen without changing it. `deserialize` checks the shape with `readSavedCodePane` and returns a presentation without the copied controls of the code area, which the preview then draws without them.
@@ -113,11 +159,11 @@ React 16.14 or later is supported, because the Editor mounts these views in the 
 
 Run `npm test` to build the package, run the unit tests, and check that the sources use no React API newer than 16.14.
 
-Run `npm run test:browser` to drive the palette's groups in Chromium with the Editor's own VM and Scratch Blocks, through the minimal editor runtime (`@kubohiroya/turbowarp-plus-editor-test-runtime`): child palettes, pins, reordering and the detached palette. `TWPE_CHROME_EXECUTABLE` names a Chromium to use instead of Playwright's own.
+Run `npm run test:browser` to drive the palette's groups in Chromium with the Editor's own VM and Scratch Blocks, through the minimal editor runtime (`@kubohiroya/turbowarp-plus-editor-test-runtime`): child palettes, pins, reordering, the detached palette and the arrows between scripts. It also drives the arrows between scripts. The arrows can be run on their own with `node --test test/script-arrows.browser.ts`, which verifies folding, the real function editor, the Z/N layouts, themes, moving to another sprite and the isolation of key input, all headless. `TWPE_CHROME_EXECUTABLE` names a Chromium to use instead of Playwright's own.
 
 ## License
 
-MPL-2.0. This code moved here from `packages/editor-views` and `packages/editor-ui` in turbowarp-plus-editor. The same author wrote it, and it changed from GPL-3.0 to MPL-2.0 in the move. The provenance audit is in the "由来の監査（7b）" section of the [migration plan in turbowarp-plus-packages](https://github.com/kubohiroya/turbowarp-plus-packages/blob/main/docs/editor-migration-plan.ja.md).
+MPL-2.0. This code moved here from `packages/editor-views` and `packages/editor-ui` in turbowarp-plus-editor. The same author wrote it, and it changed from GPL-3.0 to MPL-2.0 in the move. The provenance audit is in the "Provenance audit (7b)" section (titled 由来の監査（7b） in the Japanese original) of the [migration plan in turbowarp-plus-packages](https://github.com/kubohiroya/turbowarp-plus-packages/blob/main/docs/editor-migration-plan.ja.md).
 
 ## Block groups in the palette
 
@@ -182,3 +228,9 @@ groups: [
 - The dialog takes `parent` and `empty` with each of the extension's `groups` and indents the nested ones under their parent. The checkbox of an `empty` parent shows or hides all the groups nested in it (half checked when only some are shown), and the parent is chosen exactly when one of them is.
 - A `parent` that names no other group of the extension, names the group itself or leads back to it in a cycle is ignored, and the group stays at the top level. `filterToolboxTree` without the grouped palette shows every group with blocks at the top level and leaves out a parent without blocks of its own.
 
+An extension can offer to hide the standard groups it replaces by giving `replacesPaletteGroups: ['variables', 'lists']` in its `getInfo()`: only variables, only lists, or both. It proposes only the standard groups currently shown, when the palette settings show the extension's groups or when the host calls `suggestPaletteReplacements(vm, extensionIds)` after an explicit, successful addition. An approved change is saved in the palette settings of the selected sprite or stage. Opening a project never calls this.
+
+## Division of responsibility with the Editor
+
+The origin of the code migrated from the Editor's own implementation and the licence checks are recorded in [EDITOR-MIGRATION.md](EDITOR-MIGRATION.md).
+The public APIs added here import no GUI module; they receive the values, data and callbacks they need from the host.
