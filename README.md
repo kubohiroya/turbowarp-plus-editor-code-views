@@ -38,6 +38,14 @@ In the code area a drag can scroll the view even when it starts on a block, like
 
 `attachCodeWorkspace` installs it. To roll back, revert this change and rebuild, or pin the host to the previous version. Project data is not affected.
 
+## Pure function marks
+
+A custom block (function) that is proved pure gets a green check on a white circle, on its definition hat and on every call of it. The tooltip says "Pure function" (純粋関数 in Japanese). The marks are display only: they are not saved with the project and change nothing in the code.
+
+A function is pure when its body uses only constants, its own arguments, arithmetic, comparison, logic and text operators (`+ - × ÷`, mod, round, math functions, `< = >`, and, or, not, join, letter of, length of, contains), `if`, `if else`, `repeat` and `return`, and calls only to other pure functions. A function that calls itself, directly or around a cycle, is not marked, and neither is one that reads an argument reporter outside its own signature, uses any other block (variables, lists, sensing, motion, extension blocks, named functions) or is an add-on block. A call is marked when its function is pure and its inputs are pure too. Only sprites and the stage themselves are checked, not clones.
+
+`attachCodeWorkspace` and the popped-out code window draw the marks themselves. A host that builds its own view with `attachScriptView` gets them when it passes `relations` with a `vm`, or `getPureFunctionBlocks()` returning the IDs of the pure blocks (which `createCodeSession` sends as `pureFunctionBlocks`). `view.purity.update()` redraws after the project changed outside the workspace.
+
 ## Rearranging scripts by relationships (Editor #727)
 
 Choose **Rearrange Scripts by Relationships…** in the menu bar's **Code** menu (Workbench's `./code-menu`); a popped-out code window, which has no menu bar, offers it in the free-layout background menu. Preview the current sprite or stage, then confirm or cancel. One Undo/Redo restores the positions and attached comments. Other targets stay fixed. Editable popouts use their existing edit lease; read-only and serial views cannot run this operation.
@@ -80,6 +88,11 @@ The free-layout background menu is ordered, with a divider between groups (`arra
 | `./sprite-restore-history` | Lets Edit → Restore Sprite go back through the last 10 deleted sprites, not only the last one (`attachSpriteRestoreHistory({store, vm})`, with the GUI's Redux store) |
 | `./sprite-copy-notice` | `attachSpriteCopyNotice`: when a script dropped on the sprite list is copied into a sprite or the stage, marks its tile and shows a notice naming it, with Undo to remove the copy |
 | `./asset-edit-session`, `./dockview-unsaved` | The asset edit session and the unsaved marks on Dockview tabs, which the host connects to the GUI's editors and layout |
+| `./horizontal-block-palette` | `createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary, styles, showPaletteMenu})`: the horizontal block palette, with category reordering and search, child palettes for groups, the detached palette and the block palette editor. `./horizontal-block-palette.css` is its stylesheet |
+| `./context-menu-icons` | `createContextMenuIcons({enabled, addonMessages, styles, ...})`: icons in the editor's menus (`renderMenuIcon`, `renderContextMenuIcon`, `attachAssetContextMenuIcons`) and `installBlockContextMenuIcons(ScratchBlocks)` for Blockly's block menus and their `twPlusSubmenu` submenus. `./context-menu-icons.css` is its stylesheet |
+| `./palette-delete-preview` | `createPaletteDeletePreview(styles).installPaletteDeletePreview(ScratchBlocks)`: while a block that would be deleted is dragged over the palette, shades the palette (the category menu and the block list) so the drop is seen to delete. `./palette-delete-preview.css` is its stylesheet |
+| `./code-popout` | `startCodePopout(...)`: the page of a popped-out code window. It takes the ticket from `location.hash` and runs the window's code view, target picker and undo and redo |
+| `./desktop-code` | `createDesktopCode({host, layoutMenu})`: opens the code of a target in separate desktop windows (up to two at once) through the windows package's surfaces. It returns `desktopCodeEnabled`, `openDesktopCode()` and `attachDesktopCode(context)`; disposing it docks the windows again |
 | `./styles.css` | The stylesheet for all of the above |
 
 Load `@kubohiroya/turbowarp-plus-editor-code-views/styles.css` as a global stylesheet, together with the `styles.css` of `@kubohiroya/turbowarp-plus-editor-windows` (0.3.0 or later), whose icon menu, dialog frame and dialog actions these views use. Every dialog of this package opens in that common frame (`createPlusDialog` / `PlusDialogFrame`): the round × in the header is its only close control, Esc does what the × does, a backdrop click does nothing, and the action row puts Cancel on the left and the main action on the right. No view uses `window.alert`, `confirm` or `prompt`.
