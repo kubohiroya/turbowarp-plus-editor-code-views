@@ -1,3 +1,4 @@
+import {isCodeWorkspace} from './code-workspace-registry.ts';
 /**
  * Keep the code area's undo history for each sprite and the stage.
  *
@@ -20,6 +21,41 @@ export interface UndoWorkspace {
     redoStack_: UndoEvent[];
     listeners_?: unknown[];
     clearUndo(): void;
+    undo?(redo?: boolean): unknown;
+    hasUndoStack?(): boolean;
+    hasRedoStack?(): boolean;
+}
+
+/**
+ * Undo and redo kept outside the code area, such as by Workspace Hub while a project is shared
+ * between tabs. Both methods are asked at each call, because the answer changes when sharing starts
+ * or stops: while `canUndo(vm, targetId, redo)` is true for a target, the provider owns that target's
+ * undo and redo, and the code area sends them to `undo` instead of Blockly's stacks. While it is
+ * false, the code area keeps its own history as before.
+ */
+export interface UndoProvider<VM = any> {
+    undo(vm: VM, targetId: string, redo: boolean): Promise<boolean>;
+    canUndo(vm: VM, targetId: string, redo: boolean): boolean;
+}
+
+/** The target whose undo the provider owns now, or `undefined` if the code area keeps its own. */
+export function providedUndoTarget<VM>(provider: UndoProvider<VM> | undefined, vm: VM, targetId: string | undefined) {
+    if (!provider || typeof targetId !== 'string') return undefined;
+    return provider.canUndo(vm, targetId, false) || provider.canUndo(vm, targetId, true) ? targetId : undefined;
+}
+
+/** Call the provider's `undo`, reporting a throw or a rejection to `onError` instead of rejecting. */
+export function runProvidedUndo<VM>(provider: UndoProvider<VM>, vm: VM, targetId: string, redo: boolean,
+    onError: (error: unknown) => void): Promise<boolean> {
+    try {
+        return Promise.resolve(provider.undo(vm, targetId, redo)).catch(error => {
+            onError(error);
+            return false;
+        });
+    } catch (error) {
+        onError(error);
+        return Promise.resolve(false);
+    }
 }
 
 interface HistoryTarget {
@@ -40,7 +76,8 @@ export interface UndoHistoryVM {
 }
 
 export interface UndoHistoryBlocks {
-    Workspace: {prototype: Pick<UndoWorkspace, 'clearUndo'>};
+    Workspace: {prototype: Pick<UndoWorkspace, 'clearUndo' | 'undo' | 'hasUndoStack' | 'hasRedoStack'>};
+    Events?: {fireNow_?(): void};
 }
 
 interface StoredHistory {
@@ -71,20 +108,25 @@ export function historySignature(vm: Pick<UndoHistoryVM, 'runtime'>, target: His
 
 /**
  * Patch `clearUndo()` of the given ScratchBlocks so the code area connected to `vm` keeps one undo
- * history per target. Only the workspace that sends its events to `vm.blockListener` is affected;
+ * history per target. Only the code area (see `isCodeWorkspace`) is affected;
  * the palette, previews and code windows keep the original behaviour.
  * @returns Something to dispose, which puts the original `clearUndo()` back.
  */
-export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoHistoryBlocks) {
+export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoHistoryBlocks,
+    {undoProvider, onError = error => console.error(error)}: {
+        undoProvider?: UndoProvider<UndoHistoryVM>;
+        onError?: (error: unknown) => void;
+    } = {}) {
     const prototype = ScratchBlocks.Workspace.prototype;
     const clearUndo = prototype.clearUndo;
+    const {undo, hasUndoStack, hasRedoStack} = prototype;
     const histories = new WeakMap<HistoryTarget, StoredHistory>();
     // The target each code area showed when its history was last cleared.
     const shown = new WeakMap<UndoWorkspace, HistoryTarget>();
     const exists = (target: HistoryTarget) => vm.runtime.getTargetById(target.id) === target;
 
     const patched = function (this: UndoWorkspace) {
-        if (!this.listeners_?.includes(vm.blockListener)) return clearUndo.call(this);
+        if (!isCodeWorkspace(vm, this)) return clearUndo.call(this);
         const previous = shown.get(this);
         const next = vm.editingTarget;
         if (previous && previous !== next && exists(previous) &&
@@ -112,9 +154,35 @@ export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoH
         }
     };
     prototype.clearUndo = patched;
+
+    // The main code area's undo and redo go to the provider while it owns the editing target.
+    const provided = (workspace: UndoWorkspace) => isCodeWorkspace(vm, workspace) ?
+        providedUndoTarget(undoProvider, vm, vm.editingTarget?.id) : undefined;
+    const routedUndo = function (this: UndoWorkspace, redo?: boolean) {
+        const targetId = provided(this);
+        if (targetId === undefined) return undo?.call(this, redo);
+        // Hand the code area's pending events to the VM first, so the provider has them.
+        ScratchBlocks.Events?.fireNow_?.();
+        return runProvidedUndo(undoProvider, vm, targetId, Boolean(redo), onError);
+    };
+    const routedHas = (redo: boolean, original: (() => boolean) | undefined) => function (this: UndoWorkspace) {
+        const targetId = provided(this);
+        return targetId === undefined ? original?.call(this) : undoProvider.canUndo(vm, targetId, redo);
+    };
+    const routedHasUndo = routedHas(false, hasUndoStack);
+    const routedHasRedo = routedHas(true, hasRedoStack);
+    if (undoProvider) {
+        prototype.undo = routedUndo;
+        prototype.hasUndoStack = routedHasUndo;
+        prototype.hasRedoStack = routedHasRedo;
+    }
     return {
         dispose() {
             if (prototype.clearUndo === patched) prototype.clearUndo = clearUndo;
+            if (!undoProvider) return;
+            if (prototype.undo === routedUndo) prototype.undo = undo;
+            if (prototype.hasUndoStack === routedHasUndo) prototype.hasUndoStack = hasUndoStack;
+            if (prototype.hasRedoStack === routedHasRedo) prototype.hasRedoStack = hasRedoStack;
         }
     };
 }
@@ -124,15 +192,17 @@ export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoH
  * the GUI hands to the host's `attachToWorkspace`.
  * @returns Something to dispose.
  */
-export function attachTargetUndoHistory({vm, getBlockly, onError = error => console.error(error)}: {
+export function attachTargetUndoHistory({vm, getBlockly, onError = error => console.error(error), undoProvider}: {
     vm: UndoHistoryVM;
     getBlockly(): Promise<UndoHistoryBlocks>;
     onError?: (error: unknown) => void;
+    /** Takes the code area's undo and redo while it owns the editing target. */
+    undoProvider?: UndoProvider<UndoHistoryVM>;
 }) {
     let disposed = false;
     let installed: {dispose(): void} | undefined;
     const ready = Promise.resolve().then(getBlockly).then(ScratchBlocks => {
-        if (!disposed) installed = installTargetUndoHistory(vm, ScratchBlocks);
+        if (!disposed) installed = installTargetUndoHistory(vm, ScratchBlocks, {undoProvider, onError});
     }).catch(onError);
     return {
         ready,

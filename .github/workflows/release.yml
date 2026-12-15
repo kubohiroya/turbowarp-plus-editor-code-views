@@ -65,4 +65,5 @@ jobs:
       - run: npm ci
       - run: npm test
       # provenance は公開リポジトリの Trusted Publisher では自動で付くため、指定しない。
-      - run: npm publish
+      # 0.37 の系列は main の latest より古いので、latest を動かさない別の tag で出す。
+      - run: npm publish --tag legacy-0.37
