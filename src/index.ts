@@ -8,11 +8,13 @@ import {removeObsoleteProcedureInputs} from './procedure-edits.ts';
 import {decodeEdit, isCodeEdit, isCommentEdit} from './protocol.ts';
 import {readScriptRelations, type ScriptEndpoint} from './script-relations.ts';
 import {readCachedPureFunctionBlocks} from './function-purity.ts';
+import {providedUndoTarget, runProvidedUndo, type UndoProvider} from './target-undo-history.ts';
 
 export {attachDockedCodeExtensions} from './code-extensions.ts';
 export type {NativeFieldEditSession} from './native-extension-field.ts';
 export type {FieldActionPanel, ProgrammaticExtensionField} from './programmatic-extension-field.ts';
 export {encodeEdit} from './protocol.ts';
+export type {UndoProvider} from './target-undo-history.ts';
 export {fitScriptInWorkspace} from './script-fit.ts';
 export {readScriptRelations, registerScriptRelationResolver} from './script-relations.ts';
 export type {ScriptEndpoint, ScriptRelation, ScriptRelationKind, ScriptRelationBlockDeclaration, ScriptRelationProgram,
@@ -56,7 +58,10 @@ export function refreshExternalBlockViews(vm, targets) {
     vm.emit('EXTERNAL_BLOCKS_RELOADED', targets);
 }
 
-export function createCodeSession({vm, workspace, ScratchBlocks, document, locale, canUse, onError, receiveBackpackDrop}) {
+export function createCodeSession({vm, workspace, ScratchBlocks, document, locale, canUse, onError, receiveBackpackDrop,
+    undoProvider}: {vm; workspace; ScratchBlocks; document; locale?; canUse; onError?; receiveBackpackDrop?;
+    /** Takes undo and redo of a target while it owns it, in the code area and in code windows. */
+    undoProvider?: UndoProvider}) {
     const parent = document.defaultView;
     const container = workspace.getParentSvg().parentElement;
     const originalInert = container.inert;
@@ -104,8 +109,17 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
         container.inert = originalInert || Boolean(owner || pending || dropJob);
     };
     const dynamicShapesFor = target => getCodeDynamicShapes(vm.runtime, target);
+    // The provider's answer changes when sharing starts or stops, so ask it each time.
+    const provided = target => providedUndoTarget(undoProvider, vm, target?.id);
+    const undoState = target => {
+        const state = histories.get(target).state;
+        const targetId = provided(target);
+        return targetId === undefined ? state : {...state,
+            canUndo: undoProvider.canUndo(vm, targetId, false), canRedo: undoProvider.canUndo(vm, targetId, true)};
+    };
+    const reportError = error => (onError ?? console.error)(error);
     const projection = (target, xml = workspaceXML(vm, target)) => ({
-        ...histories.get(target).state, xml, dynamicShapes: dynamicShapesFor(target),
+        ...undoState(target), xml, dynamicShapes: dynamicShapesFor(target),
         blocks: target.blocks._blocks,
         scriptRelations: readScriptRelations(vm.runtime.targets.filter(selectable)),
         pureFunctionBlocks: readCachedPureFunctionBlocks(target, code => Boolean(vm.runtime.getAddonBlock?.(code))),
@@ -629,8 +643,17 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
             if (histories.get(target).commit()) publish(target, view, true);
         } else if (message.type === 'step' && typeof message.redo === 'boolean' && !view.draining &&
             vm.editingTarget === view.target) {
-            if (histories.get(view.target).step(message.redo)) publish(view.target, view, true);
-            send(view, {type: 'step-result', lease: view.lease, ...projection(view.target)});
+            const targetId = provided(view.target);
+            if (targetId === undefined) {
+                if (histories.get(view.target).step(message.redo)) publish(view.target, view, true);
+                send(view, {type: 'step-result', lease: view.lease, ...projection(view.target)});
+                return;
+            }
+            void runProvidedUndo(undoProvider, vm, targetId, message.redo, reportError).then(() => {
+                if (!disposed && views.has(view) && exists(view.target)) {
+                    send(view, {type: 'step-result', lease: view.lease, ...projection(view.target)});
+                }
+            });
         }
     }
 
@@ -696,6 +719,12 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
     workspace.undo = function (redo) {
         const target = vm.editingTarget;
         if (!parentFocused() || owner || pending || dropJob || !canUse()) return;
+        const targetId = provided(target);
+        if (targetId !== undefined) {
+            ScratchBlocks.Events.fireNow_();
+            flushParent();
+            return runProvidedUndo(undoProvider, vm, targetId, Boolean(redo), reportError);
+        }
         const history = histories.get(target);
         if (!history) return nativeUndo.call(this, redo);
         ScratchBlocks.Events.fireNow_();
@@ -703,9 +732,13 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
         if (history.step(Boolean(redo))) publish(target, null, true);
     };
     workspace.hasUndoStack = function () {
+        const targetId = provided(vm.editingTarget);
+        if (targetId !== undefined) return undoProvider.canUndo(vm, targetId, false);
         return histories.get(vm.editingTarget)?.state.canUndo ?? nativeHasUndo.call(this);
     };
     workspace.hasRedoStack = function () {
+        const targetId = provided(vm.editingTarget);
+        if (targetId !== undefined) return undoProvider.canUndo(vm, targetId, true);
         return histories.get(vm.editingTarget)?.state.canRedo ?? nativeHasRedo.call(this);
     };
     const externalBlocksReloaded = targets => {
