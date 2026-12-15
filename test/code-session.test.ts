@@ -8,7 +8,7 @@ import {createCodeSession, encodeEdit} from '../dist/index.js';
 import {foldedDefinitionAttribute, isFoldedDefinition, removeObsoleteProcedureInputs, setFoldedDefinition} from '../dist/procedure-edits.js';
 import {remeasureHiddenFields} from '../dist/workspace.js';
 
-function fixture(receiveBackpackDrop) {
+function fixture(receiveBackpackDrop?, undoProvider?) {
     const document = {defaultView: new EventTarget(), hasFocus: () => focused === document};
     let focused = document;
     const node = {inert: false};
@@ -66,7 +66,7 @@ function fixture(receiveBackpackDrop) {
         }
     });
     const session = createCodeSession({
-        vm, workspace, document, canUse: () => true, receiveBackpackDrop,
+        vm, workspace, document, canUse: () => true, receiveBackpackDrop, undoProvider,
         ScratchBlocks: {hideChaff() {}, Events: {disable() {}, enable() {}, fireNow_() {}}}
     });
     function connect(sprite) {
@@ -1026,4 +1026,89 @@ test('project changes refresh every popout relation graph and disposal cancels q
     await Promise.resolve();
     assert.deepEqual([child.messages.length, mirror.messages.length], counts, 'no delivery after disposal');
     assert.equal(vm.runtime.listenerCount('PROJECT_CHANGED'), 0);
+});
+
+function recordingProvider(owns = true) {
+    const calls = [];
+    const provider = {
+        owns,
+        answers: {undo: true, redo: false},
+        undo: async (vm, targetId, redo) => {
+            calls.push({vm, targetId, redo});
+            return true;
+        },
+        canUndo: (vm, targetId, redo) => provider.owns && provider.answers[redo ? 'redo' : 'undo']
+    };
+    return {provider, calls};
+}
+
+test('CV-04: with a provider that owns the target, undo in a code window goes to the provider', async () => {
+    const {provider, calls} = recordingProvider();
+    const {session, connect, target, vm} = fixture(undefined, provider);
+    const view = connect(target);
+    assert.equal(view.messages.at(-1).canUndo, true);
+    assert.equal(view.messages.at(-1).canRedo, false);
+    view.focus();
+    const lease = view.messages.at(-1).lease;
+    view.send({type: 'edits', lease, targetId: target.id,
+        events: [{type: 'move', blockId: 'block', newCoordinate: {x: 40, y: 0}}]});
+    assert.equal(target.blocks._blocks.block.x, 40);
+
+    view.send({type: 'step', lease, targetId: target.id, redo: false});
+    assert.deepEqual(calls, [{vm, targetId: target.id, redo: false}]);
+    // The window's own history did not step back.
+    assert.equal(target.blocks._blocks.block.x, 40);
+    // Let the provider's promise settle.
+    await new Promise(resolve => setImmediate(resolve));
+    const result = view.messages.at(-1);
+    assert.equal(result.type, 'step-result');
+    assert.equal(result.canUndo, true);
+    view.send({type: 'step', lease, targetId: target.id, redo: true});
+    assert.deepEqual(calls.at(-1), {vm, targetId: target.id, redo: true});
+
+    view.send({type: 'release', lease});
+    session.dispose();
+});
+
+test('CV-04: the parent code area sends undo to the provider instead of the shared history, behind the same guards', async () => {
+    const {provider, calls} = recordingProvider();
+    const {session, connect, target, vm, workspace, focusParent} = fixture(undefined, provider);
+    const view = connect(target);
+    view.focus();
+    const lease = view.messages.at(-1).lease;
+    view.send({type: 'edits', lease, targetId: target.id,
+        events: [{type: 'move', blockId: 'block', newCoordinate: {x: 40, y: 0}}]});
+    // The window holds the lease and the parent is not focused: nothing goes to the provider.
+    workspace.undo(false);
+    assert.deepEqual(calls, []);
+    focusParent();
+    view.send({type: 'release', lease});
+    assert.equal(await workspace.undo(false), true);
+    assert.deepEqual(calls, [{vm, targetId: target.id, redo: false}]);
+    assert.equal(target.blocks._blocks.block.x, 40);
+    assert.equal(workspace.hasUndoStack(), true);
+    assert.equal(workspace.hasRedoStack(), false);
+    session.dispose();
+});
+
+test('CV-03: a code window keeps its own history without a provider or while the provider answers false', async () => {
+    for (const owner of [undefined, recordingProvider(false)]) {
+        const {session, connect, target, workspace, focusParent} = fixture(undefined, owner?.provider);
+        const view = connect(target);
+        view.focus();
+        const lease = view.messages.at(-1).lease;
+        view.send({type: 'edits', lease, targetId: target.id,
+            events: [{type: 'move', blockId: 'block', newCoordinate: {x: 40, y: 0}}]});
+        assert.equal(view.messages.at(-1).canUndo, true);
+        view.send({type: 'step', lease, targetId: target.id, redo: false});
+        assert.equal(target.blocks._blocks.block.x, 0);
+        assert.equal(view.messages.at(-1).type, 'step-result');
+        view.send({type: 'release', lease});
+        focusParent();
+        assert.equal(workspace.hasRedoStack(), true);
+        workspace.undo(true);
+        assert.equal(target.blocks._blocks.block.x, 40);
+        assert.deepEqual(owner?.calls ?? [], []);
+        session.dispose();
+    }
 });

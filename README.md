@@ -115,7 +115,7 @@ It is shown by default, and the project's save format does not change. For a com
 
 | Import | Contents |
 | --- | --- |
-| `.` | `createCodeSession` (an editable view of a target, kept in step with the VM and the other views), `refreshExternalBlockViews`, `attachDockedCodeExtensions`, `attachStageCodePrewarm` |
+| `.` | `createCodeSession` (an editable view of a target, kept in step with the VM and the other views; with `undoProvider`, undo and redo in the code area and the code windows go to the provider while it owns the target), `refreshExternalBlockViews`, `attachDockedCodeExtensions`, `attachStageCodePrewarm` |
 | `./sprite-code-windows` | Code windows and panes inside a sprite tab (`attachCodeWorkspace`, `useSpriteCodeWindows`, `SpriteCodeProvider` and the code pane adapter) |
 | `./script-layout` | Script layout and script views (`attachDockedScriptLayout`, `attachScriptView`) |
 | `./code-extensions` | The extension palette and field action dialog of a code view |
@@ -132,7 +132,7 @@ It is shown by default, and the project's save format does not change. For a com
 | `./block-number-input` | Converts full-width digits and signs typed into number arguments to half-width |
 | `./workspace-tidy` | Counts and deletes the blocks no hat starts and this sprite's unused variables and lists (`unattachedStacks`, `deleteUnattachedBlocks`, `unusedLocalVariables`, `deleteUnusedLocalVariables`) |
 | `./clean-up-comments` | Keeps comments with their scripts in "Clean up blocks": block comments keep their offset from the block, scripts with their comments do not cover one another, and workspace comments that cover a script move beside the scripts. The clean-up only lays out: the deletion questions editor-devtools asks during it are answered no (`installCleanUpComments(ScratchBlocks)`) |
-| `./target-undo-history` | Keeps the code area's undo and redo history for each sprite and the stage across target switches (`attachTargetUndoHistory({vm, getBlockly})`). A history comes back only while the target's code is unchanged since it was put aside |
+| `./target-undo-history` | Keeps the code area's undo and redo history for each sprite and the stage across target switches (`attachTargetUndoHistory({vm, getBlockly})`). A history comes back only while the target's code is unchanged since it was put aside. An optional `undoProvider` (type `UndoProvider`: `undo(vm, targetId, redo)` and `canUndo(vm, targetId, redo)`, such as Workspace Hub while the project is shared between tabs) is asked at each call: while it answers true for the editing target, undo and redo of the main code area go to `undo` and `hasUndoStack()` / `hasRedoStack()` give its answer, without Blockly's stacks; while it answers false, or without it, nothing changes |
 | `./sprite-restore-history` | Lets Edit → Restore Sprite go back through the last 10 deleted sprites, not only the last one (`attachSpriteRestoreHistory({store, vm})`, with the GUI's Redux store) |
 | `./sprite-copy-notice` | `attachSpriteCopyNotice`: when a script dropped on the sprite list is copied into a sprite or the stage, marks its tile and shows a notice naming it, with Undo to remove the copy |
 | `./asset-edit-session`, `./dockview-unsaved` | The asset edit session and the unsaved marks on Dockview tabs, which the host connects to the GUI's editors and layout |
