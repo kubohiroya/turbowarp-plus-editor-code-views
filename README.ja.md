@@ -81,7 +81,7 @@ Matter.js 0.20.0（MIT）で、重力と回転を無効にしたコメント込�
 
 | import | 内容 |
 | --- | --- |
-| `.` | `createCodeSession`（VM とほかの表示と同期する、対象の編集できる表示）、`refreshExternalBlockViews`、`attachDockedCodeExtensions`、`attachStageCodePrewarm` |
+| `.` | `createCodeSession`（VM とほかの表示と同期する、対象の編集できる表示。`undoProvider` を渡すと、それが対象を受け持つ間は、コードエリアと別窓のコードの元に戻す・やり直しをそちらへ送る）、`refreshExternalBlockViews`、`attachDockedCodeExtensions`、`attachStageCodePrewarm` |
 | `./sprite-code-windows` | スプライトのタブの中のコードの窓とペイン（`attachCodeWorkspace`・`useSpriteCodeWindows`・`SpriteCodeProvider`・コードのペインのアダプター） |
 | `./script-layout` | スクリプトの整列とスクリプト表示（`attachDockedScriptLayout`・`attachScriptView`） |
 | `./code-extensions` | コードの表示の拡張パレットと、入力欄の操作のダイアログ |
@@ -98,7 +98,7 @@ Matter.js 0.20.0（MIT）で、重力と回転を無効にしたコメント込�
 | `./block-number-input` | 数値の引数に入力した全角の数字・記号を半角にする |
 | `./workspace-tidy` | ハットにつながっていないブロックと、このスプライトだけの使われていない変数・リストを数えて削除する（`unattachedStacks`・`deleteUnattachedBlocks`・`unusedLocalVariables`・`deleteUnusedLocalVariables`） |
 | `./clean-up-comments` | 「きれいにする」でコメントをスクリプトについて動かす。ブロックのコメントはブロックとの相対位置を保ち、コメントを含めたスクリプト同士が重ならないようにし、スクリプトに重なるワークスペースのコメントはスクリプトの横へ移す。「きれいにする」は並べるだけにし、editor-devtools が途中で出す削除の確認には「いいえ」と答える（`installCleanUpComments(ScratchBlocks)`） |
-| `./target-undo-history` | コードエリアの元に戻す・やり直しの履歴を、スプライト・ステージごとに保ち、切り替えて戻ったときに返す（`attachTargetUndoHistory({vm, getBlockly})`）。履歴を返すのは、離れたときからその対象のコードが変わっていない場合に限る |
+| `./target-undo-history` | コードエリアの元に戻す・やり直しの履歴を、スプライト・ステージごとに保ち、切り替えて戻ったときに返す（`attachTargetUndoHistory({vm, getBlockly})`）。履歴を返すのは、離れたときからその対象のコードが変わっていない場合に限る。省略できる `undoProvider`（型 `UndoProvider`：`undo(vm, targetId, redo)` と `canUndo(vm, targetId, redo)`。タブ間でプロジェクトを共有している間の Workspace Hub など）には呼び出しのたびに問い合わせる。編集中の対象について真を返す間は、メインのコードエリアの元に戻す・やり直しを `undo` に送り、`hasUndoStack()`・`hasRedoStack()` もその答えを返し、Blockly の履歴を使わない。偽を返す間と、渡さないときは従来どおり |
 | `./sprite-restore-history` | 「編集 → スプライトの復元」で、直前の1件だけでなく、削除した最近の10件まで順に戻せるようにする（`attachSpriteRestoreHistory({store, vm})`、GUI の Redux ストアを渡す） |
 | `./sprite-copy-notice` | `attachSpriteCopyNotice`。スプライト一覧の上で離したスクリプトがスプライトや背景にコピーされたとき、そのタイルに印を付け、コピー先を示す通知を出す。通知の「元に戻す」でコピーを取り除く |
 | `./asset-edit-session`・`./dockview-unsaved` | 素材の編集のセッションと、Dockview のタブの未保存の印。ホストが GUI のエディターとレイアウトにつなぐ |
