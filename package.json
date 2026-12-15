@@ -14,6 +14,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./code-workspace-registry": {
+      "types": "./dist/code-workspace-registry.d.ts",
+      "default": "./dist/code-workspace-registry.js"
+    },
     "./code-extensions": {
       "types": "./dist/code-extensions.d.ts",
       "default": "./dist/code-extensions.js"
