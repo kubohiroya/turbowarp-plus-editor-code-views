@@ -1,3 +1,4 @@
+import {isCodeWorkspace} from './code-workspace-registry.ts';
 /**
  * Keep the code area's undo history for each sprite and the stage.
  *
@@ -107,7 +108,7 @@ export function historySignature(vm: Pick<UndoHistoryVM, 'runtime'>, target: His
 
 /**
  * Patch `clearUndo()` of the given ScratchBlocks so the code area connected to `vm` keeps one undo
- * history per target. Only the workspace that sends its events to `vm.blockListener` is affected;
+ * history per target. Only the code area (see `isCodeWorkspace`) is affected;
  * the palette, previews and code windows keep the original behaviour.
  * @returns Something to dispose, which puts the original `clearUndo()` back.
  */
@@ -125,7 +126,7 @@ export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoH
     const exists = (target: HistoryTarget) => vm.runtime.getTargetById(target.id) === target;
 
     const patched = function (this: UndoWorkspace) {
-        if (!this.listeners_?.includes(vm.blockListener)) return clearUndo.call(this);
+        if (!isCodeWorkspace(vm, this)) return clearUndo.call(this);
         const previous = shown.get(this);
         const next = vm.editingTarget;
         if (previous && previous !== next && exists(previous) &&
@@ -155,7 +156,7 @@ export function installTargetUndoHistory(vm: UndoHistoryVM, ScratchBlocks: UndoH
     prototype.clearUndo = patched;
 
     // The main code area's undo and redo go to the provider while it owns the editing target.
-    const provided = (workspace: UndoWorkspace) => workspace.listeners_?.includes(vm.blockListener) ?
+    const provided = (workspace: UndoWorkspace) => isCodeWorkspace(vm, workspace) ?
         providedUndoTarget(undoProvider, vm, vm.editingTarget?.id) : undefined;
     const routedUndo = function (this: UndoWorkspace, redo?: boolean) {
         const targetId = provided(this);
