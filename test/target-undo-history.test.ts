@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {registerCodeWorkspace} from '../dist/code-workspace-registry.js';
 import {attachTargetUndoHistory, installTargetUndoHistory} from '../dist/target-undo-history.js';
 
 function setup() {
@@ -114,6 +115,24 @@ test('other workspaces, such as the palette or a code window, keep the native be
     assert.deepEqual(other.undoStack_, []);
 });
 
+test('a code area attached by attachCodeWorkspace keeps its history, though it sends events through its own listener', () => {
+    const {Workspace, vm, a, b, installed} = setup();
+    // attachCodeWorkspace adds a listener that wraps vm.blockListener, and records the workspace.
+    const workspace = new Workspace();
+    workspace.listeners_.push(event => vm.blockListener(event));
+    const unregister = registerCodeWorkspace(workspace);
+    vm.editingTarget = a;
+    workspace.clearUndo();
+    workspace.undoStack_.push({group: 'move'});
+    vm.editingTarget = b;
+    workspace.clearUndo();
+    vm.editingTarget = a;
+    workspace.clearUndo();
+    assert.deepEqual(workspace.undoStack_, [{group: 'move'}]);
+    unregister();
+    installed.dispose();
+});
+
 test('disposing puts the native clearUndo back', () => {
     const {Workspace, nativeClearUndo, installed} = setup();
     assert.notEqual(Workspace.prototype.clearUndo, nativeClearUndo);
@@ -218,6 +237,24 @@ test('CV-01: other workspaces, such as the palette or a code window, keep Blockl
     assert.deepEqual(other.native, [false]);
     assert.equal(other.hasRedoStack(), false);
     assert.deepEqual(calls, []);
+    attached.dispose();
+});
+
+test('CV-01: the code area attached by attachCodeWorkspace sends undo to the provider too', async () => {
+    const {Workspace, blocks, vm, target, calls, provider} = providerSetup();
+    const attached = attachTargetUndoHistory({vm, getBlockly: async () => blocks, undoProvider: provider});
+    await attached.ready;
+    const workspace = new Workspace();
+    workspace.listeners_.push(event => vm.blockListener(event));
+    workspace.undoStack_.push({group: 'move'});
+    const unregister = registerCodeWorkspace(workspace);
+    assert.equal(await workspace.undo(false), true);
+    assert.deepEqual(calls, [{vm, targetId: target.id, redo: false}]);
+    assert.deepEqual(workspace.native, []);
+    assert.equal(workspace.hasRedoStack(), false);
+    unregister();
+    workspace.undo(false);
+    assert.deepEqual(workspace.native, [false]);
     attached.dispose();
 });
 
