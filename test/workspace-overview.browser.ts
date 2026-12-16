@@ -178,6 +178,8 @@ test('the minimap size is chosen from its menu and remembered, and the minimap i
     const map = page.locator('[data-workspace-minimap]');
     const background = () => map.evaluate(element => getComputedStyle(element).backgroundColor);
     const resting = await background();
+    // At rest the code behind shows through as frosted glass.
+    assert.match(await map.evaluate(element => getComputedStyle(element).backdropFilter), /blur\(6px\)/);
     const small = await map.boundingBox();
     await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2);
     await expect.poll(background).not.toBe(resting);
