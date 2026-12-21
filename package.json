@@ -82,6 +82,10 @@
       "types": "./dist/block-argument-text.d.ts",
       "default": "./dist/block-argument-text.js"
     },
+    "./block-text-width": {
+      "types": "./dist/block-text-width.d.ts",
+      "default": "./dist/block-text-width.js"
+    },
     "./block-number-input": {
       "types": "./dist/block-number-input.d.ts",
       "default": "./dist/block-number-input.js"
