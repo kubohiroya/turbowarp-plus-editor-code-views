@@ -87,6 +87,9 @@ export function installCanvasTextWidth(ScratchBlocks: TextWidthScratchBlocks): (
         const font = context && fontOf(textElement, className);
         if (!context || !font) return original.call(field, textElement);
         context.font = font.font;
+        // SVG text is laid out without hinting. A canvas on Linux hints by default and rounds each
+        // advance to a whole pixel, which made a 120px label 1.5px narrower.
+        if ('textRendering' in context) context.textRendering = 'geometricPrecision';
         if ('letterSpacing' in context) {
             context.letterSpacing = font.letterSpacing === 'normal' ? '0px' : font.letterSpacing;
         }
