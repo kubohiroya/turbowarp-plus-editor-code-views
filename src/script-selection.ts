@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import {layoutAction} from './layout-action.ts';
 /**
  * Select several scripts in the free layout and move or delete them together.
  *
@@ -183,13 +184,16 @@ function installHooks(blocks) {
         };
         dragger.endBlockDrag = function (event, delta) {
             const owner = owners.get(this.workspace_);
+            let afterDrop: (() => void) | undefined;
             // Move or delete the other scripts in the drag's event group, which the original call closes.
             try {
-                owner?.dragEnding(this, event, delta);
+                afterDrop = owner?.dragEnding(this, event, delta);
             } catch (error) {
                 owner?.onError(error);
             }
-            return endBlockDrag.call(this, event, delta);
+            const result = endBlockDrag.call(this, event, delta);
+            afterDrop?.();
+            return result;
         };
     }
     const block = blocks.BlockSvg?.prototype;
@@ -217,6 +221,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     const window = document.defaultView;
     const mac = isMacPlatform(window.navigator);
     const selected = new Set<string>();
+    let wholeScript = false;
     let companions: {block: SelectableBlock; start: Point}[] = [];
     /** The last group drop outside the blocks area, which the GUI may copy to a sprite. */
     let outsideDrop: OutsideDrop | undefined;
@@ -300,6 +305,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         if (selected.has(block.id)) selected.delete(block.id);
         else selected.add(block.id);
         paint();
+        layoutAction(injection, 'toggle', [...selected]);
     }
 
     const clear = () => {
@@ -376,9 +382,11 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         element.remove();
         if (!rect || (rect.right - rect.left < 3 && rect.bottom - rect.top < 3)) return;
         const hits = visibleTops().filter(block => intersects(rect, block.getSvgRoot().getBoundingClientRect())).map(block => block.id);
+        const previous = selected.size;
         if (remove) for (const id of hits) selected.delete(id);
         else for (const id of hits) selected.add(id);
         paint();
+        if (selected.size !== previous) layoutAction(injection, remove ? 'exclude' : 'marquee', [...selected]);
     }
 
     function onMouseDown(event: MouseEvent) {
@@ -416,7 +424,10 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         if (!pendingClear) return;
         const {start} = pendingClear;
         pendingClear = undefined;
-        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) clear();
+        if (selected.size && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) {
+            clear();
+            layoutAction(injection, 'clear', []);
+        }
     }
 
     function onKeyDown(event: KeyboardEvent) {
@@ -454,7 +465,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             companions = [];
             outsideDrop = undefined;
             const dragged = dragger.draggingBlock_ as SelectableBlock;
-            const wholeScript = wholeScriptDrags.has(workspace.currentGesture_);
+            wholeScript = wholeScriptDrags.has(workspace.currentGesture_);
             if ((!wholeScript && !selected.has(dragged.id)) || dragged.getParent()) {
                 // A plain drag on an unselected script or a detached block moves only that block stack.
                 if (!selected.has(dragged.id)) clear();
@@ -488,6 +499,10 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
                 // A drop outside the blocks area is undone as one group by Blockly, these moves included.
                 if (dragger.wasOutside_) rememberOutsideDrop(dragger.draggingBlock_.id, moving.map(({block}) => block.id));
                 for (const {block} of moving) block.moveBy(offset.x, offset.y);
+                if (wholeScript && !dragger.wasOutside_ && (offset.x || offset.y)) {
+                    const ids = [dragger.draggingBlock_.id, ...moving.map(({block}) => block.id)];
+                    return () => layoutAction(injection, 'move', ids);
+                }
             }
         },
         /** The group drop the GUI is copying to a sprite, once. */

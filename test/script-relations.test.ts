@@ -286,9 +286,10 @@ test('script menu groups direct sites in script order and selects only unique lo
         block('value', 'data_variable', {parent: 'dynamic'})
     ]);
     const received: string[][] = [];
+    const bulk: boolean[] = [];
     const menus = scriptRelationMenu({targets: [sprite, target('b', [receive('remote', 'go')])],
         targetId: 'a', scriptId: 'start', order: ['second', 'nested', 'again', 'unknown', 'send1', 'send2', 'send3', 'dynamic'],
-        japanese: false, show() {}, add: ids => received.push(ids)});
+        japanese: false, show() {}, add: (ids, all) => {received.push(ids); bulk.push(all);}});
     assert.deepEqual(menus.map(menu => menu.text), ['Function calls', 'Message sends']);
     const [functions, messages] = menus.map(menu => menu.twPlusSubmenu);
     assert.deepEqual(functions.slice(0, -1).map(item => item.text), ['1. two', '2. one', '3. one', '4. missing']);
@@ -298,6 +299,7 @@ test('script menu groups direct sites in script order and selects only unique lo
     functions.at(-1).callback();
     messages[0].children.at(-1).callback();
     messages.at(-1).callback();
+    assert.deepEqual(bulk, [true, false, true]);
     assert.deepEqual(received, [['g', 'f'], ['r1', 'r2'], ['r1', 'r2', 'r3']]);
 });
 

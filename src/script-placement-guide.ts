@@ -12,6 +12,7 @@ export const isHatBlock = (block: HatBlock) => !block.previousConnection && !blo
 
 interface GuideOptions {
     surface: SVGSVGElement;
+    onEnlarge?(id: string): void;
     canvas: SVGElement;
     selector: string;
     getScale(): number;
@@ -20,7 +21,7 @@ interface GuideOptions {
 }
 
 /** Keep hats readable during manual placement without changing Blockly's scale or block coordinates. */
-export function attachPlacementGuide({surface, canvas, selector, getScale, isDragging, resolve}: GuideOptions) {
+export function attachPlacementGuide({surface, canvas, selector, getScale, isDragging, resolve, onEnlarge}: GuideOptions) {
     const document = surface.ownerDocument;
     const view = document.defaultView!;
     let held = false;
@@ -57,6 +58,7 @@ export function attachPlacementGuide({surface, canvas, selector, getScale, isDra
             clear();
             active = {root, hat, body, next: root.nextSibling};
             hat.dataset.twPlusPlacement = 'hat';
+            onEnlarge?.(top.id);
             if (body) body.dataset.twPlusPlacement = 'body';
             // Keep the enlarged label in front of neighbouring scripts.
             if (active.next) canvas.appendChild(root);

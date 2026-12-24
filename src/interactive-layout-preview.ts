@@ -1,3 +1,4 @@
+import {layoutAction} from './layout-action.ts';
 import {scriptContour} from './script-contour.ts';
 import {attachPlacementGuide} from './script-placement-guide.ts';
 import {createLayoutGraph, type LayoutNode} from './interactive-script-layout.ts';
@@ -13,10 +14,11 @@ type Point = {x: number; y: number};
 /** A single SVG scene for the lifetime of the preview. Only transforms and links change per frame. */
 export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeof readSemanticWorkspace>,
     edges: readonly ScriptRelation[], targetId: string, selection: string[], signal: AbortSignal,
-    t: (en: string, ja: string) => string, status: HTMLElement, apply: HTMLButtonElement, canvas: SVGGraphicsElement) {
+    t: (en: string, ja: string) => string, status: HTMLElement, apply: HTMLButtonElement, canvas: SVGGraphicsElement, pane: HTMLElement) {
     const doc = host.ownerDocument, win = doc.defaultView!;
     const graph = createLayoutGraph(snapshot.scripts, edges, targetId, snapshot.obstacles, selection);
     const {nodes, links} = graph;
+    const selectedIds = () => nodes.filter(n => n.selected).map(n => n.script.id);
     const toolbar = doc.createElement('div');
     toolbar.className = 'tw-live-tools';
     const viewport = doc.createElement('div');
@@ -34,14 +36,21 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
     const pause = t('Pause', '一時停止');
     const resume = t('Resume', '再開');
     const play = button(start, () => {
-        if (running) {paused = true; stop(); draw();}
-        else if (prepared) animate();
+        if (running) {
+            paused = true; stop(); draw();
+            layoutAction(pane, 'pause', selectedIds());
+        } else if (prepared) {
+            animate();
+            layoutAction(pane, 'resume', selectedIds());
+        }
         else void prepare();
     });
     const all = button(t('Select all', 'すべて選択'), () => change(nodes, true));
     const clear = button(t('Clear selection', '選択を解除'), () => change(nodes, false));
     const expand = button(t('Add neighbors', 'つながる相手を追加'), () => {
+        const count = selectedIds().length;
         change(nodes.filter(n => n.selected).flatMap(n => [...graph.neighbors.get(n)!]), true);
+        if (selectedIds().length > count) layoutAction(pane, 'neighbors', selectedIds());
     });
     const unlock = button(t('Unpin all', 'すべての固定を解除'), () => {
         for (const node of nodes) node.pinned = false;
@@ -278,6 +287,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
                 p.y + n.script.height <= cy + viewport.clientHeight / scale / 2;
             if (nodes.some(n => n.selected && (!visible(n, n) || (!n.pinned && !visible(n.goal, n))))) fit(true);
             animate();
+            layoutAction(pane, 'start', selectedIds());
         } catch {
             if (signal.aborted) return;
             calculating = false;
@@ -299,7 +309,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         draw();
     }
     function toggle(n: Node) {
-        if (n.pinned) {n.pinned = false; wake();}
+        if (n.pinned) {n.pinned = false; wake(); layoutAction(pane, 'unpin', [n.script.id]);}
         else change([n], !n.selected);
     }
     scene.addEventListener('pointerdown', e => {
@@ -357,7 +367,10 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
                     intersects(rect, hitArea.getBoundingClientRect()));
                 if (hits.length) change(hits.map(c => c.node), !marquee.remove);
             }
-        } else if (node && !moved && e.type === 'pointerup') toggle(node);
+        } else if (node && e.type === 'pointerup') {
+            if (!moved) toggle(node);
+            else if (prepared && node.pinned) layoutAction(pane, 'pin', [node.script.id]);
+        }
         placement.refresh();
         draw();
     };
