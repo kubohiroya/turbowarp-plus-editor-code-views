@@ -22,12 +22,16 @@ export interface ScriptViewMenuWorkspace {
     showContextMenu_(event: MouseEvent): void;
 }
 
-interface MenuConfig {
+export interface ScriptViewSubmenu {
     label: string;
+    choices: (MenuOption & {checked: boolean})[];
+}
+
+interface MenuConfig {
+    submenus: ScriptViewSubmenu[];
     options?: MenuOption[];
     /** Items that delete, put last beside Blockly's own "Delete N blocks". */
     deletions?: WorkspaceMenuItem[];
-    choices: (MenuOption & {checked: boolean})[];
 }
 
 /** A Blockly menu item, with the marks other packages give it. */
@@ -97,7 +101,7 @@ export function attachScriptViewMenu(
     const document = host.ownerDocument;
     let closeMenu: (() => void) | undefined;
 
-    function addSubmenu(menu: Parameters<typeof attachSubmenu>[1], index: number, config: MenuConfig, rtl: boolean, owner: object) {
+    function addSubmenu(menu: Parameters<typeof attachSubmenu>[1], index: number, config: ScriptViewSubmenu, rtl: boolean, owner: object) {
         const close: () => void = attachSubmenu(blocks, menu, index, config, rtl, owner, () => {
             if (closeMenu === close) closeMenu = undefined;
         });
@@ -115,13 +119,13 @@ export function attachScriptViewMenu(
         // the GUI would draw an addon's divider by its place in the list before this order.
         ContextMenu.populate_ = (options, rtl) => {
             const config = getMenu();
-            const trigger = triggerOption(config.label);
+            const triggers = config.submenus.map(({label}) => triggerOption(label));
             for (const option of options as WorkspaceMenuItem[]) option.separator = false;
-            const {items, dividers} = arrangeWorkspaceMenu(options, blocks.Msg, [trigger, ...(config.options ?? [])],
+            const {items, dividers} = arrangeWorkspaceMenu(options, blocks.Msg, [...triggers, ...(config.options ?? [])],
                 config.deletions);
             const menu = populate.call(ContextMenu, items, rtl);
             drawDividers(menu, dividers);
-            addSubmenu(menu, items.indexOf(trigger), config, rtl, ContextMenu);
+            config.submenus.forEach((entry, i) => addSubmenu(menu, items.indexOf(triggers[i]), entry, rtl, ContextMenu));
             return menu;
         };
         try {
@@ -137,7 +141,8 @@ export function attachScriptViewMenu(
         event.stopPropagation();
         const config = getMenu();
         const rtl = workspace.RTL;
-        const menu = ContextMenu.populate_([triggerOption(config.label), ...(config.options ?? []).map(option => ({...option,
+        const triggers = config.submenus.map(({label}) => triggerOption(label));
+        const menu = ContextMenu.populate_([...triggers, ...(config.options ?? []).map(option => ({...option,
             callback() {WidgetDiv.hideIfOwner(surface); option.callback();}
         }))], rtl);
         const outside = new document.defaultView.AbortController();
@@ -145,7 +150,7 @@ export function attachScriptViewMenu(
             outside.abort();
             menu.dispose();
         });
-        addSubmenu(menu, 0, config, rtl, surface);
+        config.submenus.forEach((entry, index) => addSubmenu(menu, index, entry, rtl, surface));
         ContextMenu.position_(menu, event, rtl);
         document.addEventListener('pointerdown', event => {
             if (!WidgetDiv.DIV.contains(event.target as Node)) WidgetDiv.hideIfOwner(surface);

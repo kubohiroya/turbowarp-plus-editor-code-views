@@ -1,5 +1,5 @@
 import './script-arrows.page.ts';
-import {attachFunctionCallMenu} from '../../dist/code-pane.js';
+import {attachFunctionCallMenu, createCodePaneAdapter} from '../../dist/code-pane.js';
 import {createContextMenuIcons} from '../../dist/context-menu-icons.js';
 import {attachDockedScriptLayout} from '../../dist/script-layout-view.js';
 import {selectedScriptIds} from '../../dist/script-selection.js';
@@ -30,6 +30,19 @@ declare const Blockly: any;
     };
     (globalThis as any).menuFixture = {
         workspace, vm, opened,
+        setupArrowMenu() {
+            // Give existing blocks a test extension declaration so the same endpoints have two arrow kinds.
+            vm.runtime._blockInfo.push({blocks: [
+                {json: {type: 'event_broadcast'}, info: {scriptRelations: {
+                    references: [{channel: 'test.link', argument: 'BROADCAST_INPUT'}]}}},
+                {json: {type: 'event_whenbroadcastreceived'}, info: {scriptRelations: {
+                    targets: [{channel: 'test.link', argument: 'BROADCAST_OPTION'}]}}}
+            ]});
+            layout.view.relations.update();
+            const adapter = createCodePaneAdapter(vm, locale);
+            adapter.restore({id: 'first', targetId: vm.editingTarget.id, section: 0});
+            this.visibility = adapter.relations.getVisibility;
+        },
         selected: () => selectedScriptIds(workspace).sort(),
         attachWorkspace() {
             Blockly.ScratchMsgs.currentLocale_ = locale;

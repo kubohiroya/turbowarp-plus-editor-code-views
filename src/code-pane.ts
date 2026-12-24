@@ -89,20 +89,26 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
         };
     }
 
+    function showVisibility(paneId: string) {
+        setDockedRelationVisibility(vm, getVisibility(paneId), next => setVisibility(paneId, next));
+    }
+
+    function setVisibility(paneId: string, value: ScriptRelationVisibility) {
+        const before = getVisibility(paneId);
+        // `reference` is optional: an omitted value and an explicit one are different settings.
+        if (before.function === value.function && before.message === value.message &&
+            before.reference === value.reference) return;
+        visibilities.set(paneId, {...value});
+        if (current === paneId) showVisibility(paneId);
+        for (const listener of visibilityListeners) listener();
+        session.changed();
+    }
+
     return {
         /** Independent arrow filters belong to a code pane, including when its workspace is parked. */
         relations: {
             getVisibility,
-            setVisibility(paneId: string, value: ScriptRelationVisibility) {
-                const before = getVisibility(paneId);
-                // `reference` is optional: an omitted value and an explicit one are different settings.
-                if (before.function === value.function && before.message === value.message &&
-                    before.reference === value.reference) return;
-                visibilities.set(paneId, {...value});
-                if (current === paneId) setDockedRelationVisibility(vm, value);
-                for (const listener of visibilityListeners) listener();
-                session.changed();
-            },
+            setVisibility,
             subscribe(listener: () => void) {
                 visibilityListeners.add(listener);
                 return () => visibilityListeners.delete(listener);
@@ -185,7 +191,7 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
                 visibilities.set(pane.id, {...presentation.relationVisibility});
                 for (const listener of visibilityListeners) listener();
             }
-            setDockedRelationVisibility(vm, getVisibility(pane.id));
+            showVisibility(pane.id);
             applyFocus(pane.id);
             getDockedScriptLayout(vm)?.view.setView(views.get(pane.id) ?? 'free');
             if (!presentation) return;
@@ -240,6 +246,7 @@ export function createCodePaneAdapter(vm, locale: string, attachMinimap?: Attach
                     preview = bridge?.preview(blocks, chrome, {target, presentation, attachMinimap, watermark, locale, dropElement: surface,
                         scriptView: views.get(pane.id), onScriptViewChange: view => views.set(pane.id, view),
                         relationVisibility: getVisibility(pane.id),
+                        onRelationVisibilityChange: value => setVisibility(pane.id, value),
                         scriptId: focused.get(pane.id)?.scriptId});
                 }
                 preview?.setRelationVisibility(getVisibility(pane.id));
