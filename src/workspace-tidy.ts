@@ -117,6 +117,6 @@ export function deleteUnusedLocalVariables(workspace: TidyWorkspace, events: Tid
 
 /** The background menu's label for deleting the stacks no hat starts. */
 export function unattachedLabel(count: number, locale: string): string {
-    if (/^ja(?:-|$)/i.test(locale)) return `ハットにつながっていないブロックを削除（${count}個）`;
+    if (/^ja(?:-|$)/i.test(locale)) return `ハットに未接続のブロック（${count}個）`;
     return count === 1 ? 'Delete 1 block not under a hat' : `Delete ${count} blocks not under a hat`;
 }

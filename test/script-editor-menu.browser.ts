@@ -41,7 +41,12 @@ test('Free layout background menu toggles three independent arrow kinds in the c
         await expect(lines('function')).toHaveCount(3);
         await expect(lines('reference').first()).toBeAttached();
         await background();
-        await item(page, 'コードの並びの見え方を変更する').hover();
+        const deletion = item(page, '削除');
+        await expect(deletion).toHaveAttribute('aria-haspopup', 'menu');
+        await deletion.hover();
+        await expect(page.getByRole('menuitem', {name: /すべてのブロック（[0-9]+個）を削除/})).toBeVisible();
+        await item(page, 'コードの表示方法').hover();
+        await expect(deletion).toHaveAttribute('aria-expanded', 'false');
         await expect(page.getByRole('menuitemradio')).toHaveCount(3);
         await arrows.hover();
         await expect(page.getByRole('menuitemradio')).toHaveCount(0);
@@ -67,7 +72,7 @@ test('Free layout background menu toggles three independent arrow kinds in the c
         await expect(lines('function')).toHaveCount(3);
         await page.evaluate(() => (globalThis as any).menuFixture.view('z'));
         await background();
-        await expect(item(page, 'コードの並びの見え方を変更する')).toBeVisible();
+        await expect(item(page, 'コードの表示方法')).toBeVisible();
         await expect(arrows).toHaveCount(0);
     } finally {await page.close();}
 });
@@ -144,6 +149,11 @@ test('an item with choices opens them in a submenu, by pointer and by keyboard',
         await expect(page.locator('.tw-script-view-submenu')).toBeFocused();
         await page.keyboard.press('ArrowLeft');
         await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await page.keyboard.press('ArrowRight');
+        await expect(page.locator('.tw-script-view-submenu')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('ArrowRight');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     } finally {await page.close();}
 });
 

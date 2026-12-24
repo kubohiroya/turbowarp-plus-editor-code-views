@@ -82,7 +82,7 @@ export function createScriptMarquee(host: HTMLElement, event: MouseEvent) {
 }
 
 const labels = (locale: string, count: number) => /^ja(?:-|$)/i.test(locale) ?
-    {remove: `選択した${count}個のスクリプトを削除`, inUse: '削除を取り消しました', ok: 'OK', close: '閉じる'} :
+    {remove: `選択した${count}本を削除`, inUse: '削除を取り消しました', ok: 'OK', close: '閉じる'} :
     {remove: count === 1 ? 'Delete 1 selected script' : `Delete ${count} selected scripts`,
         inUse: 'The deletion was undone', ok: 'OK', close: 'Close'};
 
@@ -551,7 +551,8 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             if (readOnly() || !selected.has(block.getRootBlock().id)) return undefined;
             const count = deletable().length;
             if (!count) return undefined;
-            return {text: labels(getLocale(), count).remove, enabled: true, _twPlusMenuRole: 'deleteSelection', callback: deleteSelected};
+            return {text: labels(getLocale(), count).remove, enabled: true, _twPlusMenuRole: 'deleteSelection',
+                twPlusMenuIcon: 'delete', callback: deleteSelected};
         },
         dispose() {
             finishMarquee(undefined);

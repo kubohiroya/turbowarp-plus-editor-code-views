@@ -105,7 +105,7 @@ This package owns the menu, the preview and the moves. Existing `attachDockedScr
 
 ### Free-layout background menu
 
-The free-layout background menu is ordered, with a divider between groups (`arrangeWorkspaceMenu`): what to put here (Script Transfer's paste, which names what the clipboard holds, and load from file), add comment, items this package does not know (addons), the layout view submenu, then deletion ("Delete N blocks not under a hat", Blockly's "Delete N blocks"). Undo and redo are in the Edit menu and the clean-up is in the Code menu, so the background menu leaves them out.
+The free-layout background menu groups Paste, Load from File and Add Comment together. Paste shows the clipboard contents when known. Other addon items have their own group. **Code layout** selects a layout and **Show arrows** toggles function, message and extension references independently. **Delete** lists blocks without a hat and all blocks separately, with counts. Empty choices are disabled. `arrangeWorkspaceMenu` orders the groups and collects the deletion choices. Undo and redo are in the Edit menu and the clean-up is in the Code menu, so the background menu leaves them out.
 
 `./workspace-tidy` counts and deletes the stacks no hat starts (their top block joins a stack or an input) and this sprite's unused local variables and lists. A variable another sprite reads through the "of" sensing block counts as used. Each deletion is one undo step. `getDockedScriptLayout(vm)` hands these, the view choice and folding to the Code menu.
 

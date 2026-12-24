@@ -17,6 +17,9 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
     createSectionIcon?(document: Document, section: 'functions' | 'calls', className: string): SVGSVGElement;
 }) {
     const paths = {
+        below: 'M4 5h10M4 12h8M4 19h8M18 5v14m-3-3 3 3 3-3',
+        script: 'M4 3h16v6H4zM4 9v6h16V9M4 15v6h12v-6',
+        arrows: 'M3 6h6a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3h6m-3-3 3 3-3 3M12 11V9a3 3 0 0 1 3-3h6m-3-3 3 3-3 3',
         open: 'M13 4h7v7m0-7-9 9m-1-8H4v15h15v-6',
         duplicate: 'M8 8V4h12v12h-4M4 8h12v12H4z',
         copy: 'M8 4h12v12M4 8h12v12H4zM7 12h6m-6 4h4',
@@ -208,7 +211,12 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
 
         const decorate = (document, option, isArgument) => {
             const {text} = option;
-            if (!showIcons || typeof text !== 'string') return option;
+            if (!showIcons) return option;
+            if (Array.isArray(text) && option.twPlusMenuIcon) {
+                const icon = createContextMenuIcon(document, option.twPlusMenuIcon);
+                return icon ? {...option, text: [icon, ...text]} : option;
+            }
+            if (typeof text !== 'string') return option;
             const action = option.twPlusMenuIcon || (variableChoices.has(option.callback) && 'switch') ||
                 localizedAction(text, ScratchBlocks.Msg, messageActions, '%1') ||
                 localizedAction(text, addonMessages, blockAddonActions, '{var}') ||
