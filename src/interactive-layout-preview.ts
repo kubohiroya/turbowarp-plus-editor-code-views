@@ -1,3 +1,4 @@
+import {scriptContour} from './script-contour.ts';
 import {attachPlacementGuide} from './script-placement-guide.ts';
 import {createLayoutGraph, type LayoutNode} from './interactive-script-layout.ts';
 import {createScriptMarquee, intersects} from './script-selection.ts';
@@ -63,6 +64,12 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         for (const [key, val] of Object.entries(attrs)) el.setAttribute(key, String(val));
         return el;
     };
+    const selectedRing = scriptContour(scene);
+    const pinnedRing = scriptContour(scene, '#02856d');
+    const overlapRing = scriptContour(scene, '#db4040');
+    scene.style.setProperty('--tw-selection-contour', selectedRing.url);
+    scene.style.setProperty('--tw-pinned-contour', pinnedRing.url);
+    scene.style.setProperty('--tw-overlap-contour', overlapRing.url);
     const paths = make('g', {'pointer-events': 'none'});
     scene.prepend(paths);
     const wires = links.map(link => {
@@ -77,8 +84,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
     const cards = nodes.map((node, i) => {
         const {script: s} = node;
         const card = make('g', {'data-live-script': s.id, tabindex: 0, role: 'button'});
-        const outline = make('rect', {x: -8, y: -8, width: s.width + 16, height: s.height + 16, rx: 10,
-            'vector-effect': 'non-scaling-stroke'});
+        const hitArea = make('rect', {x: -8, y: -8, width: s.width + 16, height: s.height + 16, rx: 10});
         const body = copies[i];
         body.classList.remove('tw-plus-script-selected');
         body.setAttribute('transform', `translate(${s.origin.x - s.x} ${s.origin.y - s.y})`);
@@ -86,7 +92,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         const badge = make('text', {x: -3, y: -14, 'font-size': 18, 'font-weight': 700});
         const name = (s.block as {toString(limit?: number): string}).toString(48);
         card.setAttribute('aria-label', `${i + 1} · ${name}`);
-        card.append(outline, body, badge);
+        card.append(hitArea, body, badge);
         scene.append(card);
         card.addEventListener('keydown', event => {
             if (calculating) return;
@@ -102,9 +108,23 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         // The hat's inline inputs do not belong to the body below its notch.
         const next = (s.block as {getNextBlock?(): {id: string} | null}).getNextBlock?.();
         const stack = next && Array.from(body.children).find(child => child.getAttribute('data-id') === next.id);
-        return {node, card, badge, outline, hat: body, stack: stack as SVGElement | undefined};
+        return {node, card, badge, hitArea, hat: body, stack: stack as SVGElement | undefined};
     });
     const lookup = new Map(cards.map(c => [c.node.script.id, c]));
+    // The old card edges can sit far from the blocks, especially when a script has comments.
+    // Measure the first visible block once, before the graph starts moving.
+    const anchors = new Map<Node, {left: number; right: number; y: number}>();
+    for (const {node, hat, hitArea} of cards) {
+        if (!graph.neighbors.get(node)?.size) continue;
+        const box = hitArea.getBoundingClientRect();
+        const block = hat.querySelector(':scope > .blocklyPath')?.getBoundingClientRect();
+        if (!box.width || !block?.width) continue;
+        const unit = hitArea.width.baseVal.value / box.width;
+        const left = hitArea.x.baseVal.value + (block.left - box.left) * unit;
+        const top = hitArea.y.baseVal.value + (block.top - box.top) * unit;
+        // Stay on the header even for a C-shaped top block.
+        anchors.set(node, {left, right: left + block.width * unit, y: top + Math.min(26, block.height * unit / 2)});
+    }
     for (const c of snapshot.comments) {
         const owner = lookup.get(c.rootId);
         const x = c.x - (owner?.node.script.x ?? 0), y = c.y - (owner?.node.script.y ?? 0);
@@ -117,7 +137,13 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
     }
 
     let scale = 1, cx = 0, cy = 0;
+    let drawnScale = 0;
     function view() {
+        if (scale !== drawnScale) {
+            drawnScale = scale;
+            for (const ring of [selectedRing, pinnedRing, overlapRing]) ring.resize(scale);
+            drawWires();
+        }
         const w = viewport.clientWidth / scale, h = viewport.clientHeight / scale;
         if (w && h) scene.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
     }
@@ -168,6 +194,23 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
             if (item) return {top: item.node.script.block, hat: item.hat, body: item.stack};
         }
     });
+    function wireEnd(node: Node, side: number) {
+        const anchor = anchors.get(node);
+        const edge = side > 0 ? (anchor?.right ?? node.script.width) : (anchor?.left ?? 0);
+        const gap = node.selected ? 8 / scale : 0;
+        return {x: Math.round(node.x) + edge + side * gap, y: Math.round(node.y) + (anchor?.y ?? node.script.height / 2)};
+    }
+    function drawWires() {
+        for (const {from: a, to: b, path, head} of wires) {
+            const sign = a.x + a.script.width / 2 <= b.x + b.script.width / 2 ? 1 : -1;
+            const start = wireEnd(a, sign), end = wireEnd(b, -sign);
+            const {x, y} = start, {x: u, y: v} = end;
+            const curve = sign * Math.max(42, Math.abs(u - x) / 2);
+            path.setAttribute('d', `M${x} ${y} C${x + curve} ${y} ${u - curve} ${v} ${u} ${v}`);
+            head.setAttribute('transform', `translate(${u} ${v}) scale(${sign} 1)`);
+            path.style.opacity = head.style.opacity = a.selected && b.selected ? '1' : '.35';
+        }
+    }
     function draw() {
         if (signal.aborted) return;
         const conflicts = graph.conflicts();
@@ -182,15 +225,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
             if (n.selected) count++;
             if (n.pinned) pinned++;
         }
-        for (const {from: a, to: b, path, head} of wires) {
-            const sign = a.x + a.script.width / 2 <= b.x + b.script.width / 2 ? 1 : -1;
-            const x = a.x + (sign > 0 ? a.script.width : 0) + 9 * sign, y = a.y + a.script.height / 2;
-            const u = b.x + (sign > 0 ? 0 : b.script.width) - 9 * sign, v = b.y + b.script.height / 2;
-            const curve = sign * Math.max(42, Math.abs(u - x) / 2);
-            path.setAttribute('d', `M${x} ${y} C${x + curve} ${y} ${u - curve} ${v} ${u} ${v}`);
-            head.setAttribute('transform', `translate(${u} ${v}) scale(${sign} 1)`);
-            path.style.opacity = head.style.opacity = a.selected && b.selected ? '1' : '.35';
-        }
+        drawWires();
         const playing = running ? pause : prepared ? resume : start;
         if (play.textContent !== playing) play.textContent = playing;
         play.disabled = calculating || count === pinned;
@@ -318,8 +353,8 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
             const rect = marquee.place(e);
             marquee.element.remove();
             if (moved && e.type === 'pointerup') {
-                const hits = cards.filter(({outline, node}) => node.selected === marquee.remove &&
-                    intersects(rect, outline.getBoundingClientRect()));
+                const hits = cards.filter(({hitArea, node}) => node.selected === marquee.remove &&
+                    intersects(rect, hitArea.getBoundingClientRect()));
                 if (hits.length) change(hits.map(c => c.node), !marquee.remove);
             }
         } else if (node && !moved && e.type === 'pointerup') toggle(node);
