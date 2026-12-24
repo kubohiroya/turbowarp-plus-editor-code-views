@@ -2,6 +2,14 @@
 import React from 'react';
 import {attachSubmenu, createSubmenuArrow} from './context-submenu.ts';
 
+/** Subdivide the host's script section after addons have finished ordering it. */
+function scriptSection(option) {
+    const role = option._twPlusMenuRole;
+    if (role === 'space' || option.twPlusMenuIcon === 'space' || role === 'fold' || role === 'lock') return 'layout';
+    if (role === 'scriptRelations' && option.twPlusSubmenu?.length) return 'links';
+    if (role === 'scriptEditor' || role === 'scriptRelations') return 'views';
+}
+
 export function createContextMenuIcons({enabled, addonMessages, styles, renderSectionIcon, createSectionIcon}: {
     enabled: boolean; addonMessages: Record<string, string>; styles: Record<string, string>;
     renderSectionIcon?(section: 'functions' | 'calls', className: string): React.ReactNode;
@@ -224,6 +232,14 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
                 return {...shown, text: [...text, createSubmenuArrow(document)]};
             });
             const menu = populate.call(this, decorated, rtl);
+            // A border keeps Blockly menu indices and keyboard navigation intact at every level.
+            for (let index = 1; index < options.length; index++) {
+                const option = options[index];
+                const section = scriptSection(option);
+                if (option.separator || (section && section !== scriptSection(options[index - 1]))) {
+                    menu.getChildAt(index).getElement().classList.add('tw-menu-divider');
+                }
+            }
             for (const {index, label, choices} of submenus) {
                 attachSubmenu({ContextMenu, WidgetDiv}, menu, index, {label: String(label), choices}, rtl, ContextMenu);
             }

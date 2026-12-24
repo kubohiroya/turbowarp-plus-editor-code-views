@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {scriptRelationMenu} from '../src/script-relation-menu.ts';
 import {readScriptRelations, type RelationBlock, type RelationTarget} from '../src/script-relations.ts';
 
 const block = (id: string, opcode: string, values: Partial<RelationBlock> = {}): RelationBlock => ({id, opcode, ...values});
@@ -271,4 +272,72 @@ test('a JSON argument with a value path reads the reference from inside each obj
         ['flat', undefined, 'door → lost', 'missing'],
         ['wrapped', 'outside', 'door → outside', undefined]
     ]);
+});
+
+test('script menu groups direct sites in script order and selects only unique local destinations', () => {
+    const sprite = target('a', [
+        block('start', 'event_whenflagclicked'), block('loop', 'control_repeat', {parent: 'start'}),
+        ...definition('f', 'one'), ...definition('g', 'two'), ...definition('indirect', 'other'),
+        call('nested', 'one', 'loop'), call('again', 'one', 'start'), call('second', 'two', 'start'),
+        call('inside', 'other', 'g'), call('unknown', 'missing', 'start'),
+        ...send('send1', 'go', false, 'loop'), ...send('send2', 'Go', true, 'start'),
+        ...send('send3', 'stop', false, 'start'), receive('r1', 'go'), receive('r2', 'go'), receive('r3', 'stop'),
+        block('dynamic', 'event_broadcast', {parent: 'start', inputs: {BROADCAST_INPUT: {block: 'value'}}}),
+        block('value', 'data_variable', {parent: 'dynamic'})
+    ]);
+    const received: string[][] = [];
+    const menus = scriptRelationMenu({targets: [sprite, target('b', [receive('remote', 'go')])],
+        targetId: 'a', scriptId: 'start', order: ['second', 'nested', 'again', 'unknown', 'send1', 'send2', 'send3', 'dynamic'],
+        japanese: false, show() {}, add: ids => received.push(ids)});
+    assert.deepEqual(menus.map(menu => menu.text), ['Function calls', 'Message sends']);
+    const [functions, messages] = menus.map(menu => menu.twPlusSubmenu);
+    assert.deepEqual(functions.slice(0, -1).map(item => item.text), ['1. two', '2. one', '3. one', '4. missing']);
+    assert.deepEqual(functions[3].children.map(item => item.enabled), [true, false, false]);
+    assert.deepEqual(messages[3].children.map(item => item.enabled), [true, false, false]);
+    assert.equal(messages[0].children.length, 5);
+    functions.at(-1).callback();
+    messages[0].children.at(-1).callback();
+    messages.at(-1).callback();
+    assert.deepEqual(received, [['g', 'f'], ['r1', 'r2'], ['r1', 'r2', 'r3']]);
+});
+
+test('incoming menus separate sprites sharing IDs and order repeated sends by script links', () => {
+    const sender = (name: string) => block('start', 'event_whenflagclicked', {next: name});
+    const local = target('a', [receive('r', 'go'), receive('other', 'stop'), sender('first'),
+        ...send('last', 'go', true, 'first'), ...send('first', 'Go', false, 'start'),
+        ...send('different', 'stop', false, 'start'), block('key', 'event_whenkeypressed', {next: 'third'}),
+        ...send('third', 'GO', true, 'key')], {getName: () => 'A'});
+    local.blocks._blocks.first.next = 'last';
+    const remote = target('b', [sender('first'), ...send('first', 'go', false, 'start')], {getName: () => 'B'});
+    const shown: string[] = [];
+    const added: string[][] = [];
+    const menus = scriptRelationMenu({targets: [local, remote], targetId: 'a', scriptId: 'r',
+        order: ['r'], japanese: false, show: e => shown.push(e.targetId + '/' + e.blockId), add: ids => added.push(ids)});
+    assert.deepEqual(menus.map(menu => menu.text), ['Message senders']);
+    const [flag, key, other, all] = menus[0].twPlusSubmenu;
+    assert.match(String(flag.text), /A .*2 sites/);
+    assert.match(String(other.text), /B .*green flag/);
+    assert.equal(flag.children.length, 3);
+    flag.children[0].callback();
+    flag.children[1].callback();
+    other.children[0].callback();
+    assert.deepEqual(shown, ['a/first', 'a/last', 'b/first']);
+    assert.equal(other.children.at(-1).enabled, false);
+    key.children.at(-1).callback();
+    all.callback();
+    assert.deepEqual(added, [['key'], ['start', 'key']]);
+});
+
+test('a global named definition lists its remote callers without selecting a different sprite', () => {
+    const local = target('sprite', named('def', 'move', 'global'));
+    const remote = target('other', namedCall('call', 'move'), {getName: () => 'Other'});
+    const shown: string[] = [];
+    const [menu] = scriptRelationMenu({targets: [local, remote], targetId: 'sprite', scriptId: 'def',
+        order: ['def'], japanese: false, show: e => shown.push(e.blockId), add: () => assert.fail()});
+    assert.equal(menu.text, 'Function callers');
+    const [caller, all] = menu.twPlusSubmenu;
+    caller.children[0].callback();
+    assert.deepEqual(shown, ['call']);
+    assert.equal(caller.children.at(-1).enabled, false);
+    assert.equal(all.enabled, false);
 });

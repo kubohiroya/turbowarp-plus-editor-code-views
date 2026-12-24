@@ -38,6 +38,9 @@ const script = (id: string, x: number, y: number) => ({
     document.head.append(style);
     const blocks = {
         ...script('a', 40, 40), ...script('b', 320, 40), ...script('c', 40, 300), ...script('d', 320, 300),
+        loop: block('loop', 'control_forever', {topLevel: true, x: 600, y: 490,
+            inputs: {SUBSTACK: {name: 'SUBSTACK', block: 'nested'}}}),
+        nested: block('nested', 'looks_show', {parent: 'loop'}),
         caller: block('caller', 'event_whenflagclicked', {topLevel: true, x: 600, y: 40, next: 'call'}),
         call: block('call', 'procedures_call', {parent: 'caller', mutation: procedureMutation()}),
         definition: block('definition', 'procedures_definition', {topLevel: true, x: 600, y: 300,
@@ -63,7 +66,7 @@ const script = (id: string, x: number, y: number) => ({
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     };
     (globalThis as any).fixture = {
-        vm, workspace, errors, settle,
+        vm, workspace, errors, settle, bridge,
         selected: () => [...document.querySelectorAll('.tw-plus-script-selected')].map(node => node.getAttribute('data-id')).sort(),
         /** Where the VM keeps each script's top block. */
         position(id: string) {

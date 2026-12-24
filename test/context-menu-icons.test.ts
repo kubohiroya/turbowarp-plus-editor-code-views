@@ -64,3 +64,24 @@ test('an item with a submenu gets an arrow after its label, with or without icon
         dom.window.close();
     }
 });
+
+test('script actions are divided by purpose without inserting extra menu entries', () => {
+    const dom = new JSDOM('<div></div>');
+    const element = () => dom.window.document.createElement('div');
+    const icons = createContextMenuIcons({enabled: false, addonMessages: {}, styles: {icon: 'menu-icon'}});
+    const rows: HTMLElement[] = [];
+    const blocks = {ContextMenu: {populate_: (options, rtl) => {
+        rows.push(...options.map(element));
+        return {getElement: element, getChildAt: i => ({getElement: () => rows[i]})};
+    }}, WidgetDiv: {DIV: element(), dispose_: null}};
+    icons.installBlockContextMenuIcons(blocks);
+    const items = ['copyScript', 'saveScript', 'space', 'fold', 'lock', 'scriptEditor', 'scriptRelations',
+        'scriptRelations', 'scriptRelations', 'deleteSelection'].map((role, i) => ({
+        _twPlusMenuRole: role, text: String(i), separator: i === 0 || i === 9,
+        twPlusSubmenu: i === 7 || i === 8 ? [{text: 'A', enabled: true, callback() {}}] : undefined
+    }));
+    blocks.ContextMenu.populate_(items, false);
+    assert.equal(rows.length, items.length);
+    assert.deepEqual(rows.flatMap((row, i) => row.classList.contains('tw-menu-divider') ? [i] : []), [2, 5, 7, 9]);
+    dom.window.close();
+});

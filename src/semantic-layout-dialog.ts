@@ -21,19 +21,16 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     const window = document.defaultView!;
     const ja = /^ja(?:-|$)/i.test(locale);
     const t = (en: string, japanese: string) => ja ? japanese : en;
-    const frame = createPlusDialog(document, {
-        title: interactive ? t('Arrange scripts interactively', 'スクリプトを動かしながら配置する') :
-            t('Arrange scripts by calls and messages', '呼び出しやメッセージに沿って並べる'), closeLabel: t('Close', '閉じる'),
-        size: interactive ? 'full' : 'large',
-        className: interactive ? 'tw-live-layout' : 'tw-script-layout-dialog', onRequestClose: () => close()
+    const frame = interactive ? undefined : createPlusDialog(document, {
+        title: t('Arrange scripts by calls and messages', '呼び出しやメッセージに沿って並べる'),
+        closeLabel: t('Close', '閉じる'), size: 'large',
+        className: 'tw-script-layout-dialog', onRequestClose: () => close()
     });
-    const {dialog} = frame;
+    const panel = frame?.dialog ?? document.createElement('section');
+    const injection = workspace.getInjectionDiv();
     const explanation = document.createElement('p');
     explanation.className = 'tw-script-layout-explanation';
-    explanation.textContent = interactive ? t(
-        'Click scripts to select them, then start. Drag a selected script to pin it. Click a pin to release it. Drag the background to pan.',
-        'クリックで対象を選び、自動配置を開始します。ドラッグで位置を固定し、もう一度クリックで固定を解除します。背景のドラッグで表示を移動できます。'
-    ) : t('Follow calls, messages and extension references from left to right. The layout does not predict execution order.',
+    explanation.textContent = t('Follow calls, messages and extension references from left to right. The layout does not predict execution order.',
         '関数の呼び出し、メッセージの送受信、拡張機能の参照を左から右にたどれるように並べます。実行順序は示しません。');
     const preview = document.createElement('div');
     preview.className = interactive ? 'tw-live-preview' : 'tw-script-layout-preview';
@@ -55,8 +52,50 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     const state = document.createElement('div');
     state.className = 'tw-script-layout-status';
     state.append(status, recalculate);
-    frame.body.append(explanation, preview, state);
-    frame.actions(cancel, apply);
+    const lifetime = new window.AbortController();
+    let resize: ResizeObserver | undefined;
+    if (frame) {
+        frame.body.append(explanation, preview, state);
+        frame.actions(cancel, apply);
+    } else {
+        panel.className = 'tw-live-layout';
+        panel.dataset.codeViewControl = '';
+        panel.setAttribute('aria-label', t('Arrange scripts interactively', 'スクリプトを動かしながら配置する'));
+        const bar = document.createElement('div');
+        bar.className = 'tw-live-bar';
+        const hint = document.createElement('span');
+        hint.textContent = t('Click to select · Drag to pin · Click again to unpin', 'クリックで選択・ドラッグで固定・再クリックで固定解除');
+        hint.className = 'tw-live-hint';
+        cancel.title = t('Cancel (Esc)', 'キャンセル（Esc）');
+        const label = document.createElement('strong');
+        label.className = 'tw-live-mode';
+        label.textContent = t('Layout mode', '配置モード');
+        bar.append(label, status, hint, recalculate, cancel, apply);
+        panel.append(preview, bar);
+        injection.append(panel);
+        const svg = workspace.getParentSvg();
+        svg.setAttribute('data-arranging-scripts', '');
+        const toolbox = injection.querySelector(':scope > .blocklyToolboxDiv');
+        const place = () => {
+            const box = injection.getBoundingClientRect();
+            if (!box.width || !box.height) {close(); return;}
+            const bounds = toolbox?.getBoundingClientRect();
+            const horizontal = toolbox?.hasAttribute('data-horizontal-block-palette');
+            panel.style.top = (horizontal && bounds ? Math.max(0, bounds.bottom - box.top) : 0) + 'px';
+            panel.style.left = (bounds && !horizontal && bounds.left <= box.left + 2 ? bounds.width : 0) + 'px';
+            const right = bounds && !horizontal && bounds.right >= box.right - 2 ? bounds.width : 0;
+            panel.style.right = `max(${right}px, var(--plus-stage-overlap, 0px))`;
+        };
+        resize = new window.ResizeObserver(place);
+        resize.observe(injection);
+        if (toolbox) resize.observe(toolbox);
+        window.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+        }, {capture: true, signal: lifetime.signal});
+    }
     let closed = false;
     let run: AbortController | undefined;
     let snapshot: ReturnType<typeof readSemanticWorkspace>;
@@ -90,11 +129,19 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
         closed = true;
         run?.abort();
         for (const [emitter, name] of subscriptions) emitter?.removeListener?.(name, invalidate);
-        frame.close();
-        dialog.remove();
+        lifetime.abort();
+        resize?.disconnect();
+        if (interactive) workspace.getParentSvg().removeAttribute('data-arranging-scripts');
+        frame?.close();
+        panel.remove();
     }
     function invalidate() {
-        if (closed || !snapshot || !stale()) return;
+        if (closed || !snapshot) return;
+        if (interactive && (relations.getTarget()?.id !== originalTarget?.id || !workspace.isVisible())) {
+            close();
+            return;
+        }
+        if (!stale()) return;
         run?.abort(); apply.disabled = true; recalculate.disabled = false;
         status.textContent = t('The code changed. Recalculate the preview.', 'コードが変わりました。プレビューを再計算してください。');
     }
@@ -121,7 +168,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
                 if (snapshot.scripts.length > semanticLayoutLimits.scripts || edges.length > semanticLayoutLimits.relations ||
                     snapshot.obstacles.length > semanticLayoutLimits.scripts) throw new Error('Layout size limit exceeded');
                 livePositions = interactivePreview(preview, snapshot, edges, originalTarget.id,
-                    selectedScriptIds(workspace), task.signal, t, status, apply);
+                    selectedScriptIds(workspace), task.signal, t, status, apply, workspace.getCanvas() as SVGGraphicsElement);
                 return;
             }
             const started = window.performance.now();
@@ -220,8 +267,8 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     }
 
     cancel.addEventListener('click', close);
-    dialog.addEventListener('close', close, {once: true});
-    dialog.addEventListener('keydown', e => e.stopPropagation());
+    frame?.dialog.addEventListener('close', close, {once: true});
+    panel.addEventListener('keydown', e => e.stopPropagation());
     recalculate.addEventListener('click', () => void calculate());
     apply.addEventListener('click', () => {
         events.fireNow_();
@@ -238,9 +285,11 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
             status.title = String(error); return;
         }
         close();
-        if (placements.length) workspace.centerOnBlock(placements[0].script.id);
+        if (!interactive && placements.length) workspace.centerOnBlock(placements[0].script.id);
     });
-    frame.showModal(); cancel.focus();
+    frame?.showModal();
+    if (interactive) preview.focus({preventScroll: true});
+    else cancel.focus();
     void calculate();
     return {close};
 }

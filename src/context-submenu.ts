@@ -6,6 +6,8 @@ export interface SubmenuOption {
     callback(): void;
     /** A choice with this is drawn as a radio item, checked or not. */
     checked?: boolean;
+    children?: SubmenuOption[];
+    separator?: boolean;
 }
 
 interface MenuItem {
@@ -54,7 +56,8 @@ export function attachSubmenu(
     {label, choices}: {label: string; choices: SubmenuOption[]},
     rtl: boolean,
     owner: object,
-    onDispose?: () => void
+    onDispose?: () => void,
+    parentCleanups?: (() => void)[]
 ) {
     const root = menu.getElement();
     const document = root.ownerDocument;
@@ -65,11 +68,13 @@ export function attachSubmenu(
     const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight';
     const backKey = rtl ? 'ArrowRight' : 'ArrowLeft';
     let submenu: Menu | undefined;
+    const cleanups: (() => void)[] = [];
     const close = () => WidgetDiv.hideIfOwner(owner);
 
     function closeSubmenu(restoreFocus = false) {
         if (!submenu) return;
         const hadFocus = submenu.getElement().contains(document.activeElement);
+        for (const cleanup of cleanups.splice(0)) cleanup();
         submenu.dispose();
         submenu = undefined;
         trigger.setAttribute('aria-expanded', 'false');
@@ -80,6 +85,8 @@ export function attachSubmenu(
         if (!submenu) {
             submenu = ContextMenu.populate_(choices.map(choice => ({
                 ...choice,
+                text: choice.children?.length ?
+                    [document.createTextNode(String(choice.text)), createSubmenuArrow(document)] : choice.text,
                 callback() {
                     close();
                     choice.callback();
@@ -99,10 +106,19 @@ export function attachSubmenu(
             popup.classList.add('tw-script-view-submenu');
             popup.setAttribute('aria-label', label);
             const {clientWidth, clientHeight} = document.documentElement;
-            const {width, height} = popup.getBoundingClientRect();
             const {left, right} = root.getBoundingClientRect();
             const {top} = trigger.getBoundingClientRect();
-            const placeLeft = rtl ? left >= width : right + width > clientWidth && left >= width;
+            // Reserve room for the action list so opening it does not cover the root menu.
+            const cascade = choices.some(choice => choice.children?.length);
+            if (cascade || parentCleanups) {
+                const side = root.dataset.submenuSide ?? (left > clientWidth - right ? 'left' : 'right');
+                const space = side === 'left' ? left : clientWidth - right;
+                popup.dataset.submenuSide = side;
+                popup.style.maxInlineSize = `min(100vw, ${Math.max(160, space / (cascade ? 2 : 1))}px)`;
+            }
+            const {width, height} = popup.getBoundingClientRect();
+            const placeLeft = popup.dataset.submenuSide ? popup.dataset.submenuSide === 'left' :
+                rtl ? left >= width : right + width > clientWidth && left >= width;
             const x = placeLeft ? left - width + 1 : right - 1;
             popup.style.left = `${Math.max(0, Math.min(x, clientWidth - width))}px`;
             popup.style.top = `${Math.max(0, Math.min(top, clientHeight - height))}px`;
@@ -112,6 +128,10 @@ export function attachSubmenu(
                 event.stopPropagation();
                 closeSubmenu(true);
             }, true);
+            choices.forEach(({text, children}, childIndex) => {
+                if (children?.length) attachSubmenu({ContextMenu, WidgetDiv}, submenu, childIndex,
+                    {label: String(text), choices: children}, rtl, owner, undefined, cleanups);
+            });
             trigger.setAttribute('aria-expanded', 'true');
         }
         if (focus) {
@@ -125,6 +145,7 @@ export function attachSubmenu(
         if (!trigger.contains(event.target as Node)) closeSubmenu(true);
     });
     root.addEventListener('keydown', event => {
+        if (event.defaultPrevented) return;
         if (event.key === nextKey && trigger.contains(document.getElementById(root.getAttribute('aria-activedescendant')!))) {
             event.preventDefault();
             event.stopPropagation();
@@ -141,6 +162,11 @@ export function attachSubmenu(
     };
     item.handleContextMenu = () => {};
 
+    // Child menus live only as long as their parent popup, even if the root stays open.
+    if (parentCleanups) {
+        parentCleanups.push(closeSubmenu);
+        return close;
+    }
     const dispose = WidgetDiv.dispose_;
     WidgetDiv.dispose_ = () => {
         closeSubmenu();

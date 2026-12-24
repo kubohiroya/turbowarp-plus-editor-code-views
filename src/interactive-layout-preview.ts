@@ -1,4 +1,6 @@
+import {attachPlacementGuide} from './script-placement-guide.ts';
 import {createLayoutGraph, type LayoutNode} from './interactive-script-layout.ts';
+import {createScriptMarquee, intersects} from './script-selection.ts';
 import {paintScripts} from './script-layout-workspace.ts';
 import type {readSemanticWorkspace, SemanticScript} from './semantic-layout-workspace.ts';
 import type {ScriptRelation} from './script-relations.ts';
@@ -10,7 +12,7 @@ type Point = {x: number; y: number};
 /** A single SVG scene for the lifetime of the preview. Only transforms and links change per frame. */
 export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeof readSemanticWorkspace>,
     edges: readonly ScriptRelation[], targetId: string, selection: string[], signal: AbortSignal,
-    t: (en: string, ja: string) => string, status: HTMLElement, apply: HTMLButtonElement) {
+    t: (en: string, ja: string) => string, status: HTMLElement, apply: HTMLButtonElement, canvas: SVGGraphicsElement) {
     const doc = host.ownerDocument, win = doc.defaultView!;
     const graph = createLayoutGraph(snapshot.scripts, edges, targetId, snapshot.obstacles, selection);
     const {nodes, links} = graph;
@@ -97,7 +99,10 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
             } else return;
             event.preventDefault();
         });
-        return {node, card, badge};
+        // The hat's inline inputs do not belong to the body below its notch.
+        const next = (s.block as {getNextBlock?(): {id: string} | null}).getNextBlock?.();
+        const stack = next && Array.from(body.children).find(child => child.getAttribute('data-id') === next.id);
+        return {node, card, badge, outline, hat: body, stack: stack as SVGElement | undefined};
     });
     const lookup = new Map(cards.map(c => [c.node.script.id, c]));
     for (const c of snapshot.comments) {
@@ -117,6 +122,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         if (w && h) scene.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
     }
     function fit(includeGoals: boolean) {
+        initial = false;
         const boxes = [...nodes.flatMap(n => [n, ...(includeGoals && n.selected && !n.pinned ? [n.goal] : [])]
             .map(p => ({x: p.x, y: p.y, width: n.script.width, height: n.script.height}))), ...snapshot.obstacles];
         if (!boxes.length) return;
@@ -128,10 +134,23 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         view();
     }
     function zoom(factor: number) {
+        initial = false;
         scale = Math.min(3, Math.max(.001, scale * factor));
         view();
     }
-    const resize = new win.ResizeObserver(view);
+    // Preserve the workspace camera on entry. Fit only when the user asks or the layout would move out of view.
+    let initial = true;
+    function syncView() {
+        const matrix = canvas.getScreenCTM();
+        if (initial && matrix && viewport.clientWidth && viewport.clientHeight) {
+            const rect = viewport.getBoundingClientRect();
+            scale = Math.hypot(matrix.a, matrix.b) || 1;
+            cx = (rect.left + rect.width / 2 - matrix.e) / scale;
+            cy = (rect.top + rect.height / 2 - matrix.f) / scale;
+        }
+        view();
+    }
+    const resize = new win.ResizeObserver(syncView);
     resize.observe(viewport);
     scene.addEventListener('wheel', e => {
         e.preventDefault();
@@ -139,7 +158,16 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
     }, {passive: false});
 
     let running = false, prepared = false, calculating = false, paused = false, frame = 0, remaining = 0;
-    let drag: {id: number; node?: Node; start: Point; origin: Point; moved: boolean} | undefined;
+    let drag: {id: number; node?: Node; start: Point; origin: Point; moved: boolean;
+        group?: {node: Node; x: number; y: number}[]; marquee?: ReturnType<typeof createScriptMarquee>} | undefined;
+    const placement = attachPlacementGuide({
+        surface: scene, canvas: scene, selector: '[data-live-script]',
+        getScale: () => scale, isDragging: () => Boolean(drag),
+        resolve(root) {
+            const item = lookup.get(root.dataset.liveScript);
+            if (item) return {top: item.node.script.block, hat: item.hat, body: item.stack};
+        }
+    });
     function draw() {
         if (signal.aborted) return;
         const conflicts = graph.conflicts();
@@ -192,7 +220,7 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         remaining = 180;
         const tick = () => {
             if (!running || signal.aborted) return;
-            if (!drag?.node || drag.moved) graph.step();
+            if (!drag?.marquee && (!drag?.node || drag.moved)) graph.step();
             if (--remaining <= 0 && !drag) running = false;
             draw();
             if (running) frame = win.requestAnimationFrame(tick);
@@ -209,7 +237,11 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
             if (signal.aborted) return;
             calculating = false;
             prepared = true;
-            fit(true);
+            const visible = (p: Point, n: Node) => p.x >= cx - viewport.clientWidth / scale / 2 &&
+                p.y >= cy - viewport.clientHeight / scale / 2 &&
+                p.x + n.script.width <= cx + viewport.clientWidth / scale / 2 &&
+                p.y + n.script.height <= cy + viewport.clientHeight / scale / 2;
+            if (nodes.some(n => n.selected && (!visible(n, n) || (!n.pinned && !visible(n.goal, n))))) fit(true);
             animate();
         } catch {
             if (signal.aborted) return;
@@ -239,10 +271,15 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         if (calculating || drag || e.button !== 0) return;
         const id = (e.target as Element).closest('[data-live-script]')?.getAttribute('data-live-script');
         const node = lookup.get(id)?.node;
-        drag = {node, id: e.pointerId, moved: false, start: {x: e.clientX, y: e.clientY},
+        // Capture the gesture at its origin, even if Shift is released or the pointer crosses a script.
+        const wholeScript = e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+        const marquee = !node && e.shiftKey ? createScriptMarquee(viewport, e) : undefined;
+        const group = node && wholeScript ? nodes.filter(n => n === node || n.selected)
+            .map(n => ({node: n, x: Math.round(n.x), y: Math.round(n.y)})) : undefined;
+        drag = {node, group, marquee, id: e.pointerId, moved: false, start: {x: e.clientX, y: e.clientY},
             origin: node ? {x: node.x, y: node.y} : {x: cx, y: cy}};
         // A dragged script must remain reachable even if dropped on top of a fixed one.
-        if (node?.selected) {
+        if (node && (node.selected || wholeScript)) {
             scene.append(lookup.get(id)!.card);
             node.velocity = {x: 0, y: 0};
         }
@@ -255,11 +292,19 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         if (!drag.moved && Math.hypot(dx, dy) < 4) return;
         drag.moved = true;
         const {node, origin} = drag;
-        if (node) {
+        if (drag.marquee) {
+            drag.marquee.place(e);
+        } else if (drag.group) {
+            if (!node.selected) change([node], true);
+            const x = Math.round(dx / scale), y = Math.round(dy / scale);
+            for (const member of drag.group) graph.pin(member.node, {x: member.x + x, y: member.y + y});
+            wake();
+        } else if (node) {
             if (!node.selected) return;
             graph.pin(node, {x: origin.x + dx / scale, y: origin.y + dy / scale});
             wake();
         } else {
+            initial = false;
             cx = origin.x - dx / scale;
             cy = origin.y - dy / scale;
             view();
@@ -267,21 +312,34 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
     });
     const end = (e: PointerEvent) => {
         if (drag?.id !== e.pointerId) return;
-        const {node, moved} = drag;
+        const {node, moved, marquee} = drag;
         drag = undefined;
-        if (node && !moved && e.type === 'pointerup') toggle(node);
+        if (marquee) {
+            const rect = marquee.place(e);
+            marquee.element.remove();
+            if (moved && e.type === 'pointerup') {
+                const hits = cards.filter(({outline, node}) => node.selected === marquee.remove &&
+                    intersects(rect, outline.getBoundingClientRect()));
+                if (hits.length) change(hits.map(c => c.node), !marquee.remove);
+            }
+        } else if (node && !moved && e.type === 'pointerup') toggle(node);
+        placement.refresh();
         draw();
     };
     scene.addEventListener('pointerup', end);
+    scene.addEventListener('pointercancel', end);
     scene.addEventListener('lostpointercapture', end);
     signal.addEventListener('abort', () => {
         stop();
+        drag?.marquee?.element.remove();
+        drag = undefined;
+        placement.dispose();
         resize.disconnect();
         host.dataset.running = 'false';
         host.inert = true;
     }, {once: true});
     host.inert = false;
-    fit(false);
+    syncView();
     draw();
     return graph.positions;
 }
