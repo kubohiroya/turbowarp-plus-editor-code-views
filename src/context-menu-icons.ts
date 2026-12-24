@@ -6,6 +6,7 @@ import {attachSubmenu, createSubmenuArrow} from './context-submenu.ts';
 function scriptSection(option) {
     const role = option._twPlusMenuRole;
     if (role === 'space' || option.twPlusMenuIcon === 'space' || role === 'fold' || role === 'lock') return 'layout';
+    if (role === 'scriptRelations' && option.twPlusMenuIcon === 'locate') return 'jump';
     if (role === 'scriptRelations' && option.twPlusSubmenu?.length) return 'links';
     if (role === 'scriptEditor' || role === 'scriptRelations') return 'views';
 }

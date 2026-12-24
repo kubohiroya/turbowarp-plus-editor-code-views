@@ -284,3 +284,176 @@ test('script menus leave two em of padding and separate lists, navigation and se
         assert.deepEqual(await selected(page), ['start']);
     } finally {await page.close();}
 });
+
+test('free layout jumps from the clicked block and offers a receiver list for send and wait', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'start');
+        await expect(item(page, '関数の定義へジャンプ')).toHaveCount(0);
+        await show(page, 'call-2');
+        await item(page, '関数の定義へジャンプ').click();
+        await expectJump(page, 'definition');
+        assert.equal(await opened(page), undefined);
+        await show(page, 'wait');
+        await item(page, 'メッセージの受信先へジャンプ').hover();
+        await page.getByRole('menuitem', {name: /^2\. Secondary/}).click();
+        await expectJump(page, 'remote-receive');
+        await expect(page.locator('[data-flying]')).toHaveCount(0);
+    } finally {await page.close();}
+});
+
+test('reduced motion takes a single scroll step and does not change the project', async () => {
+    const page = await relations();
+    try {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        const positions = () => page.evaluate(() => (globalThis as any).menuFixture.workspace.getTopBlocks(false)
+            .map(b => b.getRelativeToSurfaceXY()));
+        const before = await positions();
+        await show(page, 'call-1');
+        await page.evaluate(() => {
+            const {scrollbar} = (globalThis as any).menuFixture.workspace;
+            const set = scrollbar.set.bind(scrollbar);
+            (globalThis as any).moves = 0;
+            scrollbar.set = (x, y) => { (globalThis as any).moves++; set(x, y); };
+        });
+        await item(page, '関数の定義へジャンプ').click();
+        await expectJump(page, 'definition');
+        assert.equal(await page.evaluate(() => (globalThis as any).moves), 1);
+        assert.deepEqual(await positions(), before);
+    } finally {await page.close();}
+});
+
+test('following an arrow uses the exact call and yields immediately to panning input', async () => {
+    const page = await relations();
+    try {
+        const source = '[data-source-call="call-2"][data-destination-block="definition"]';
+        await expect(page.locator(source)).toHaveCount(1);
+        await page.evaluate(() => {
+            const {workspace} = (globalThis as any).menuFixture;
+            const bar = workspace.scrollbar, set = bar.set.bind(bar);
+            const trail = (globalThis as any).trail = [];
+            bar.set = (x, y) => {
+                set(x, y);
+                const current = document.querySelector<SVGGElement>('[data-flying]');
+                trail.push([current?.dataset.sourceCall, x, y]);
+                if (current) queueMicrotask(() => window.dispatchEvent(new WheelEvent('wheel')));
+            };
+        });
+        await show(page, 'call-2');
+        await item(page, '関数の定義へジャンプ').click();
+        await page.waitForFunction(() => (globalThis as any).trail.length);
+        await expect(page.locator('[data-flying]')).toHaveCount(0);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const calls = await page.evaluate(() => (globalThis as any).trail.map(row => row[0]));
+        assert.deepEqual(calls, ['call-2']);
+    } finally {await page.close();}
+});
+
+test('reverse jumps sample the selected arrow from its tip back to the exact call or send', async () => {
+    const page = await relations();
+    try {
+        for (const [hat, label, site, suffix] of [
+            ['definition', '関数の呼び出し元へジャンプ', 'call-2', ''],
+            ['receive', 'メッセージの送信元へジャンプ', 'wait', '（送って待つ）']
+        ]) {
+            await page.evaluate(({hat, site}) => {
+                const {workspace} = (globalThis as any).menuFixture;
+                workspace.centerOnBlock(hat);
+                const line = document.querySelector<SVGPathElement>(
+                    `[data-source-call="${site}"][data-destination-block="${hat}"] .tw-script-relation-line`);
+                const points = (globalThis as any).samples = [];
+                const sample = line.getPointAtLength.bind(line);
+                line.getPointAtLength = distance => {
+                    if (line.parentElement.hasAttribute('data-flying')) points.push(distance / line.getTotalLength());
+                    return sample(distance);
+                };
+            }, {hat, site});
+            await show(page, hat);
+            await item(page, label).hover();
+            await page.getByRole('menuitem', {name: new RegExp('緑の旗が押されたとき・2か所目' + suffix + '$')}).click();
+            await expectJump(page, site);
+            const samples: number[] = await page.evaluate(() => (globalThis as any).samples);
+            assert.ok(samples.length > 1 && samples[0] > samples.at(-1));
+            assert.ok(samples.every((value, i) => !i || value <= samples[i - 1]));
+            await expect(page.locator('[data-flying]')).toHaveCount(0);
+        }
+        await show(page, 'receive-body');
+        await expect(item(page, 'メッセージの送信元へジャンプ')).toHaveCount(0);
+        await expect(item(page, senders)).toBeVisible();
+    } finally {await page.close();}
+});
+
+const viewport = (page: Page) => page.evaluate(() => {
+    const {workspace, vm} = (globalThis as any).menuFixture;
+    const {viewLeft, viewTop} = workspace.getMetrics();
+    return {id: vm.editingTarget.id, scale: workspace.scale,
+        x: Math.round(viewLeft * 1000), y: Math.round(viewTop * 1000)};
+});
+
+test('Escape restores the exact pre-jump viewport once, before clearing the selection', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'start');
+        await item(page, functions).hover();
+        await item(page, allFunctions).click();
+        await page.evaluate(() => (globalThis as any).fixture.zoom(.75));
+        await show(page, 'call-1');
+        const before = await viewport(page);
+        await item(page, '関数の定義へジャンプ').click();
+        await expectJump(page, 'definition');
+        assert.notDeepEqual(await viewport(page), before);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await viewport(page), before);
+        assert.deepEqual(await selected(page), ['definition']);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await selected(page), []);
+        assert.deepEqual(await viewport(page), before);
+    } finally {await page.close();}
+});
+
+test('Escape returns to the original sprite and viewport after an immediate jump', async () => {
+    const page = await relations();
+    try {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await page.evaluate(() => (globalThis as any).fixture.zoom(.75));
+        await show(page, 'wait');
+        const before = await viewport(page);
+        await item(page, 'メッセージの受信先へジャンプ').hover();
+        await page.getByRole('menuitem', {name: /^2\. Secondary/}).click();
+        await expectJump(page, 'remote-receive');
+        assert.notEqual((await viewport(page)).id, before.id);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => viewport(page)).toEqual(before);
+    } finally {await page.close();}
+});
+
+test('Escape during a reverse flight cancels pending frames and returns to the receiver', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'receive');
+        const before = await viewport(page);
+        await item(page, 'メッセージの送信元へジャンプ').hover();
+        await page.getByRole('menuitem', {name: /緑の旗が押されたとき・2か所目（送って待つ）/}).click();
+        await page.waitForSelector('[data-flying]', {state: 'attached'});
+        await page.keyboard.press('Escape');
+        await expect(page.locator('[data-flying]')).toHaveCount(0);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.deepEqual(await viewport(page), before);
+    } finally {await page.close();}
+});
+
+test('an intervening workspace interaction dismisses the return position', async () => {
+    const page = await relations();
+    try {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await show(page, 'call-2');
+        const before = await viewport(page);
+        await item(page, '関数の定義へジャンプ').click();
+        await expectJump(page, 'definition');
+        const after = await viewport(page);
+        assert.notDeepEqual(after, before);
+        await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel')));
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await viewport(page), after);
+    } finally {await page.close();}
+});
