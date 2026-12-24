@@ -799,6 +799,7 @@ export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, optio
                 getLocale: () => locale ?? workspace.getInjectionDiv().ownerDocument.documentElement.lang,
                 relations: {vm, getTarget: () => target, initialVisibility: view.relationVisibility ?? presentation?.relationVisibility},
                 initialView: view.scriptView ?? presentation?.scriptView,
+                onRelationVisibilityChange: view.onRelationVisibilityChange,
                 onChange: next => {
                     if (presentation) presentation.scriptView = next;
                     onScriptViewChange?.(next);

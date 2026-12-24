@@ -678,6 +678,8 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
         update: changed,
         get enabled() { return enabled; },
         get visibility() { return {...visibility}; },
+        // Freeze the effective reference value when a user changes any one of the three switches.
+        get visibleKinds() { return {...visibility, reference: shown(visibility, 'reference')}; },
         setVisibility(value: ScriptRelationVisibility) {
             if (value.function === visibility.function && value.message === visibility.message &&
                 value.reference === visibility.reference) return;

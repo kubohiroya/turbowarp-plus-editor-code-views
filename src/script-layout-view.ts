@@ -2,7 +2,7 @@ import {alignInColumns} from './clean-up-comments.ts';
 import {arrangeScripts} from './script-layout.ts';
 import {paintScripts, readScripts, type LayoutWorkspace} from './script-layout-workspace.ts';
 import {openRearrangement, type RearrangementContext} from './script-layout-dialog.ts';
-import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace} from './script-view-menu.ts';
+import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace, type ScriptViewSubmenu} from './script-view-menu.ts';
 import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptArrows, type ScriptRelationContext, type ScriptRelationVisibility} from './script-arrows.ts';
 import {attachFunctionPurityMarks} from './function-purity-marks.ts';
@@ -24,6 +24,7 @@ interface ViewOptions {
     initialView?: ScriptView;
     canShowBlock?(): boolean;
     onChange?(view: ScriptView): void;
+    onRelationVisibilityChange?(value: ScriptRelationVisibility): void;
     hasWorkspaceMenu?(): boolean;
     relations?: ScriptRelationContext;
     getPureFunctionBlocks?(): readonly string[];
@@ -45,7 +46,8 @@ const choices = [
 
 export function attachScriptView({
     workspace, ScratchBlocks, getLocale, mount, initialView = 'free', canShowBlock, onChange, hasWorkspaceMenu = () => true,
-    relations: relationContext, getPureFunctionBlocks, semanticLayout, deletions, relationLayoutInMenu = true
+    relations: relationContext, getPureFunctionBlocks, semanticLayout, deletions, relationLayoutInMenu = true,
+    onRelationVisibilityChange
 }: ViewOptions) {
     const injection = workspace.getInjectionDiv();
     const restoreZoomRange = attachCodeZoomRange(workspace);
@@ -185,20 +187,39 @@ export function attachScriptView({
             surface.contains(target) && !target.closest('[data-script-view-block]'),
     () => {
         const ja = japanese();
-        return {
+        const submenus: ScriptViewSubmenu[] = [{
             label: ja ? 'コードの並びの見え方を変更する' : 'Change code layout view',
-            options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
-                text: ja ? '呼び出しやメッセージに沿って並べる…' : 'Arrange scripts by calls and messages…',
-                enabled: semanticLayout.canArrange(),
-                callback: () => openRelationLayout()
-            }] : [])],
-            deletions: view === 'free' ? deletions?.() : undefined,
             choices: choices.map(choice => ({
                 text: ja ? choice.jaLabel : choice.label,
                 enabled: true,
                 checked: choice.view === view,
                 callback: () => chooseView(choice.view)
             }))
+        }];
+        if (view === 'free' && relations?.enabled) {
+            const labels = ja ? {function: '関数の呼び出し', message: 'メッセージの送受信', reference: '拡張ブロックの参照'} :
+                {function: 'Function calls', message: 'Message sends and receivers', reference: 'Extension block references'};
+            submenus.push({
+                label: ja ? '矢印の表示' : 'Show arrows',
+                choices: (['function', 'message', 'reference'] as const).map(kind => ({
+                    text: labels[kind], enabled: true, checkbox: true, checked: relations.visibleKinds[kind],
+                    callback() {
+                        const before = relations.visibleKinds;
+                        const next = {...before, [kind]: !before[kind]};
+                        relations.setVisibility(next);
+                        onRelationVisibilityChange?.(next);
+                    }
+                }))
+            });
+        }
+        return {
+            submenus,
+            options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
+                text: ja ? '呼び出しやメッセージに沿って並べる…' : 'Arrange scripts by calls and messages…',
+                enabled: semanticLayout.canArrange(),
+                callback: () => openRelationLayout()
+            }] : [])],
+            deletions: view === 'free' ? deletions?.() : undefined
         };
     });
 
@@ -363,14 +384,18 @@ interface DockedScriptLayoutOptions {
 }
 
 const dockedViews = new WeakMap<object, ReturnType<typeof attachDockedScriptLayout>>();
-const relationVisibilities = new WeakMap<object, ScriptRelationVisibility>();
+const relationVisibilities = new WeakMap<object, {
+    value: ScriptRelationVisibility;
+    onChange?: (value: ScriptRelationVisibility) => void;
+}>();
 
 export function getDockedRelationVisibility(vm: object): ScriptRelationVisibility {
-    return {...relationVisibilities.get(vm) ?? {function: true, message: true}};
+    return {...relationVisibilities.get(vm)?.value ?? {function: true, message: true}};
 }
 
-export function setDockedRelationVisibility(vm: object, visibility: ScriptRelationVisibility) {
-    relationVisibilities.set(vm, {...visibility});
+export function setDockedRelationVisibility(vm: object, visibility: ScriptRelationVisibility,
+    onChange?: (value: ScriptRelationVisibility) => void) {
+    relationVisibilities.set(vm, {value: {...visibility}, onChange});
     dockedViews.get(vm)?.view.relations?.setVisibility(visibility);
 }
 
@@ -415,6 +440,11 @@ export function attachDockedScriptLayout({vm, workspace, ScratchBlocks, canUse, 
             const count = tools.unattachedBlocks();
             return [{text: unattachedLabel(count, getLocale()), enabled: count > 0, twPlusMenuIcon: 'delete',
                 callback() { tools.deleteUnattachedBlocks(); }}];
+        },
+        onRelationVisibilityChange(value) {
+            const change = relationVisibilities.get(vm)?.onChange;
+            if (change) change(value);
+            else setDockedRelationVisibility(vm, value);
         },
         relations: {vm: vm as ScriptRelationContext['vm'],
             getTarget: () => vm.editingTarget as ReturnType<ScriptRelationContext['getTarget']>,

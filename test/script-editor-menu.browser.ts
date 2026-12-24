@@ -26,6 +26,52 @@ const item = (page: Page, name: string) => page.getByRole('menuitem', {name, exa
 const edit = 'このスクリプトを個別の画面で編集する';
 const calls = 'このスクリプトの呼び出し関係を開く';
 
+test('Free layout background menu toggles three independent arrow kinds in the current pane', async () => {
+    const page = await open();
+    try {
+        await page.evaluate(() => {
+            document.documentElement.lang = 'ja';
+            (globalThis as any).menuFixture.setupArrowMenu();
+        });
+        const background = () => page.evaluate(() => (globalThis as any).menuFixture.workspace
+            .showContextMenu_(new MouseEvent('contextmenu', {clientX: 450, clientY: 240})));
+        const arrows = item(page, '矢印の表示');
+        const filters = page.getByRole('menuitemcheckbox');
+        const lines = (kind: string) => page.locator(`[data-script-relation-layer] > [data-script-relation="${kind}"]`);
+        await expect(lines('function')).toHaveCount(3);
+        await expect(lines('reference').first()).toBeAttached();
+        await background();
+        await item(page, 'コードの並びの見え方を変更する').hover();
+        await expect(page.getByRole('menuitemradio')).toHaveCount(3);
+        await arrows.hover();
+        await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+        await expect(filters).toHaveText(['関数の呼び出し', 'メッセージの送受信', '拡張ブロックの参照']);
+        for (const index of [0, 1, 2]) {
+            await expect(filters.nth(index)).toHaveAttribute('aria-checked', 'true');
+            await filters.nth(index).click();
+            await expect(filters).toHaveCount(0);
+            await expect(lines('function')).toHaveCount(0);
+            if (index === 0) await expect(lines('message').first()).toBeAttached();
+            else await expect(lines('message')).toHaveCount(0);
+            if (index < 2) await expect(lines('reference').first()).toBeAttached();
+            else await expect(lines('reference')).toHaveCount(0);
+            await background();
+            await arrows.hover();
+            await expect(filters.nth(index)).toHaveAttribute('aria-checked', 'false');
+        }
+        await filters.first().click();
+        assert.deepEqual(await page.evaluate(() => {
+            const {visibility} = (globalThis as any).menuFixture;
+            return ['first', 'second'].map(visibility);
+        }), [{function: true, message: false, reference: false}, {function: true, message: true}]);
+        await expect(lines('function')).toHaveCount(3);
+        await page.evaluate(() => (globalThis as any).menuFixture.view('z'));
+        await background();
+        await expect(item(page, 'コードの並びの見え方を変更する')).toBeVisible();
+        await expect(arrows).toHaveCount(0);
+    } finally {await page.close();}
+});
+
 test('block menus offer the containing script and the called function, named by role for the host ordering', async () => {
     const page = await open();
     try {

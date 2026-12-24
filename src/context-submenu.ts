@@ -4,8 +4,9 @@ export interface SubmenuOption {
     text: string | Node[];
     enabled: boolean;
     callback(): void;
-    /** A choice with this is drawn as a radio item, checked or not. */
+    /** Checked choices default to radio items. Independent switches use checkboxes. */
     checked?: boolean;
+    checkbox?: boolean;
     children?: SubmenuOption[];
     separator?: boolean;
 }
@@ -93,13 +94,13 @@ export function attachSubmenu(
                 }
             })), rtl);
             ContextMenu.createWidget_(submenu);
-            choices.forEach(({checked}, choiceIndex) => {
+            choices.forEach(({checked, checkbox}, choiceIndex) => {
                 if (typeof checked !== 'boolean') return;
                 const option = submenu!.getChildAt(choiceIndex);
                 option.setCheckable(true);
                 option.setChecked(checked);
                 const element = option.getElement();
-                element.setAttribute('role', 'menuitemradio');
+                element.setAttribute('role', checkbox ? 'menuitemcheckbox' : 'menuitemradio');
                 element.setAttribute('aria-checked', String(checked));
             });
             const popup = submenu.getElement();
