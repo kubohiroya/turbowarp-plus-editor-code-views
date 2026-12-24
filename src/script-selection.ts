@@ -97,10 +97,16 @@ interface VMBlock {
     inputs?: Record<string, {block?: string | null; shadow?: string | null}>;
     comment?: string;
 }
+interface CopyTarget {
+    id: string;
+    getName?(): string;
+    blocks: {_blocks: Record<string, VMBlock>};
+}
 interface SelectionVM {
+    runtime?: {getTargetById(id: string): CopyTarget | undefined};
     on(name: string, listener: () => void): void;
     removeListener(name: string, listener: () => void): void;
-    editingTarget?: {id: string; blocks: {_blocks: Record<string, VMBlock>}} | null;
+    editingTarget?: CopyTarget | null;
     shareBlocksToTarget?(blocks: unknown, targetId: string, fromTargetId?: string): Promise<unknown>;
 }
 
@@ -150,6 +156,29 @@ export function addCompanions(payload: unknown, drop: OutsideDrop) {
         list.push({...head, x: (head.x ?? 0) + dx, y: (head.y ?? 0) + dy}, ...script.slice(1));
     }
     return true;
+}
+
+// VM sharing assigns fresh block IDs. Compare new roots only, after the share
+// promise resolves, and keep the original script IDs for the lesson.
+export function observeGroupCopy(vm: SelectionVM, targetId: string, ids: string[]) {
+    const source = vm.editingTarget;
+    const target = vm.runtime?.getTargetById(targetId);
+    if (!source || !target || target === source || !target.getName || ids.length < 2) return;
+    const roots = (t: CopyTarget) => Object.values(t.blocks._blocks).filter(b => b.topLevel);
+    const original = roots(source).map(b => b.id);
+    const previous = new Set(roots(target).map(b => b.id));
+    const signature = (t: CopyTarget, id: string) =>
+        JSON.stringify(copyScript(t.blocks._blocks, id).map(block => block.opcode));
+    if (ids.some(id => !original.includes(id))) return;
+    const expected = ids.map(id => signature(source, id)).sort();
+    return () => {
+        if (vm.editingTarget !== source || vm.runtime?.getTargetById(targetId) !== target ||
+            original.some(id => !source.blocks._blocks[id]?.topLevel)) return;
+        const added = roots(target).filter(b => !previous.has(b.id)).map(b => signature(target, b.id)).sort();
+        if (added.length === ids.length && added.every((value, i) => value === expected[i])) {
+            return [target.getName!(), ...ids];
+        }
+    };
 }
 
 /** Procedure codes called by a block but defined nowhere: the calls a deletion would leave behind. */
@@ -224,7 +253,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     let wholeScript = false;
     let companions: {block: SelectableBlock; start: Point}[] = [];
     /** The last group drop outside the blocks area, which the GUI may copy to a sprite. */
-    let outsideDrop: OutsideDrop | undefined;
+    let outsideDrop: (OutsideDrop & {dragged: string}) | undefined;
     let marquee: {element: HTMLDivElement; remove: boolean; abort: AbortController} | undefined;
     let pendingClear: {start: Point} | undefined;
 
@@ -296,7 +325,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         const records = source?.blocks?._blocks;
         const head = records?.[dragged];
         if (!head) return;
-        outsideDrop = {source: source.id, opcode: head.opcode, size: copyScript(records, dragged).length,
+        outsideDrop = {dragged, source: source.id, opcode: head.opcode, size: copyScript(records, dragged).length,
             origin: {x: head.x ?? 0, y: head.y ?? 0},
             scripts: ids.map(id => copyScript(records, id)).filter(script => script.length)};
     }
@@ -435,7 +464,14 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         const target = event.target as HTMLElement | null;
         if (target?.closest?.('.blocklyContextMenu, dialog, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         if (event.key === 'Escape') {
+            const ids = injection.getAttribute('data-tw-layout-practice') === 'escape' ? [...selected] : null;
+            if (ids) {
+                // An explicit selection exercise owns this key, after flight return.
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
             clear();
+            if (ids) layoutAction(injection, 'escape', ids);
             return;
         }
         if ((event.key !== 'Delete' && event.key !== 'Backspace') || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -546,15 +582,30 @@ export function attachScriptSelection({workspace, ScratchBlocks: blocks, vm, onE
     const share = vm?.shareBlocksToTarget;
     const hadOwnShare = Boolean(vm) && Object.prototype.hasOwnProperty.call(vm, 'shareBlocksToTarget');
     const sharing = share && function (this: SelectionVM, payload: unknown, targetId: string, fromTargetId?: string) {
+        const pane: HTMLElement = workspace.getInjectionDiv();
+        const token = pane.getAttribute('data-tw-layout-practice');
+        let copied: ReturnType<typeof observeGroupCopy>;
         if (fromTargetId && fromTargetId !== targetId) {
             const drop = selection.takeOutsideDrop();
             try {
-                if (drop?.source === fromTargetId) addCompanions(payload, drop);
+                if (drop?.source === fromTargetId && addCompanions(payload, drop) &&
+                    token?.startsWith('copy-') && this.editingTarget?.id === fromTargetId) {
+                    copied = observeGroupCopy(this, targetId, [drop.dragged, ...drop.scripts.map(script => script[0].id)]);
+                }
             } catch (error) {
                 onError(error);
             }
         }
-        return share.call(this, payload, targetId, fromTargetId);
+        const result = share.call(this, payload, targetId, fromTargetId);
+        if (copied) {
+            const verify = copied;
+            result.then(() => {
+                if (pane.getAttribute('data-tw-layout-practice') !== token) return;
+                const ids = verify();
+                if (ids) layoutAction(pane, 'copy', ids);
+            }).catch(onError);
+        }
+        return result;
     };
     if (sharing) vm.shareBlocksToTarget = sharing;
     return {
