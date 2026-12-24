@@ -2,7 +2,7 @@
 /** Results stay local to the Blockly pane. Only a pending exercise needs them. */
 export type LayoutAction = 'toggle' | 'marquee' | 'exclude' | 'clear' | 'hover' | 'move' |
     'jump' | 'back' | 'add' | 'addAll' | 'neighbors' | 'start' | 'pin' | 'unpin' |
-    'pause' | 'resume' | 'apply' | 'cancel';
+    'pause' | 'resume' | 'apply' | 'cancel' | 'escape' | 'copy' | 'jumpAcross' | 'unpinAll';
 
 export function layoutAction(pane: HTMLElement, action: LayoutAction, ids: readonly string[]) {
     if (!pane?.hasAttribute?.('data-tw-layout-practice')) return;

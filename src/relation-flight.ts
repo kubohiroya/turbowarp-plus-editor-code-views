@@ -22,8 +22,10 @@ export function relationFlight(workspace: FlightWorkspace) {
     let back: (() => boolean) | undefined;
     let stop: (() => void) | undefined;
     let retryAfter = 0;
+    let guidedSwitch = false;
     function cancel() {
         back = undefined;
+        guidedSwitch = false;
         if (pending !== undefined) view.cancelAnimationFrame(pending);
         pending = undefined;
         stop?.();
@@ -37,8 +39,9 @@ export function relationFlight(workspace: FlightWorkspace) {
         });
     }
 
-    function start(restore: () => boolean, begin: () => void) {
+    function start(restore: () => boolean, begin: () => void, switchingForLesson = false) {
         cancel();
+        guidedSwitch = switchingForLesson;
         back = restore;
         afterSwitch(begin);
     }
@@ -55,7 +58,12 @@ export function relationFlight(workspace: FlightWorkspace) {
         event.preventDefault();
         event.stopImmediatePropagation();
     }, options);
-    for (const type of ['pointerdown', 'wheel', 'resize']) {
+    // Finishing a lesson prompt reflows the stage and emits a synthetic resize.
+    // It is not a user action and must not consume Escape on the destination tab.
+    view.addEventListener('resize', event => {
+        if (!guidedSwitch || event.isTrusted) cancel();
+    }, options);
+    for (const type of ['pointerdown', 'wheel']) {
         view.addEventListener(type, cancel, {...options, passive: true});
     }
     view.addEventListener('blur', cancel, {signal: listeners.signal});

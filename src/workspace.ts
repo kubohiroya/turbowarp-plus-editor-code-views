@@ -464,6 +464,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
             }
             return true;
         };
+        const guidedSwitch = !local && workspace.getInjectionDiv().getAttribute('data-tw-layout-practice') === 'jumpAcross';
         if (!local) vm.setEditingTarget(targetId);
         flight.start(restore, () => {
             if (disposed || vm.editingTarget?.id !== targetId) return;
@@ -478,11 +479,12 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
             const valid = () => !disposed && freeLayout() && vm.editingTarget === destination &&
                 workspace.getBlockById(blockId) === block;
             if (valid()) flight.go(local ? origin : undefined, blockId, center, valid, () => {
-                if (local && origin) layoutAction(workspace.getInjectionDiv(), 'jump', [origin.blockId, blockId]);
+                if (origin) layoutAction(workspace.getInjectionDiv(), local ? 'jump' : 'jumpAcross',
+                    [origin.blockId, blockId]);
                 block.getSvgRoot()?.querySelector(':scope > .blocklyPath')?.animate?.(
                     [{filter: 'brightness(1.6)'}, {filter: 'none'}], {duration: 700});
             });
-        });
+        }, guidedSwitch);
     }
 
     const prototype = blocks.BlockSvg.prototype;

@@ -427,6 +427,31 @@ test('Escape returns to the original sprite and viewport after an immediate jump
     } finally {await page.close();}
 });
 
+test('A stage reflow after a guided jump preserves the Escape return', async () => {
+    const page = await relations();
+    try {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await page.evaluate(() => (globalThis as any).fixture.zoom(.75));
+        await show(page, 'wait');
+        const before = await viewport(page);
+        await page.evaluate(() => {
+            const pane = document.querySelector('.injectionDiv')!;
+            pane.setAttribute('data-tw-layout-practice', 'jumpAcross');
+            pane.addEventListener('tw-plus-layout-action', e => {
+                pane.removeAttribute('data-tw-layout-practice');
+                pane.setAttribute('data-practice-result', (e as CustomEvent).detail.action);
+                window.dispatchEvent(new Event('resize'));
+            }, {once: true});
+        });
+        await item(page, 'メッセージの受信先へジャンプ').hover();
+        await page.getByRole('menuitem', {name: /^2\. Secondary/}).click();
+        await expectJump(page, 'remote-receive');
+        await page.locator('[data-practice-result="jumpAcross"]').waitFor();
+        await page.keyboard.press('Escape');
+        await expect.poll(() => viewport(page)).toEqual(before);
+    } finally {await page.close();}
+});
+
 test('Escape during a reverse flight cancels pending frames and returns to the receiver', async () => {
     const page = await relations();
     try {

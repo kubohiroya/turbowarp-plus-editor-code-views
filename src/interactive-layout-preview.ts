@@ -53,8 +53,10 @@ export function interactivePreview(host: HTMLElement, snapshot: ReturnType<typeo
         if (selectedIds().length > count) layoutAction(pane, 'neighbors', selectedIds());
     });
     const unlock = button(t('Unpin all', 'すべての固定を解除'), () => {
+        const pinned = nodes.filter(node => node.pinned).map(node => node.script.id);
         for (const node of nodes) node.pinned = false;
         wake();
+        if (pinned.length) layoutAction(pane, 'unpinAll', pinned);
     });
     const zoomOut = button('−', () => zoom(.8));
     zoomOut.setAttribute('aria-label', t('Zoom out', '縮小'));

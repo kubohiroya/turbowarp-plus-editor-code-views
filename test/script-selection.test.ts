@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {addCompanions, copyScript} from '../dist/script-selection.js';
+import {addCompanions, copyScript, observeGroupCopy} from '../dist/script-selection.js';
 
 const records = {
     a: {id: 'a', opcode: 'event_whenflagclicked', topLevel: true, x: 10, y: 20, next: 'a2', inputs: {}, comment: 'note'},
@@ -41,4 +41,26 @@ test('addCompanions leaves a copy of another script alone, told apart by its top
     const longer = [{id: 'x', opcode: 'looks_show', topLevel: true, x: 0, y: 0}, {id: 'y', opcode: 'looks_hide'}];
     assert.equal(addCompanions(longer, drop()), false);
     assert.equal(longer.length, 2);
+});
+
+test('group copy requires both new stacks and their retained originals on the same targets', () => {
+    const source = {id: 'src', blocks: {_blocks: structuredClone(records)}};
+    const added: Record<string, {id: string; opcode: string; topLevel: boolean}> = {};
+    const dest = {id: 'dst', getName: () => '練習相手', blocks: {_blocks: added}};
+    let current = dest;
+    const vm = {editingTarget: source, runtime: {getTargetById: () => current}, on() {}, removeListener() {}};
+    assert.equal(observeGroupCopy(vm, 'dst', ['a']), undefined);
+    const check = observeGroupCopy(vm, 'dst', ['a', 'other'])!;
+    assert.equal(check(), undefined);
+    added.one = {id: 'one', opcode: 'looks_show', topLevel: true};
+    assert.equal(check(), undefined);
+    added.two = {id: 'two', opcode: 'event_whenflagclicked', topLevel: true};
+    assert.equal(check(), undefined, 'the copied stack is incomplete');
+    Object.assign(added, {two: {...added.two, next: 'child'}, child: {...records.a2, id: 'child'}, n: records.n});
+    assert.deepEqual(check(), ['練習相手', 'a', 'other']);
+    current = {...dest};
+    assert.equal(check(), undefined, 'replacement target');
+    current = dest;
+    source.blocks._blocks.other.topLevel = false;
+    assert.equal(check(), undefined, 'original missing');
 });
