@@ -1,3 +1,4 @@
+import {layoutAction} from './layout-action.ts';
 import {relationFlight, type FlightOrigin} from './relation-flight.ts';
 import {attachPlacementGuide, isHatBlock} from './script-placement-guide.ts';
 import {scriptRelationMenu} from './script-relation-menu.ts';
@@ -300,6 +301,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
     const ownCleanUp = own('cleanUp');
     if (workspace.getBlocksBoundingBox?.[focusOverride] || workspace.cleanUp?.[focusOverride]) restoreWorkspaceMethods();
     const placement = attachPlacementGuide({
+        onEnlarge: id => layoutAction(workspace.getInjectionDiv(), 'hover', [id]),
         surface: workspace.getParentSvg(), canvas: workspace.getCanvas(), selector: '.blocklyBlockCanvas > [data-id]',
         getScale: () => focus || workspace.options.readOnly ? 0 : workspace.scale,
         isDragging: () => workspace.isDragging(),
@@ -450,7 +452,10 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
                 if (disposed || !freeLayout() || vm.editingTarget !== source) return;
                 if (workspace.scale !== scale) workspace.setScale(scale);
                 const current = workspace.getMetrics();
-                if (current) workspace.scrollbar.set(viewLeft - current.contentLeft, viewTop - current.contentTop);
+                if (current) {
+                    workspace.scrollbar.set(viewLeft - current.contentLeft, viewTop - current.contentTop);
+                    if (local && origin) layoutAction(workspace.getInjectionDiv(), 'back', [origin.blockId, blockId]);
+                }
             };
             if (local) apply();
             else {
@@ -473,6 +478,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
             const valid = () => !disposed && freeLayout() && vm.editingTarget === destination &&
                 workspace.getBlockById(blockId) === block;
             if (valid()) flight.go(local ? origin : undefined, blockId, center, valid, () => {
+                if (local && origin) layoutAction(workspace.getInjectionDiv(), 'jump', [origin.blockId, blockId]);
                 block.getSvgRoot()?.querySelector(':scope > .blocklyPath')?.animate?.(
                     [{filter: 'brightness(1.6)'}, {filter: 'none'}], {duration: 700});
             });
@@ -494,10 +500,14 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
             show(endpoint, origin) {
                 if (vm.editingTarget === target) showEndpoint(endpoint, origin);
             },
-            add(ids) {
+            add(ids, all) {
                 if (disposed || vm.editingTarget !== target || focus) return;
                 const current = ids.filter(id => vmBlock(id) && workspace.getBlockById(id)?.getRootBlock().id === id);
-                scriptSelection.select([...scriptSelection.selected, ...current]);
+                const before = scriptSelection.selected;
+                scriptSelection.select([...before, ...current]);
+                if (current.some(id => !before.includes(id))) {
+                    layoutAction(workspace.getInjectionDiv(), all ? 'addAll' : 'add', [root.id, ...scriptSelection.selected]);
+                }
             }
         }) : [];
         const hatMenu = this === root && isHatBlock(this) && (this.getNextBlock() || isFolded(this) || isLocked(this));

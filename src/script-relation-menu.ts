@@ -12,7 +12,7 @@ interface MenuContext {
     japanese: boolean;
     scriptTitle?(id: string): string | undefined;
     show(endpoint: ScriptEndpoint, origin?: FlightOrigin): void;
-    add(ids: string[]): void;
+    add(ids: string[], all: boolean): void;
 }
 
 interface RelationOption extends SubmenuOption {
@@ -76,9 +76,9 @@ export function scriptRelationMenu({targets, targetId, scriptId, blockId, order,
     const jump = (text: string, endpoint?: ScriptEndpoint, origin?: FlightOrigin) => ({
         text, enabled: Boolean(endpoint), callback: () => {if (endpoint) show(endpoint, origin);}
     });
-    const select = (text: string, endpoints: ScriptEndpoint[]) => {
+    const select = (text: string, endpoints: ScriptEndpoint[], all = false) => {
         const ids = [...new Set(endpoints.filter(e => e.targetId === targetId).map(e => e.scriptId))];
-        return {text, separator: true, enabled: ids.length > 0, callback: () => add(ids)};
+        return {text, separator: true, enabled: ids.length > 0, callback: () => add(ids, all)};
     };
     function sourceTitle(top: RelationBlock, target: RelationTarget) {
         const name = nameOf(target.id);
@@ -146,7 +146,7 @@ export function scriptRelationMenu({targets, targetId, scriptId, blockId, order,
         if (shortcuts.length) shortcut(calls ? t('Jump to function caller', '関数の呼び出し元へジャンプ') :
             t('Jump to message sender', 'メッセージの送信元へジャンプ'), shortcuts);
         choices.push(select(calls ? t('Add all callers to selection', 'この関数の呼び出し元をすべて選択に追加') :
-            t('Add all senders to selection', 'このメッセージの送信元をすべて選択に追加'), sources));
+            t('Add all senders to selection', 'このメッセージの送信元をすべて選択に追加'), sources, true));
         menus.push(menu(calls ? t('Function callers', '関数の呼び出し元一覧') : t('Message senders', 'メッセージの送信元一覧'),
             calls, choices));
     }
@@ -179,7 +179,7 @@ export function scriptRelationMenu({targets, targetId, scriptId, blockId, order,
         choices.push(select(calls ?
             t('Add all function definitions used by this script to selection', 'このスクリプトが利用する関数定義すべてを選択に追加') :
             t('Add all receivers of messages sent by this script to selection', 'このスクリプトが送信するメッセージ受信スクリプトをすべて選択に追加'),
-        entries.flatMap(entry => entry.destinations)));
+        entries.flatMap(entry => entry.destinations), true));
         menus.push(menu(calls ? t('Function calls', '関数呼び出し一覧') : t('Message sends', 'メッセージ送信一覧'),
             calls, choices));
     }

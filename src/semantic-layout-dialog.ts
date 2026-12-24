@@ -1,3 +1,4 @@
+import {layoutAction} from './layout-action.ts';
 import {interactivePreview} from './interactive-layout-preview.ts';
 import {selectedScriptIds} from './script-selection.ts';
 import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
@@ -168,7 +169,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
                 if (snapshot.scripts.length > semanticLayoutLimits.scripts || edges.length > semanticLayoutLimits.relations ||
                     snapshot.obstacles.length > semanticLayoutLimits.scripts) throw new Error('Layout size limit exceeded');
                 livePositions = interactivePreview(preview, snapshot, edges, originalTarget.id,
-                    selectedScriptIds(workspace), task.signal, t, status, apply, workspace.getCanvas() as SVGGraphicsElement);
+                    selectedScriptIds(workspace), task.signal, t, status, apply, workspace.getCanvas() as SVGGraphicsElement, injection);
                 return;
             }
             const started = window.performance.now();
@@ -266,7 +267,10 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
         svg.setAttribute('height', String(height * .6));
     }
 
-    cancel.addEventListener('click', close);
+    cancel.addEventListener('click', () => {
+        close();
+        if (interactive) layoutAction(injection, 'cancel', []);
+    });
     frame?.dialog.addEventListener('close', close, {once: true});
     panel.addEventListener('keydown', e => e.stopPropagation());
     recalculate.addEventListener('click', () => void calculate());
@@ -285,6 +289,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
             status.title = String(error); return;
         }
         close();
+        if (interactive) layoutAction(injection, 'apply', placements.map(p => p.script.id));
         if (!interactive && placements.length) workspace.centerOnBlock(placements[0].script.id);
     });
     frame?.showModal();
