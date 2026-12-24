@@ -130,7 +130,7 @@ Editor は GUI の React 16 にこれらを描画するので、React 16.14 以�
 
 自由配置のハットの右クリックメニューで、「このスクリプトを折りたたむ」の下に「このスクリプトの変更をロックする」を出す。ロックしたスクリプトは、ブロックの削除・取り出し・入力値の編集・ブロックのつなぎ込み（中・下とも）を受け付けない。ハットをドラッグするとスクリプト全体が動き、途中のブロックをドラッグしてもスクリプト全体を動かす。折りたたみと実行はそのままできる。ハットの右に錠のマークを出す。ロックはハットの mutation の `tw-plus-locked` として作品に保存し、「このスクリプトの変更のロックを解除」で外すと mutation を元の形に戻す。切り戻す場合は本変更を revert する。保存済みの `tw-plus-locked` は、ロックを知らない版では無視される。
 
-本パッケージがブロックのメニューに加える項目は、`_twPlusMenuRole` で何に対する操作かを示す（`scriptEditor`・`scriptRelations`・`showFunction`・`fold`・`lock`・`deleteSelection`、変数・リストの切り替え先は `switchVariableChoice`）。並べ方と区切りは `@kubohiroya/turbowarp-script-transfer` の `finalizeTransferMenu` が決める。`installBlockContextMenuIcons` は、アイコンの表示が無効でも、`twPlusSubmenu` を持つ項目を、ラベルの後ろに矢印を付けたサブメニューとして描く。
+本パッケージがブロックのメニューに加える項目は、`_twPlusMenuRole` で何に対する操作かを示す（`scriptEditor`・`scriptRelations`・`showFunction`・`fold`・`lock`・`deleteSelection`、変数・リストの切り替え先は `switchVariableChoice`）。並べ方と区切りは `@kubohiroya/turbowarp-plus-editor-script-transfer` の `finalizeTransferMenu` が決める。`installBlockContextMenuIcons` は、アイコンの表示が無効でも、`twPlusSubmenu` を持つ項目を、ラベルの後ろに矢印を付けたサブメニューとして描く。
 
 ## スクリプト間の矢印
 

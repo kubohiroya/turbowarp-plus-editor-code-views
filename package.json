@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-code-views",
-  "version": "0.41.2",
+  "version": "0.41.3",
   "description": "Code views for TurboWarp Plus Editor: code in tabs and windows, the detached block palette, script layout and block field editing",
   "type": "module",
   "license": "MPL-2.0",
@@ -170,7 +170,7 @@
     "test:browser": "npm run build && node --test test/*.browser.ts"
   },
   "dependencies": {
-    "@kubohiroya/turbowarp-script-transfer": "^0.4.2",
+    "@kubohiroya/turbowarp-plus-editor-script-transfer": "^0.4.3",
     "dockview": "8.11.1",
     "matter-js": "0.20.0",
     "svg-path-properties": "2.2.1"

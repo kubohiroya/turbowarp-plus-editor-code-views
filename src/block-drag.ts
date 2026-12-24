@@ -1,5 +1,5 @@
 import {exportScript, importScriptWithReceipt, type BlockImportReceipt, type TargetPort, type VMPort}
-    from '@kubohiroya/turbowarp-script-transfer';
+    from '@kubohiroya/turbowarp-plus-editor-script-transfer';
 
 type Destination = {element: HTMLElement; workspace; target: TargetPort};
 type Point = {x: number; y: number};
