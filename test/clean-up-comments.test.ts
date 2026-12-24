@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {installCleanUpComments, placeLooseComments, separateClusters} from '../dist/clean-up-comments.js';
+import {alignInColumns, installCleanUpComments, placeLooseComments, separateClusters} from '../dist/clean-up-comments.js';
 
 const rect = (left: number, top: number, width: number, height: number) =>
     ({left, top, right: left + width, bottom: top + height});
@@ -285,4 +285,31 @@ test('right-to-left workspaces are cleaned up as before', () => {
     workspace.cleanUp();
     assert.deepEqual(comment.getXY(), {x: -20, y: -20});
     assert.deepEqual(workspace.resizes, []);
+});
+
+test('column alignment keeps reporters, aligns nearby stacks and clears attached and loose notes in one group', () => {
+    const {ScratchBlocks, Workspace, BlockComment, WorkspaceComment, block, groups} = fixture();
+    const workspace = new Workspace();
+    const bottom = block(workspace, 'bottom', 75, 500);
+    const top = block(workspace, 'top', 60, 50);
+    const right = block(workspace, 'right', 500, 50);
+    const reporter = Object.assign(block(workspace, 'reporter', 550, 400), {outputConnection: {}});
+    const attached = new BlockComment('attached', top, 180, 80, 400.5, 220.5);
+    const loose = new WorkspaceComment('loose', workspace, 48, 64);
+    alignInColumns(workspace, ScratchBlocks.Events);
+    assert.equal(workspace.blocks.length, 4);
+    assert.equal(reporter.x, 48);
+    assert.equal(top.x, bottom.x);
+    assert.ok(top.x > reporter.x);
+    assert.equal(top.y, 64);
+    assert.deepEqual(attached.getXY(), {x: top.x + 120, y: top.y + 30});
+    assert.ok(bottom.y >= attached.y + attached.height + 32);
+    assert.ok(right.x >= attached.x + attached.width + 32);
+    assert.ok(loose.x >= right.x + right.width + 32);
+    assert.deepEqual(groups, [true, '']);
+    const positions = () => workspace.blocks.map(item => item.getRelativeToSurfaceXY());
+    const once = positions();
+    assert.ok(once.every(({x, y}) => Number.isInteger(x) && Number.isInteger(y)));
+    alignInColumns(workspace, ScratchBlocks.Events);
+    assert.deepEqual(positions(), once);
 });

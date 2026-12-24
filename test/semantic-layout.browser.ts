@@ -10,7 +10,7 @@ before(async () => {
     browser = await chromium.launch({headless: true});
 });
 after(async () => {await browser?.close(); await server?.close();});
-const en = 'Rearrange scripts by relationships', ja = 'スクリプトを意味に応じて再配置する';
+const en = 'Arrange scripts by calls and messages', ja = '呼び出しやメッセージに沿って並べる';
 async function open(locale = 'en') {
     const page = await browser.newPage({viewport: {width: 1280, height: 800}});
     page.setDefaultTimeout(10000);
@@ -108,7 +108,7 @@ test('target switches and read-only state reject stale previews; serial views ha
             await page.evaluate(view => (globalThis as any).semanticFixture.view(view), view);
             assert.equal(await page.evaluate(() => (globalThis as any).semanticFixture.canRelate()), false);
             await page.locator('.tw-script-view-surface').click({button: 'right', position: {x: 15, y: 15}});
-            await expect(page.getByRole('menuitem', {name: en, exact: true})).toHaveCount(0);
+            await expect(page.getByRole('menuitem', {name: en + '…', exact: true})).toHaveCount(0);
             await page.keyboard.press('Escape');
         }
         await page.evaluate(() => {(globalThis as any).semanticFixture.view('free'); (globalThis as any).semanticFixture.allow(false);});
@@ -122,7 +122,7 @@ test('the docked background menu leaves undo, redo, clean-up and the relationshi
     try {
         await page.evaluate(() => (globalThis as any).semanticFixture.background());
         const items = await page.getByRole('menuitem').allTextContents();
-        for (const label of ['Undo', 'Redo', 'Clean up Blocks', en]) assert.ok(!items.includes(label), `${label} in ${items}`);
+        for (const label of ['Undo', 'Redo', 'Clean up Blocks', 'Align scripts in columns', en + '…']) assert.ok(!items.includes(label), `${label} in ${items}`);
         assert.match(items.at(-2) ?? '', /^Delete \d+ blocks? not under a hat$/);
         assert.match(items.at(-1) ?? '', /^Delete \d+ Blocks?$|^Delete Block$/);
         await page.keyboard.press('Escape');
@@ -188,7 +188,7 @@ test('an editable popout previews its parent graph and commits one shared undo s
         await expect(child.locator('#status')).toHaveText('Editing');
         const background = child.locator('.blocklyMainBackground');
         await background.click({button: 'right', position: {x: 650, y: 400}});
-        await child.getByRole('menuitem', {name: en, exact: true}).click();
+        await child.getByRole('menuitem', {name: en + '…', exact: true}).click();
         const dialog = child.getByRole('dialog', {name: en, exact: true});
         await expect(dialog.locator('[data-layout-metrics]')).toHaveCount(1);
         assert.deepEqual(positions(await saved(page)), before);
@@ -202,6 +202,140 @@ test('an editable popout previews its parent graph and commits one shared undo s
         await child.locator('#redo').click();
         await expect.poll(async () => positions(await saved(page))).toEqual(after);
         await child.close();
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('aligning skips addon cleanup entirely and restores scripts and comments in one undo', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = await saved(page);
+        await page.evaluate(() => {
+            const fixture = (globalThis as any).semanticFixture;
+            fixture.workspace.cleanUp = () => {throw new Error('native cleanup could prompt to delete data');};
+            const confirm = window.confirm;
+            fixture.align();
+            if (window.confirm !== confirm) throw new Error('unexpected global override');
+        });
+        const after = await saved(page);
+        assert.notDeepEqual(positions(after), positions(before));
+        assert.deepEqual(program(after), program(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo());
+        assert.deepEqual(positions(await saved(page)), positions(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo(true));
+        assert.deepEqual(positions(await saved(page)), positions(after));
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('the reading order and the new row or column are separate choices', async () => {
+    const {page, errors} = await open('ja');
+    try {
+        const before = await saved(page);
+        await page.evaluate(() => (globalThis as any).semanticFixture.line());
+        const dialog = page.getByRole('dialog', {name: 'スクリプトを一列に並べる', exact: true});
+        await expect(dialog).toContainText('作品内の位置が変わります');
+        for (const order of ['行順・左から右（Z）', '列順・上から下（N）']) {
+            await dialog.getByLabel('今の配置を読む順序').selectOption({label: order});
+            for (const direction of ['縦一列', '横一列']) {
+                await dialog.getByLabel('並べる方向').selectOption({label: direction});
+                const coords = await dialog.locator('[data-script-view-block]').evaluateAll(blocks =>
+                    blocks.map(b => b.getAttribute('transform').match(/-?[\d.]+/g).map(Number)));
+                assert.equal(coords.length, 4);
+                assert.equal(new Set(coords.map(([x, y]) => direction === '縦一列' ? x : y)).size, 1);
+            }
+        }
+        await dialog.getByRole('button', {name: 'キャンセル'}).click();
+        assert.deepEqual(await saved(page), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('interactive layout inherits the selection, drags during motion, pins and commits only the selection', async () => {
+    const {page, errors} = await open('ja');
+    try {
+        const before = await saved(page);
+        const readGeometry = () => page.evaluate(() => (globalThis as any).semanticFixture.geometry());
+        const geometry = await readGeometry();
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive(['start', 'definition']));
+        const dialog = page.getByRole('dialog', {name: 'スクリプトを動かしながら配置する'});
+        const button = name => dialog.getByRole('button', {name, exact: true});
+        const preview = dialog.locator('.tw-live-preview');
+        const node = dialog.locator('[data-live-script="definition"]');
+        const selected = dialog.locator('[data-live-script][aria-pressed="true"]');
+        await expect(selected).toHaveCount(2);
+        await button('つながる相手を追加').click();
+        await expect(selected).toHaveCount(3);
+        await button('選択を解除').click();
+        await expect(button('自動配置を開始')).toBeDisabled();
+        await dialog.locator('[data-live-script="start"]').click({position: {x: 20, y: 20}});
+        await node.click({position: {x: 20, y: 20}});
+        await expect(selected).toHaveCount(2);
+        const initial = await node.getAttribute('transform');
+        await button('自動配置を開始').click();
+        await expect(preview).toHaveAttribute('data-running', 'true');
+        await expect(node).not.toHaveAttribute('transform', initial);
+        const point = await node.boundingBox();
+        await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
+        await page.mouse.down();
+        const fixed = await dialog.locator('[data-live-script="receive"]').boundingBox();
+        const x = fixed.x + fixed.width / 2, y = fixed.y + fixed.height / 2;
+        await page.mouse.move(x, y, {steps: 6});
+        await page.mouse.up();
+        await expect(node).toHaveAttribute('data-pinned', '');
+        await expect(node).toHaveAttribute('data-overlap', '');
+        await expect(button('再配置する')).toBeDisabled();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + fixed.width + 32, y, {steps: 5});
+        await page.mouse.up();
+        await expect(node).not.toHaveAttribute('data-overlap', '');
+        const pinned = await node.getAttribute('transform');
+        await button('一時停止').click();
+        await expect(preview).toHaveAttribute('data-running', 'false');
+        await button('再開').click();
+        await button('一時停止').click();
+        assert.equal(await node.getAttribute('transform'), pinned);
+        assert.deepEqual(await saved(page), before);
+        await expect(button('再配置する')).toBeEnabled();
+        await button('再配置する').click();
+        const after = await saved(page);
+        const moved = await readGeometry();
+        const find = (g, id) => g.scripts.find(s => s.id === id);
+        assert.notDeepEqual(find(moved, 'definition').origin, find(geometry, 'definition').origin);
+        for (const id of ['receive', 'unrelated']) assert.deepEqual(find(moved, id), find(geometry, id));
+        assert.deepEqual(moved.comments.find(c => c.id === 'loose-note'), geometry.comments.find(c => c.id === 'loose-note'));
+        assert.deepEqual(after.targets.find(t => t.name === 'Secondary'), before.targets.find(t => t.name === 'Secondary'));
+        assert.deepEqual(program(after), program(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo());
+        assert.deepEqual(positions(await saved(page)), positions(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo(true));
+        assert.deepEqual(positions(await saved(page)), positions(after));
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('interactive preview cancels motion on stale code, supports recalculation and leaves no edits on cancel', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = positions(await saved(page));
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive());
+        const dialog = page.getByRole('dialog', {name: 'Arrange scripts interactively'});
+        const button = name => dialog.getByRole('button', {name, exact: true});
+        await button('Start layout').click();
+        await expect(button('Pause')).toBeVisible();
+        await page.evaluate(() => (globalThis as any).semanticFixture.changeCode());
+        await expect(button('Rearrange')).toBeDisabled();
+        await expect(dialog.getByRole('status')).toContainText('code changed');
+        await button('Recalculate').click();
+        await expect(button('Start layout')).toBeEnabled();
+        await dialog.locator('[data-live-script="unrelated"]').press('ArrowRight');
+        await expect(button('Unpin all')).toBeEnabled();
+        await button('Unpin all').click();
+        await expect(button('Unpin all')).toBeDisabled();
+        await button('Start layout').click();
+        await button('Cancel').click();
+        assert.deepEqual(positions(await saved(page)), before);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });

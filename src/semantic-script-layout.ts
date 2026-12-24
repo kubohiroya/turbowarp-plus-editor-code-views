@@ -133,7 +133,8 @@ export async function arrangeSemanticScripts<T extends ScriptBounds>(
     let x = gap;
     for (let column = 0; column < widths.size; column++) {
         columnX[column] = x;
-        x += widths.get(column)! + gap * 2;
+        // Scratch Blocks serializes move events at integer coordinates for redo.
+        x += Math.ceil(widths.get(column)!) + gap * 2;
     }
     const placements: SemanticPlacement<T>[] = [];
     let bandTop = gap;
@@ -227,7 +228,7 @@ export async function arrangeSemanticScripts<T extends ScriptBounds>(
                     while (changed) {
                         changed = false;
                         for (const obstacle of obstacles) if (overlaps({...p.script, x: p.x, y: p.y}, obstacle)) {
-                            p.y = obstacle.y + obstacle.height + gap;
+                            p.y = Math.ceil(obstacle.y + obstacle.height + gap);
                             changed = true; fallback = true;
                         }
                     }

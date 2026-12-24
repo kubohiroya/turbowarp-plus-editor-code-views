@@ -1,7 +1,9 @@
+import {groupAttachedComments, type LayoutEvent} from './script-layout-workspace.ts';
+
 /**
  * Comments in "Clean up blocks".
  *
- * The code area's "Clean up blocks" runs `WorkspaceSvg.prototype.cleanUp`. In the GUI that is the editor-devtools
+ * The legacy workspace command runs `WorkspaceSvg.prototype.cleanUp`. In the GUI that is the editor-devtools
  * addon's column layout unless the user turned it off, and scratch-blocks' single column otherwise. Neither keeps
  * the comments in step with the scripts: the addon hides and shows every block comment so that scratch-blocks puts
  * it again at its default place beside the block, which the VM does not hear of, and both lay the scripts out by
@@ -13,8 +15,7 @@
  * is moved to a column beside the scripts. Every move goes through scratch-blocks, so the VM hears of it and the
  * saved project keeps the positions.
  *
- * The clean-up only lays out. editor-devtools' clean-up also offers to delete reporters left on their own and
- * unused variables; deleting is the Code menu's own commands, so those questions are answered no here.
+ * The Code menu aligns columns directly. It never calls an addon's cleanup or intercepts confirmation dialogs.
  */
 
 interface Point {
@@ -121,6 +122,8 @@ interface Bounds {
 }
 
 interface CleanUpBlock {
+    outputConnection?: unknown;
+    getSvgRoot?(): SVGElement | null;
     id: string;
     workspace: unknown;
     getRelativeToSurfaceXY(): Point;
@@ -186,13 +189,68 @@ function readAttached(workspace: CleanUpWorkspace): Attached[] {
     });
 }
 
-/**
- * Lay out the scripts and comments again after the wrapped clean-up.
- * @param {object} workspace The cleaned-up workspace.
- * @param {Attached[]} attached The block comments read before the clean-up.
- * @param {object} events `ScratchBlocks.Events`.
- */
-function followUp(workspace: CleanUpWorkspace, attached: Attached[], events: CleanUpEvents | undefined) {
+type Cluster = ScriptCluster & {block: CleanUpBlock};
+
+/** Plan positions without invoking the addon's immediate or delayed deletion prompts. */
+function columnMoves(clusters: Cluster[]) {
+    const columns: Cluster[][] = [];
+    const reporters: Cluster[] = [];
+    const columnDistance = 256;
+    let sum = 0;
+    // Scan in x order so the result does not depend on the order in which blocks were created.
+    for (const script of [...clusters].sort((a, b) => a.x - b.x)) {
+        if (script.block.outputConnection) {
+            reporters.push(script);
+            continue;
+        }
+        const last = columns.at(-1);
+        if (!last || script.x - sum / last.length >= columnDistance) {
+            columns.push([script]);
+            sum = script.x;
+        } else {
+            last.push(script);
+            sum += script.x;
+        }
+    }
+    if (reporters.length) columns.unshift(reporters);
+    const moves = new Map<string, Point>();
+    let x = 48;
+    for (const column of columns) {
+        let y = 64;
+        let width = 0;
+        for (const script of column.sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id))) {
+            const {topLeft, bottomRight} = script.block.getBoundingRectangle();
+            moves.set(script.id, {x: x - topLeft.x, y: y - topLeft.y});
+            width = Math.max(width, bottomRight.x - topLeft.x);
+            y += Math.ceil(bottomRight.y - topLeft.y) + 72;
+        }
+        // Keep separate columns separate on the next invocation, even for narrow stacks.
+        x += Math.max(columnDistance, Math.ceil(width) + 96);
+    }
+    const adjusted = separateClusters(clusters.map(({id, x, y, rect}) => {
+        const delta = moves.get(id)!;
+        return {id, x: x + delta.x, y: y + delta.y, rect: shifted(rect, delta.x, delta.y)};
+    }));
+    for (const [id, extra] of adjusted) {
+        const delta = moves.get(id)!;
+        delta.x += Math.ceil(extra.x);
+        delta.y += Math.ceil(extra.y);
+    }
+    return moves;
+}
+
+export function alignInColumns(workspace: CleanUpWorkspace, events: CleanUpEvents) {
+    // The focus view hides the rest of the workspace. Never move those scripts.
+    if (workspace.getTopBlocks(false).some(block => block.getSvgRoot?.()?.hasAttribute('data-tw-plus-hidden'))) return;
+    const attached = readAttached(workspace);
+    const queue = events.FIRE_QUEUE_;
+    const start = queue?.length;
+    followUp(workspace, attached, events, columnMoves);
+    if (queue) groupAttachedComments(queue.slice(start), new Set(attached.map(item => item.comment.id)));
+}
+
+function followUp(workspace: CleanUpWorkspace, attached: Attached[], events: CleanUpEvents | undefined,
+    plan?: (clusters: Cluster[]) => Map<string, Point>) {
     const kept = attached.filter(({comment, block}) => alive(comment) && alive(block));
     const placed = (item: Attached) => {
         const blockXY = item.block.getRelativeToSurfaceXY();
@@ -213,18 +271,17 @@ function followUp(workspace: CleanUpWorkspace, attached: Attached[], events: Cle
         }
         return {id: block.id, x, y, rect, block};
     });
-    const scriptMoves = separateClusters(clusters);
+    const scriptMoves = plan ? plan(clusters) : separateClusters(clusters);
 
-    // Join the clean-up's undo group, which scratch-blocks has already closed by now, so that one undo takes back
-    // the clean-up and these moves together.
+    // A direct alignment owns its group. A follow-up joins the native cleanup that just ran.
     const outer = events?.getGroup() ?? '';
-    const group = outer || events?.FIRE_QUEUE_?.at(-1)?.group || true;
+    const group = outer || (!plan && events?.FIRE_QUEUE_?.at(-1)?.group) || true;
     events?.setGroup(group);
     workspace.setResizesEnabled?.(false);
     try {
         for (const cluster of clusters) {
             const move = scriptMoves.get(cluster.id);
-            if (move) cluster.block.moveBy(move.x, move.y);
+            if (move && (move.x || move.y)) cluster.block.moveBy(move.x, move.y);
         }
         // scratch-blocks moves an open comment with its block, but the addon's clean-up puts it back beside the
         // block; put every one back where it was from its block, which also tells the VM where it is.

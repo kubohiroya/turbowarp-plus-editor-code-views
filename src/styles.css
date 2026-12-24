@@ -787,6 +787,11 @@
     min-block-size: 0;
 }
 
+.tw-script-layout-dialog .tw-script-layout-explanation {
+    margin: 0 0 0.85rem;
+    line-height: 1.5;
+}
+
 .tw-script-layout-options {
     display: flex;
     flex-wrap: wrap;
@@ -796,6 +801,7 @@
 
 .tw-script-layout-options label {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
 }
@@ -2100,4 +2106,90 @@
 /* A folder in a folder: its open panel inside the outer one's. */
 .tw-bpe-folder-open .tw-bpe-folder-open {
     margin-inline: 0.25rem;
+}
+
+/* Interactive layout keeps real block SVGs in a zoomable preview, separate from Blockly input. */
+.tw-live-layout .tw-plus-dialog__body,
+.tw-live-preview {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+}
+.tw-live-layout .tw-script-layout-explanation {
+    font-size: .94rem;
+    line-height: 1.5;
+    margin: 0 0 .8rem;
+}
+.tw-live-preview {
+    flex: 1;
+    min-height: 16rem;
+}
+.tw-live-tools {
+    display: flex;
+    gap: .45rem;
+    flex-wrap: wrap;
+    margin-bottom: .75rem;
+}
+.tw-live-tools button,
+.tw-live-layout .tw-script-layout-status button {
+    color: inherit;
+    background: var(--ui-white, #fff);
+    font: inherit;
+    font-size: .87rem;
+    font-weight: 600;
+    border: 1px solid var(--ui-black-transparent, #80808070);
+    border-radius: .4rem;
+    padding: .45rem .72rem;
+    cursor: pointer;
+}
+.tw-live-tools button:first-child {
+    color: white;
+    background: #365bc3;
+    border-color: #365bc3;
+    min-width: 8rem;
+}
+.tw-live-tools button:nth-last-child(3) { margin-inline-start: auto; }
+.tw-live-tools button:disabled { opacity: .45; cursor: default; }
+.tw-live-tools button:enabled:hover { box-shadow: 0 0 0 2px #709aff85; }
+.tw-live-canvas {
+    flex: 1;
+    position: relative;
+    min-height: 11rem;
+    background-color: var(--ui-primary, #f5f8ff);
+    background-image: radial-gradient(#8497bb4a 1px, transparent 1px);
+    background-size: 18px 18px;
+    border: 1px solid var(--ui-black-transparent, #80808070);
+    border-radius: .65rem;
+    overflow: hidden;
+}
+.tw-live-canvas > svg {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+}
+.tw-live-canvas [data-live-script] { cursor: grab; }
+.tw-live-canvas [data-live-script] * { pointer-events: none !important; }
+.tw-live-canvas [data-live-script] > rect {
+    fill: var(--ui-white, white);
+    stroke: #4275de;
+    stroke-width: 2;
+    pointer-events: all !important;
+}
+.tw-live-canvas [data-live-script][aria-pressed="false"] { opacity: .46; cursor: pointer; }
+.tw-live-canvas [data-live-script][aria-pressed="false"] > rect { stroke: #8892a5; stroke-dasharray: 6 4; }
+.tw-live-canvas [data-live-script][data-pinned] > rect { stroke: #02856d; stroke-width: 3; }
+.tw-live-canvas [data-live-script] > text { fill: var(--text-primary, #026653); }
+.tw-live-canvas [data-live-script][data-overlap] > rect { stroke: #db4040; stroke-width: 4; }
+.tw-live-canvas [data-live-script]:is(:hover,:focus-visible) > rect { stroke-width: 4; }
+.tw-live-note {
+    color: #453913;
+    background: #fff3b8;
+    border: 1px solid #bd9a32;
+    padding: 8px;
+    height: 100%;
+    overflow: hidden;
+    white-space: pre-wrap;
+    font-size: 14px;
 }

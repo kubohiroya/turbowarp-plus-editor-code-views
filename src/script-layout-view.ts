@@ -1,3 +1,4 @@
+import {alignInColumns} from './clean-up-comments.ts';
 import {arrangeScripts} from './script-layout.ts';
 import {paintScripts, readScripts, type LayoutWorkspace} from './script-layout-workspace.ts';
 import {openRearrangement, type RearrangementContext} from './script-layout-dialog.ts';
@@ -37,9 +38,9 @@ interface ViewOptions {
 }
 
 const choices = [
-    {view: 'free', label: 'Normal layout view', jaLabel: '通常配置の見え方'},
-    {view: 'z', label: 'Z layout view', jaLabel: 'Z配置の見え方'},
-    {view: 'n', label: 'N layout view', jaLabel: 'N配置の見え方'}
+    {view: 'free', label: 'Show actual positions', jaLabel: '配置どおりに表示'},
+    {view: 'z', label: 'View by row (Z)', jaLabel: '行順で縦に表示（Z）'},
+    {view: 'n', label: 'View by column (N)', jaLabel: '列順で縦に表示（N）'}
 ] as const;
 
 export function attachScriptView({
@@ -158,11 +159,11 @@ export function attachScriptView({
 
     const canRelate = () => Boolean(view === 'free' && semanticLayout && relationContext && semanticLayout.canArrange());
     /** Open the dialog that rearranges the scripts by how they call each other. The Code menu offers it. */
-    function openRelationLayout() {
+    function openRelationLayout(interactive = false) {
         if (!canRelate()) return;
         semanticDialog?.close();
         semanticDialog = openSemanticLayout({workspace, relations: relationContext!, ...semanticLayout!,
-            canArrange: () => view === 'free' && semanticLayout!.canArrange()}, getLocale());
+            canArrange: () => view === 'free' && semanticLayout!.canArrange()}, getLocale(), interactive);
     }
 
     /** Whether "fold all" (true) or "unfold all" (false) would change a script in a serial layout. */
@@ -187,9 +188,9 @@ export function attachScriptView({
         return {
             label: ja ? 'コードの並びの見え方を変更する' : 'Change code layout view',
             options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
-                text: ja ? 'スクリプトを意味に応じて再配置する' : 'Rearrange scripts by relationships',
+                text: ja ? '呼び出しやメッセージに沿って並べる…' : 'Arrange scripts by calls and messages…',
                 enabled: semanticLayout.canArrange(),
-                callback: openRelationLayout
+                callback: () => openRelationLayout()
             }] : [])],
             deletions: view === 'free' ? deletions?.() : undefined,
             choices: choices.map(choice => ({
@@ -324,7 +325,8 @@ export function attachScriptView({
         setView,
         chooseView,
         canRelate,
-        openRelationLayout,
+        openRelationLayout: () => openRelationLayout(),
+        openInteractiveLayout: () => openRelationLayout(true),
         canFoldAll,
         foldAll,
         dispose() {
@@ -398,9 +400,12 @@ export function attachDockedScriptLayout({vm, workspace, ScratchBlocks, canUse, 
         deleteUnattachedBlocks: () => canArrange() ? deleteUnattachedBlocks(tidy, ScratchBlocks.Events) : 0,
         unusedVariables: () => canArrange() ? unusedLocalVariables(tidy, usedElsewhere()).map(variable => variable.name) : [],
         deleteUnusedVariables: () => canArrange() ? deleteUnusedLocalVariables(tidy, ScratchBlocks.Events, usedElsewhere()) : 0,
-        /** The clean-up of "Clean up blocks", whichever one the GUI put on the workspace. */
+        /** Align only. The native workspace cleanup can also prompt to delete project data. */
         cleanUp() {
-            if (canArrange()) (workspace as unknown as {cleanUp(): void}).cleanUp();
+            if (!canArrange() || view.view !== 'free') return;
+            ScratchBlocks.Events.fireNow_();
+            alignInColumns(workspace as unknown as Parameters<typeof alignInColumns>[0], ScratchBlocks.Events);
+            ScratchBlocks.Events.fireNow_();
         }
     };
     const view = attachScriptView({workspace, ScratchBlocks, getLocale,

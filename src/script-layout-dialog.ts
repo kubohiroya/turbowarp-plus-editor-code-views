@@ -17,10 +17,14 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
     const originalTarget = target();
     const scripts = readScripts(workspace);
     const frame = createPlusDialog(document, {
-        title: translate('Rearrange Code Blocks', 'コードブロックの再配置'), closeLabel: translate('Close', '閉じる'),
+        title: translate('Arrange scripts in one row or column', 'スクリプトを一列に並べる'), closeLabel: translate('Close', '閉じる'),
         className: 'tw-script-layout-dialog', onRequestClose: () => close()
     });
     const {dialog} = frame;
+    const explanation = document.createElement('p');
+    explanation.className = 'tw-script-layout-explanation';
+    explanation.textContent = translate('Rearranging moves scripts in the project. To change only the view, use the Code menu.',
+        '「再配置する」を押すと作品内の位置が変わります。表示だけを変えるには「コード」メニューで表示方法を選びます。');
     const controls = document.createElement('div');
     controls.className = 'tw-script-layout-options';
     const preview = document.createElement('div');
@@ -36,11 +40,12 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
     const apply = dialogAction(document.createElement('button'), 'confirm');
     apply.type = 'button';
     apply.textContent = translate('Rearrange', '再配置する');
-    const order = select(translate('Order', '順序'), [
-        ['z', translate('Z · by row', 'Z方式（行順）')], ['n', translate('N · by column', 'N方式（列順）')]
+    const order = select(translate('Read current positions', '今の配置を読む順序'), [
+        ['z', translate('By row, left to right (Z)', '行順・左から右（Z）')],
+        ['n', translate('By column, top to bottom (N)', '列順・上から下（N）')]
     ]);
-    const direction = select(translate('Direction', '方向'), [
-        ['vertical', translate('Vertical', '垂直')], ['horizontal', translate('Horizontal', '水平')]
+    const direction = select(translate('New layout', '並べる方向'), [
+        ['vertical', translate('One column', '縦一列')], ['horizontal', translate('One row', '横一列')]
     ]);
     let placements: ReturnType<typeof arrangeScripts<(typeof scripts)[number]>>;
 
@@ -97,7 +102,7 @@ export function openRearrangement({workspace, events, canArrange, target}: Rearr
         close();
         if (placements.length) workspace.centerOnBlock(placements[0].script.id);
     });
-    frame.body.append(controls, preview, status);
+    frame.body.append(explanation, controls, preview, status);
     frame.actions(cancel, apply);
     update();
     frame.showModal();

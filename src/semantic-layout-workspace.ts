@@ -1,4 +1,4 @@
-import {readScripts, type LayoutBlock, type LayoutEvents, type LayoutWorkspace, type RenderedScript} from './script-layout-workspace.ts';
+import {groupAttachedComments, readScripts, type LayoutEvent, type LayoutBlock, type LayoutEvents, type LayoutWorkspace, type RenderedScript} from './script-layout-workspace.ts';
 import type {ScriptBounds} from './script-layout.ts';
 import type {SemanticPlacement} from './semantic-script-layout.ts';
 
@@ -17,7 +17,7 @@ export interface LayoutComment {
 
 export type SemanticWorkspace = LayoutWorkspace & {getTopComments?(ordered: boolean): LayoutComment[]};
 export type SemanticEvents = LayoutEvents & {
-    FIRE_QUEUE_?: {type?: string; commentId?: string; recordUndo?: boolean}[];
+    FIRE_QUEUE_?: LayoutEvent[];
     disable?(): void;
     enable?(): void;
 };
@@ -83,13 +83,7 @@ export function applySemanticLayout(workspace: SemanticWorkspace, events: Semant
             if (!p) continue;
             c.comment.moveTo!(c.origin.x + p.x - p.script.x, c.origin.y + p.y - p.script.y);
         }
-        // Native block moves already carry their attached comments on undo/redo. Recording an
-        // absolute comment move as well would move it twice on redo. Keep the notification for
-        // the VM (including child-window serialization), but let the block own its undo step.
-        const attached = new Set(comments.filter(c => byId.has(c.rootId)).map(c => c.id));
-        for (const event of queue.slice(start)) {
-            if (event.type === 'comment_move' && attached.has(event.commentId)) event.recordUndo = false;
-        }
+        groupAttachedComments(queue.slice(start), new Set(comments.filter(c => byId.has(c.rootId)).map(c => c.id)));
     } catch (error) {
         queue.splice(start);
         events.disable();
