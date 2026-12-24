@@ -556,7 +556,7 @@
     stroke-dasharray: var(--tw-script-relation-dash);
 }
 
-[data-script-relation][data-highlighted] :is(.tw-script-relation-line, .tw-script-relation-head) {
+[data-script-relation]:is([data-highlighted], [data-flying]) :is(.tw-script-relation-line, .tw-script-relation-head) {
     stroke-width: calc(var(--tw-script-relation-width, 1.8) + 1.2);
     stroke-opacity: 1;
 }

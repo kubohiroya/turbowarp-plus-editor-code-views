@@ -41,6 +41,14 @@ In the free layout, several scripts can be selected and then moved or deleted to
 
 ## Following calls and messages from a block
 
+In free layout, right-click a call and choose **Jump to function definition**, or right-click a broadcast or broadcast-and-wait block and choose **Jump to message receiver**. If there are multiple receivers, choose one by sprite and position. The shortcut appears only for resolved destinations.
+
+Right-click a function definition hat and choose **Jump to function caller**, or a receiver hat and choose **Jump to message sender** to follow an arrow in reverse. A single source opens directly. For multiple sources, pick the call or send from the submenu. Repeated sites within a script are numbered in script order.
+
+The viewport follows the arrow within the current workspace. Click, scroll or press a key to interrupt it. Nearby destinations, links across sprites, hidden arrows and reduced motion use an immediate jump. If rendering stalls, the viewport goes straight to the destination and skips animation for five seconds.
+
+Press **Esc** during a jump or as your next action after arrival to restore the previous sprite, viewport and zoom. A click, scroll or another key dismisses the return position. If scripts are selected, press **Esc** again to clear the selection.
+
 Right-click any block in the free layout to see the containing script's **Function calls** and **Message sends**, when present. Numbered entries distinguish repeated calls and sends, including those inside loops. Jump to the call, definition, send or an individual receiver. Jumping to a hidden block unfolds the script. Receivers on other sprites and the stage can also be opened.
 
 Add a definition or all receivers of one message to the selection, or use the final item in either list to add all direct destinations of that kind. Selection keeps existing scripts and includes each resolved destination in the current workspace once.

@@ -341,3 +341,45 @@ test('a global named definition lists its remote callers without selecting a dif
     assert.equal(caller.children.at(-1).enabled, false);
     assert.equal(all.enabled, false);
 });
+
+test('a direct jump uses only the clicked call or send and preserves its exact arrow source', () => {
+    const sprite = target('a', [block('start', 'event_whenflagclicked'), ...definition('f', 'step'),
+        call('first', 'step', 'start'), call('second', 'step', 'start'), call('missing', 'gone', 'start'),
+        ...send('message', 'go', true, 'start'), receive('local', 'go'), ...send('empty', 'none', false, 'start')]);
+    const shown = [];
+    const menu = (blockId: string) => scriptRelationMenu({targets: [sprite, target('b', [receive('remote', 'go')])],
+        targetId: 'a', scriptId: 'start', blockId, order: ['first', 'second', 'missing', 'message', 'empty'],
+        japanese: false, show: (end, from) => shown.push([from.blockId, end.targetId, end.blockId]), add() {}});
+    for (const id of ['start', 'missing', 'empty']) assert.ok(menu(id).every(item => !item.text.startsWith('Jump')));
+    assert.equal(menu('second')[0].text, 'Jump to function definition');
+    menu('second')[0].callback();
+    const receivers = menu('message')[0];
+    assert.equal(receivers.text, 'Jump to message receiver');
+    assert.equal(receivers.twPlusSubmenu.length, 2);
+    for (const receiver of receivers.twPlusSubmenu) receiver.callback();
+    assert.deepEqual(shown, [['second', 'a', 'f'], ['message', 'a', 'local'], ['message', 'b', 'remote']]);
+});
+
+test('reverse shortcuts follow the selected site in script order, including repeated sends and remote callers', () => {
+    const a = target('a', [receive('r', 'go'), block('hat', 'event_whenflagclicked', {next: 'first'}),
+        ...send('last', 'go', true, 'first'), ...send('first', 'go', false, 'hat'),
+        ...named('f', 'move', 'global'), ...definition('unused', 'unused')]);
+    a.blocks._blocks.first.next = 'last';
+    const b = target('b', [...namedCall('remote', 'move'), ...send('first', 'go')], {getName: () => 'Other'});
+    const shown = [];
+    const menu = (id: string) => scriptRelationMenu({targets: [a, b], targetId: 'a', scriptId: id,
+        blockId: id, order: [id], japanese: false, show: (e, origin) => shown.push([e.targetId, e.blockId, origin]), add() {}});
+    assert.deepEqual(menu('unused'), []);
+    const [caller] = menu('f');
+    assert.equal(caller.text, 'Jump to function caller');
+    assert.equal(caller.twPlusSubmenu, undefined);
+    caller.callback();
+    const [senders, list] = menu('r');
+    assert.equal(senders.text, 'Jump to message sender');
+    assert.match(String(senders.twPlusSubmenu[1].text), /site 2.*send and wait/);
+    for (const option of senders.twPlusSubmenu) option.callback();
+    list.twPlusSubmenu[0].children[1].callback();
+    const back = {blockId: 'r', reverse: true};
+    assert.deepEqual(shown, [['b', 'remote', {blockId: 'f', reverse: true}],
+        ['a', 'first', back], ['a', 'last', back], ['b', 'first', back], ['a', 'last', back]]);
+});

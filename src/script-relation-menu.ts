@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import type {FlightOrigin} from './relation-flight.ts';
 import type {SubmenuOption} from './context-submenu.ts';
 import {readScriptRelations, type RelationBlock, type RelationTarget, type ScriptEndpoint, type ScriptRelation} from './script-relations.ts';
 
@@ -6,11 +7,19 @@ interface MenuContext {
     targets: RelationTarget[];
     targetId: string;
     scriptId: string;
+    blockId?: string;
     order: string[];
     japanese: boolean;
     scriptTitle?(id: string): string | undefined;
-    show(endpoint: ScriptEndpoint): void;
+    show(endpoint: ScriptEndpoint, origin?: FlightOrigin): void;
     add(ids: string[]): void;
+}
+
+interface RelationOption extends SubmenuOption {
+    text: string;
+    _twPlusMenuRole: 'scriptRelations';
+    twPlusMenuIcon: string;
+    twPlusSubmenu?: SubmenuOption[];
 }
 
 interface Site {
@@ -38,7 +47,7 @@ function orderedSources(target: RelationTarget, links: ScriptRelation[]) {
 }
 
 /** List direct calls and sends by site, and their sources by script. */
-export function scriptRelationMenu({targets, targetId, scriptId, order, japanese, scriptTitle, show, add}: MenuContext) {
+export function scriptRelationMenu({targets, targetId, scriptId, blockId, order, japanese, scriptTitle, show, add}: MenuContext) {
     const t = (en: string, ja: string) => japanese ? ja : en;
     const sites = new Map<string, Site>();
     const byId = new Map(targets.filter(target => target.isOriginal !== false).map(target => [target.id, target]));
@@ -64,8 +73,8 @@ export function scriptRelationMenu({targets, targetId, scriptId, order, japanese
         sites.set(source.blockId, site);
     }
     const nameOf = (id: string) => byId.get(id)?.getName?.() || t('Stage', 'ステージ');
-    const jump = (text: string, endpoint?: ScriptEndpoint) => ({
-        text, enabled: Boolean(endpoint), callback: () => {if (endpoint) show(endpoint);}
+    const jump = (text: string, endpoint?: ScriptEndpoint, origin?: FlightOrigin) => ({
+        text, enabled: Boolean(endpoint), callback: () => {if (endpoint) show(endpoint, origin);}
     });
     const select = (text: string, endpoints: ScriptEndpoint[]) => {
         const ids = [...new Set(endpoints.filter(e => e.targetId === targetId).map(e => e.scriptId))];
@@ -82,32 +91,60 @@ export function scriptRelationMenu({targets, targetId, scriptId, order, japanese
             `(${Math.round(top.x ?? 0)}, ${Math.round(top.y ?? 0)})`;
         return t(`${name} · ${title}`, `${name}・${title}`);
     }
-    const menu = (text: string, calls: boolean, choices: SubmenuOption[]) => ({
+    const menu = (text: string, calls: boolean, choices: SubmenuOption[]): RelationOption => ({
         text, enabled: true, callback() {}, _twPlusMenuRole: 'scriptRelations',
         twPlusMenuIcon: calls ? 'functions' : 'calls', twPlusSubmenu: choices
     });
-    const menus: ReturnType<typeof menu>[] = [];
+    const menus: RelationOption[] = [];
+    function shortcut(text: string, choices: SubmenuOption[]) {
+        const direct = choices.length === 1;
+        menus.push({text, enabled: true, _twPlusMenuRole: 'scriptRelations', twPlusMenuIcon: 'locate',
+            callback: direct ? choices[0].callback : () => {}, twPlusSubmenu: direct ? undefined : choices});
+    }
+    const clicked = blockId && sites.get(blockId);
+    if (clicked?.destinations.length) {
+        const {relation, destinations} = clicked;
+        const calls = relation.kind === 'function';
+        const label = calls ? t('Jump to function definition', '関数の定義へジャンプ') :
+            t('Jump to message receiver', 'メッセージの受信先へジャンプ');
+        shortcut(label, destinations.map((endpoint, i) => {
+            const name = nameOf(endpoint.targetId);
+            const top = byId.get(endpoint.targetId)?.blocks._blocks[endpoint.scriptId];
+            const position = top && Number.isFinite(top.x) && Number.isFinite(top.y) ?
+                ` (${Math.round(top.x)}, ${Math.round(top.y)})` : '';
+            return jump(`${i + 1}. ${name}${position}`, endpoint, {blockId});
+        }));
+    }
     const kinds = ['function', 'message'] as const;
     for (const kind of kinds) {
         if (!incoming[kind].size) continue;
         const calls = kind === 'function';
+        const shortcuts: SubmenuOption[] = [];
         const sources: ScriptEndpoint[] = [];
         const choices: SubmenuOption[] = [];
         for (const [top, links] of incoming[kind]) {
             const {source} = links[0];
             sources.push(source);
             const target = byId.get(source.targetId);
-            const children = orderedSources(target, links).map(({source: site, wait}, index) => {
+            const title = sourceTitle(top, target);
+            const children = orderedSources(target, links).map(({source: site, destination, wait}, index) => {
                 const number = links.length > 1 ? ` ${index + 1}` : '';
                 const suffix = !calls && wait ? t(' (send and wait)', '（送って待つ）') : '';
                 const action = calls ? t('Show call', '呼び出し箇所を表示') : t('Show send', '送信箇所を表示');
-                return jump(action + number + suffix, site);
+                const origin = {blockId: destination.blockId, reverse: true};
+                if (blockId === destination.blockId) {
+                    const siteLabel = links.length > 1 ? t(` · site ${index + 1}`, `・${index + 1}か所目`) : '';
+                    shortcuts.push(jump(`${shortcuts.length + 1}. ${title}${siteLabel}${suffix}`, site, origin));
+                }
+                return jump(action + number + suffix, site, origin);
             });
             children.push(select(calls ? t('Add this caller to selection', 'この呼び出し元を選択に追加') :
                 t('Add this sender to selection', 'この送信元を選択に追加'), [source]));
             const count = links.length > 1 ? t(` (${links.length} sites)`, `（${links.length}か所）`) : '';
-            choices.push({text: `${sources.length}. ${sourceTitle(top, target)}${count}`, enabled: true, callback() {}, children});
+            choices.push({text: `${sources.length}. ${title}${count}`, enabled: true, callback() {}, children});
         }
+        if (shortcuts.length) shortcut(calls ? t('Jump to function caller', '関数の呼び出し元へジャンプ') :
+            t('Jump to message sender', 'メッセージの送信元へジャンプ'), shortcuts);
         choices.push(select(calls ? t('Add all callers to selection', 'この関数の呼び出し元をすべて選択に追加') :
             t('Add all senders to selection', 'このメッセージの送信元をすべて選択に追加'), sources));
         menus.push(menu(calls ? t('Function callers', '関数の呼び出し元一覧') : t('Message senders', 'メッセージの送信元一覧'),
@@ -126,11 +163,11 @@ export function scriptRelationMenu({targets, targetId, scriptId, order, japanese
                     unresolved === 'ambiguous' ? t('Multiple definitions match', '定義を特定できません') :
                     calls ? t('Definition not found', '定義が見つかりません') : t('No receivers', '受信先がありません')));
             } else if (calls) {
-                children.push(jump(t('Show this function definition', 'この関数の定義を表示'), destinations[0]));
+                children.push(jump(t('Show this function definition', 'この関数の定義を表示'), destinations[0], {blockId: source.blockId}));
             } else {
                 for (const [index, endpoint] of destinations.entries()) {
                     const name = nameOf(endpoint.targetId);
-                    children.push(jump(t(`Show receiver ${index + 1} · ${name}`, `受信先を表示 ${index + 1}・${name}`), endpoint));
+                    children.push(jump(t(`Show receiver ${index + 1} · ${name}`, `受信先を表示 ${index + 1}・${name}`), endpoint, {blockId: source.blockId}));
                 }
             }
             children.push(select(calls ? t('Add this function to selection', 'この関数を選択に追加') :
