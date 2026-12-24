@@ -461,23 +461,69 @@ test('Shift drag of an unselected body moves it with the existing selection in o
     } finally {await page.close();}
 });
 
-test('the blue selection outline stays visible when zoomed out and disappears on clear', async () => {
+// Sample the rendered pixels, not just the SVG attributes. This also catches missing filter references.
+async function bluePixels(page: Page, x: number, y: number, width: number, height = 1) {
+    const clip = {x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height)};
+    const png = await page.screenshot({clip});
+    return page.evaluate(async data => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]));
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const {data: rgba} = context.getImageData(0, 0, image.width, image.height);
+        const hits: number[] = [];
+        for (let i = 0; i < rgba.length; i += 4) {
+            if (rgba[i] < 48 && Math.abs(rgba[i + 1] - 107) < 25 && rgba[i + 2] > 220) hits.push(i / 4);
+        }
+        return hits;
+    }, png.toString('base64'));
+}
+
+test('one contour follows a wide hat and narrow body without drawing across their joint', async () => {
     const {page, errors} = await open();
     try {
         await toggle(page, 'a');
-        const ring = page.locator('.blocklyBlockCanvas [data-id="a"]').first();
+        const hat = await appearance(page, 'a'), body = await appearance(page, 'a-body');
+        assert.ok(hat.width > body.width + 16);
+        for (const block of [hat, body]) {
+            const hits = await bluePixels(page, block.x + block.width, block.y + block.height / 2, 14);
+            assert.ok(hits.length >= 3 && hits.length <= 5, JSON.stringify(hits));
+        }
+        assert.deepEqual(await bluePixels(page, hat.x + hat.width, body.y + body.height / 2, 14), []);
+        assert.deepEqual(await bluePixels(page, body.x + 10, body.y - 10, body.width - 20, 24), []);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('the selection contour keeps its width and gap at reduced zoom and disappears on clear', async () => {
+    const {page, errors} = await open();
+    try {
+        await toggle(page, 'a');
+        const sample = async () => {
+            const body = await appearance(page, 'a-body');
+            return bluePixels(page, body.x - 14, body.y + body.height / 2, 14);
+        };
         for (const scale of [1, 0.5, 0.25]) {
             await zoom(page, scale);
-            await expect(ring).toHaveCSS('outline-style', 'solid');
-            // Blockly clamps zoom to the workspace minimum. Chromium rounds outline widths.
-            const sizes = await ring.evaluate((node: SVGGElement) => {
-                const style = getComputedStyle(node);
-                return [style.outlineWidth, style.outlineOffset].map(value => parseFloat(value) * node.getScreenCTM().a);
-            });
-            for (const size of sizes) assert.ok(Math.abs(size - 4) < 0.5);
+            const hits = await sample();
+            assert.ok(Math.abs(hits.length - 4) <= 1 && Math.abs(hits[0] - 6) <= 1, JSON.stringify({scale, hits}));
         }
         await page.keyboard.press('Escape');
-        await expect(ring).toHaveCSS('outline-style', 'none');
+        assert.deepEqual(await sample(), []);
+        await expect(page.locator('filter[id^="tw-script-contour-"]')).toHaveCount(0);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('a nested command shares the surrounding loop contour', async () => {
+    const {page, errors} = await open();
+    try {
+        await toggle(page, 'nested');
+        const loop = await appearance(page, 'loop'), inner = await appearance(page, 'nested');
+        const y = inner.y + inner.height / 2;
+        assert.deepEqual(await selected(page), ['loop']);
+        assert.deepEqual(await bluePixels(page, loop.x, y, inner.x - loop.x), []);
+        assert.ok((await bluePixels(page, loop.x - 14, y, 14)).length >= 3);
+        assert.ok((await bluePixels(page, inner.x + inner.width, y, 14)).length >= 3);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });

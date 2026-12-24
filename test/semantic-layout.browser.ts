@@ -262,6 +262,13 @@ test('interactive layout inherits the selection, drags during motion, pins and c
         const button = name => dialog.getByRole('button', {name, exact: true});
         const preview = dialog.locator('.tw-live-preview');
         const node = dialog.locator('[data-live-script="definition"]');
+        const contourColor = (target = node) => target.locator(':scope > [data-script-view-block]').evaluate(script => {
+            const url = getComputedStyle(script).filter;
+            const id = url.match(/#([\w-]+)/)?.[1];
+            const ink = id && script.ownerDocument.getElementById(id)?.querySelector('feFlood');
+            return ink ? getComputedStyle(ink).floodColor : url;
+        });
+        await expect(node.locator(':scope > rect')).toHaveCSS('stroke', 'none');
         const selected = dialog.locator('[data-live-script][aria-pressed="true"]');
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(selected).toHaveCount(2);
@@ -269,6 +276,7 @@ test('interactive layout inherits the selection, drags during motion, pins and c
         await button('つながる相手を追加').click();
         await expect(selected).toHaveCount(3);
         await button('選択を解除').click();
+        await expect.poll(contourColor).toBe('none');
         await expect(button('自動配置を開始')).toBeDisabled();
         await dialog.locator('[data-live-script="start"]').click({position: {x: 20, y: 20}});
         await node.click({position: {x: 20, y: 20}});
@@ -286,12 +294,14 @@ test('interactive layout inherits the selection, drags during motion, pins and c
         await page.mouse.up();
         await expect(node).toHaveAttribute('data-pinned', '');
         await expect(node).toHaveAttribute('data-overlap', '');
+        await expect.poll(contourColor).toBe('rgb(219, 64, 64)');
         await expect(button('再配置する')).toBeDisabled();
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x + fixed.width + 32, y, {steps: 5});
         await page.mouse.up();
         await expect(node).not.toHaveAttribute('data-overlap', '');
+        await expect.poll(contourColor).toBe('rgb(2, 133, 109)');
         const pinned = await node.getAttribute('transform');
         await button('一時停止').click();
         await expect(preview).toHaveAttribute('data-running', 'false');
@@ -300,6 +310,7 @@ test('interactive layout inherits the selection, drags during motion, pins and c
         assert.equal(await node.getAttribute('transform'), pinned);
         assert.deepEqual(await saved(page), before);
         await expect(button('再配置する')).toBeEnabled();
+        await expect.poll(() => contourColor(dialog.locator('[data-live-script="start"]'))).toBe('rgb(18, 107, 255)');
         await button('再配置する').click();
         const after = await saved(page);
         const moved = await readGeometry();

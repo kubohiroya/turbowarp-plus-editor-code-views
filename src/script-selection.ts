@@ -12,6 +12,7 @@
  * The selection is screen state only; it is never saved with the project.
  */
 import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
+import {scriptContour} from './script-contour.ts';
 
 type Point = {x: number; y: number};
 type Rect = {left: number; top: number; right: number; bottom: number};
@@ -238,14 +239,8 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         return root && root.getClientRects().length && !root.closest('[data-tw-plus-hidden]');
     });
 
-    // SVG outlines scale with the canvas. Keep the ring visible at reduced zoom.
-    let ringScale = 0;
-    const sizeRing = () => {
-        const scale = workspace.scale || 1;
-        if (scale === ringScale) return;
-        ringScale = scale;
-        injection.style.setProperty('--tw-plus-selection-width', `${4 / scale}px`);
-    };
+    let ring: ReturnType<typeof scriptContour> | undefined;
+    const sizeRing = () => ring?.resize(workspace.scale || 1);
     const zoomObserver = new window.MutationObserver(sizeRing);
 
     function paint() {
@@ -254,13 +249,19 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             if (!id || !selected.has(id)) element.classList.remove(selectedClass);
         }
         for (const id of selected) workspace.getBlockById(id)?.getSvgRoot()?.classList.add(selectedClass);
-        if (selected.size && !ringScale) {
+        if (selected.size && !ring) {
+            ring = scriptContour(svg);
+            injection.style.setProperty('--tw-selection-contour', ring.url);
+            const glow = workspace.options?.stackGlowFilterId || 'blocklyStackGlowFilter';
+            injection.style.setProperty('--tw-selection-glow', `url(#${glow})`);
             sizeRing();
             zoomObserver.observe(workspace.getCanvas(), {attributeFilter: ['transform']});
-        } else if (!selected.size && ringScale) {
+        } else if (!selected.size && ring) {
             zoomObserver.disconnect();
-            injection.style.removeProperty('--tw-plus-selection-width');
-            ringScale = 0;
+            injection.style.removeProperty('--tw-selection-contour');
+            injection.style.removeProperty('--tw-selection-glow');
+            ring.remove();
+            ring = undefined;
         }
         injection.toggleAttribute('data-tw-plus-script-selection', selected.size > 0);
     }
