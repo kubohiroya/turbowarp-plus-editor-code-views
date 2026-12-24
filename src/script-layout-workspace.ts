@@ -25,6 +25,21 @@ export interface LayoutWorkspace {
     scale: number;
 }
 
+export interface LayoutEvent {
+    group?: string;
+    type?: string;
+    commentId?: string;
+    recordUndo?: boolean;
+}
+
+// A native block move carries attached comments on undo/redo. Also replaying an absolute
+// comment move would shift them twice. The VM still receives the position notification.
+export function groupAttachedComments(events: LayoutEvent[], attached: Set<string>) {
+    for (const event of events) {
+        if (event.type === 'comment_move' && attached.has(event.commentId)) event.recordUndo = false;
+    }
+}
+
 export interface LayoutEvents {
     getGroup(): string;
     setGroup(group: string | boolean): void;

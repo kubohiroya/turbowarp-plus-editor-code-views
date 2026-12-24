@@ -20,13 +20,14 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     const ja = /^ja(?:-|$)/i.test(locale);
     const t = (en: string, japanese: string) => ja ? japanese : en;
     const frame = createPlusDialog(document, {
-        title: t('Rearrange scripts by relationships', 'スクリプトを意味に応じて再配置する'), closeLabel: t('Close', '閉じる'),
+        title: t('Arrange scripts by calls and messages', '呼び出しやメッセージに沿って並べる'), closeLabel: t('Close', '閉じる'),
         size: 'large', className: 'tw-script-layout-dialog', onRequestClose: () => close()
     });
     const {dialog} = frame;
     const explanation = document.createElement('p');
-    explanation.textContent = t('Read static calls and messages from left to right. This does not guarantee execution order.',
-        '関数の呼び出しとメッセージ送受信を左から右にたどる配置です。実行順序を保証するものではありません。');
+    explanation.className = 'tw-script-layout-explanation';
+    explanation.textContent = t('Follow calls, messages and extension references from left to right. The layout does not predict execution order.',
+        '関数の呼び出し、メッセージの送受信、拡張機能の参照を左から右にたどれるように並べます。実行順序は示しません。');
     const preview = document.createElement('div');
     preview.className = 'tw-script-layout-preview';
     preview.tabIndex = 0;

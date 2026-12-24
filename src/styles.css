@@ -787,6 +787,11 @@
     min-block-size: 0;
 }
 
+.tw-script-layout-dialog .tw-script-layout-explanation {
+    margin: 0 0 0.85rem;
+    line-height: 1.5;
+}
+
 .tw-script-layout-options {
     display: flex;
     flex-wrap: wrap;
@@ -796,6 +801,7 @@
 
 .tw-script-layout-options label {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
 }

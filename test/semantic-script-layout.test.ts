@@ -112,3 +112,11 @@ test('a throwing native move rolls back earlier moves, comments and queued undo 
     assert.deepEqual(queue, []);
     assert.equal(group, ''); assert.equal(enabled, true); assert.equal(resizes, true);
 });
+
+test('fractional text widths and fixed note edges leave integer positions for redo', async () => {
+    const result = await layout([script('entry', 273.52), script('end')], [edge('entry', 'end')], {
+        obstacles: [{id: 'note', x: 0, y: 0, width: 100, height: 110.4}]
+    });
+    assert.ok(result.placements.every(({x, y}) => Number.isInteger(x) && Number.isInteger(y)));
+    noOverlap(result);
+});
