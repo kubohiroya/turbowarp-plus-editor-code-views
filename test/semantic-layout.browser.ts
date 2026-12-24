@@ -123,8 +123,10 @@ test('the docked background menu leaves undo, redo, clean-up and the relationshi
         await page.evaluate(() => (globalThis as any).semanticFixture.background());
         const items = await page.getByRole('menuitem').allTextContents();
         for (const label of ['Undo', 'Redo', 'Clean up Blocks', 'Align scripts in columns', en + '…']) assert.ok(!items.includes(label), `${label} in ${items}`);
-        assert.match(items.at(-2) ?? '', /^Delete \d+ blocks? not under a hat$/);
-        assert.match(items.at(-1) ?? '', /^Delete \d+ Blocks?$|^Delete Block$/);
+        assert.deepEqual(items.slice(-3), ['Code layout', 'Show arrows', 'Delete']);
+        await page.getByRole('menuitem', {name: 'Delete', exact: true}).hover();
+        const removal = page.getByRole('menu', {name: 'Delete', exact: true}).getByRole('menuitem');
+        await expect(removal).toHaveText([/^Delete \d+ blocks? not under a hat$/, /^Delete all blocks \(\d+\)…?$/]);
         await page.keyboard.press('Escape');
         assert.deepEqual(errors, []);
     } finally {await page.close();}
