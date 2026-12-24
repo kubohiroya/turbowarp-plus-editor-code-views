@@ -1,4 +1,5 @@
 import './script-arrows.page.ts';
+import {attachScriptSelection} from '../../dist/script-selection.js';
 import styles from '../../src/styles.css';
 import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachDockedScriptLayout} from '../../dist/script-layout-view.js';
@@ -35,6 +36,10 @@ declare const Blockly: any;
         // The Code menu's command; the docked code area's background menu no longer offers it.
         relation() {layout.view.openRelationLayout();},
         align() {layout.cleanUp();},
+        interactive(ids?: string[]) {
+            if (ids) attachScriptSelection({workspace, ScratchBlocks: Blockly, vm}).select(ids);
+            layout.view.openInteractiveLayout();
+        },
         line() {layout.open(locale);},
         canRelate() {return layout.view.canRelate();},
         async view(value) {layout.view.setView(value); await f.settle();},

@@ -60,6 +60,12 @@ A function is pure when its body uses only constants, its own arguments, arithme
 
 **Align scripts in columns** immediately groups scripts by their horizontal position. **Arrange scripts in one row or column…** previews the current scripts in row or column order before moving them. **View by row (Z)** and **View by column (N)** only change the display. Choose **Show actual positions** to return.
 
+## Arrange scripts interactively (Plus Editor #1144)
+
+Choose **Show actual positions** and open **Code → Arrange scripts interactively…**. The preview starts with the current selection or all scripts. Click scripts to toggle them or use **Add neighbors** to grow the selection one link at a time. **Start layout** uses the selected graph’s ranks and damped springs. Drag a selected script or press its arrow keys to pin it. Click it again to unpin it. Changing the selection stops motion and restores excluded scripts to their original positions. Drag the background to pan and use the wheel to zoom.
+
+**Rearrange** commits the selected positions as one undoable change once overlaps are resolved. **Recalculate** discards adjustments and reloads the current project. Pins and selections are temporary. To roll back, restore the menu and Code Views from #1143 and rebuild.
+
 ## Rearranging scripts by relationships (Editor #727)
 
 Choose **Arrange scripts by calls and messages…** in the menu bar's **Code** menu (Workbench's `./code-menu`); a popped-out code window, which has no menu bar, offers it in the free-layout background menu. Preview the current sprite or stage, then confirm with the rearrange button or cancel; cancelling leaves the project unchanged. One Undo/Redo restores the positions and attached comments. Other targets stay fixed. Editable popouts use their existing edit lease; read-only and serial views cannot run this operation.

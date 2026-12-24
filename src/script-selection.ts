@@ -38,6 +38,8 @@ const marqueeClass = 'tw-plus-script-marquee';
 const installed = new WeakSet<object>();
 /** The attachment that receives drags and context menus of a workspace's blocks. */
 const owners = new WeakMap<object, ReturnType<typeof createSelection>>();
+export const selectedScriptIds = (workspace: object) => owners.get(workspace)?.ids ?? [];
+
 /** The workspace whose selection the keyboard acts on: the one last pressed in. */
 let activeWorkspace: object | null = null;
 
@@ -391,7 +393,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     function onKeyDown(event: KeyboardEvent) {
         if (activeWorkspace !== workspace || !selected.size || !svg.isConnected || !svg.getClientRects().length) return;
         const target = event.target as HTMLElement | null;
-        if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        if (target?.closest?.('dialog, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         if (event.key === 'Escape') {
             clear();
             return;

@@ -250,3 +250,92 @@ test('the reading order and the new row or column are separate choices', async (
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
+
+test('interactive layout inherits the selection, drags during motion, pins and commits only the selection', async () => {
+    const {page, errors} = await open('ja');
+    try {
+        const before = await saved(page);
+        const readGeometry = () => page.evaluate(() => (globalThis as any).semanticFixture.geometry());
+        const geometry = await readGeometry();
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive(['start', 'definition']));
+        const dialog = page.getByRole('dialog', {name: 'スクリプトを動かしながら配置する'});
+        const button = name => dialog.getByRole('button', {name, exact: true});
+        const preview = dialog.locator('.tw-live-preview');
+        const node = dialog.locator('[data-live-script="definition"]');
+        const selected = dialog.locator('[data-live-script][aria-pressed="true"]');
+        await expect(selected).toHaveCount(2);
+        await button('つながる相手を追加').click();
+        await expect(selected).toHaveCount(3);
+        await button('選択を解除').click();
+        await expect(button('自動配置を開始')).toBeDisabled();
+        await dialog.locator('[data-live-script="start"]').click({position: {x: 20, y: 20}});
+        await node.click({position: {x: 20, y: 20}});
+        await expect(selected).toHaveCount(2);
+        const initial = await node.getAttribute('transform');
+        await button('自動配置を開始').click();
+        await expect(preview).toHaveAttribute('data-running', 'true');
+        await expect(node).not.toHaveAttribute('transform', initial);
+        const point = await node.boundingBox();
+        await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
+        await page.mouse.down();
+        const fixed = await dialog.locator('[data-live-script="receive"]').boundingBox();
+        const x = fixed.x + fixed.width / 2, y = fixed.y + fixed.height / 2;
+        await page.mouse.move(x, y, {steps: 6});
+        await page.mouse.up();
+        await expect(node).toHaveAttribute('data-pinned', '');
+        await expect(node).toHaveAttribute('data-overlap', '');
+        await expect(button('再配置する')).toBeDisabled();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + fixed.width + 32, y, {steps: 5});
+        await page.mouse.up();
+        await expect(node).not.toHaveAttribute('data-overlap', '');
+        const pinned = await node.getAttribute('transform');
+        await button('一時停止').click();
+        await expect(preview).toHaveAttribute('data-running', 'false');
+        await button('再開').click();
+        await button('一時停止').click();
+        assert.equal(await node.getAttribute('transform'), pinned);
+        assert.deepEqual(await saved(page), before);
+        await expect(button('再配置する')).toBeEnabled();
+        await button('再配置する').click();
+        const after = await saved(page);
+        const moved = await readGeometry();
+        const find = (g, id) => g.scripts.find(s => s.id === id);
+        assert.notDeepEqual(find(moved, 'definition').origin, find(geometry, 'definition').origin);
+        for (const id of ['receive', 'unrelated']) assert.deepEqual(find(moved, id), find(geometry, id));
+        assert.deepEqual(moved.comments.find(c => c.id === 'loose-note'), geometry.comments.find(c => c.id === 'loose-note'));
+        assert.deepEqual(after.targets.find(t => t.name === 'Secondary'), before.targets.find(t => t.name === 'Secondary'));
+        assert.deepEqual(program(after), program(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo());
+        assert.deepEqual(positions(await saved(page)), positions(before));
+        await page.evaluate(() => (globalThis as any).semanticFixture.undo(true));
+        assert.deepEqual(positions(await saved(page)), positions(after));
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('interactive preview cancels motion on stale code, supports recalculation and leaves no edits on cancel', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = positions(await saved(page));
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive());
+        const dialog = page.getByRole('dialog', {name: 'Arrange scripts interactively'});
+        const button = name => dialog.getByRole('button', {name, exact: true});
+        await button('Start layout').click();
+        await expect(button('Pause')).toBeVisible();
+        await page.evaluate(() => (globalThis as any).semanticFixture.changeCode());
+        await expect(button('Rearrange')).toBeDisabled();
+        await expect(dialog.getByRole('status')).toContainText('code changed');
+        await button('Recalculate').click();
+        await expect(button('Start layout')).toBeEnabled();
+        await dialog.locator('[data-live-script="unrelated"]').press('ArrowRight');
+        await expect(button('Unpin all')).toBeEnabled();
+        await button('Unpin all').click();
+        await expect(button('Unpin all')).toBeDisabled();
+        await button('Start layout').click();
+        await button('Cancel').click();
+        assert.deepEqual(positions(await saved(page)), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});

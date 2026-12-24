@@ -159,11 +159,11 @@ export function attachScriptView({
 
     const canRelate = () => Boolean(view === 'free' && semanticLayout && relationContext && semanticLayout.canArrange());
     /** Open the dialog that rearranges the scripts by how they call each other. The Code menu offers it. */
-    function openRelationLayout() {
+    function openRelationLayout(interactive = false) {
         if (!canRelate()) return;
         semanticDialog?.close();
         semanticDialog = openSemanticLayout({workspace, relations: relationContext!, ...semanticLayout!,
-            canArrange: () => view === 'free' && semanticLayout!.canArrange()}, getLocale());
+            canArrange: () => view === 'free' && semanticLayout!.canArrange()}, getLocale(), interactive);
     }
 
     /** Whether "fold all" (true) or "unfold all" (false) would change a script in a serial layout. */
@@ -190,7 +190,7 @@ export function attachScriptView({
             options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
                 text: ja ? '呼び出しやメッセージに沿って並べる…' : 'Arrange scripts by calls and messages…',
                 enabled: semanticLayout.canArrange(),
-                callback: openRelationLayout
+                callback: () => openRelationLayout()
             }] : [])],
             deletions: view === 'free' ? deletions?.() : undefined,
             choices: choices.map(choice => ({
@@ -325,7 +325,8 @@ export function attachScriptView({
         setView,
         chooseView,
         canRelate,
-        openRelationLayout,
+        openRelationLayout: () => openRelationLayout(),
+        openInteractiveLayout: () => openRelationLayout(true),
         canFoldAll,
         foldAll,
         dispose() {

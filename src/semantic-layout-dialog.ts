@@ -1,8 +1,10 @@
+import {interactivePreview} from './interactive-layout-preview.ts';
+import {selectedScriptIds} from './script-selection.ts';
 import {createPlusDialog, dialogAction} from '@kubohiroya/turbowarp-plus-editor-windows';
 import {paintScripts, type LayoutEvents} from './script-layout-workspace.ts';
 import {readScriptRelations, type ScriptRelation} from './script-relations.ts';
 import type {ScriptRelationContext} from './script-arrows.ts';
-import {arrangeSemanticScripts, type SemanticPlacement} from './semantic-script-layout.ts';
+import {arrangeSemanticScripts, semanticLayoutLimits, type SemanticPlacement} from './semantic-script-layout.ts';
 import {applySemanticLayout, readSemanticWorkspace, type SemanticScript, type SemanticWorkspace} from './semantic-layout-workspace.ts';
 
 const ns = 'http://www.w3.org/2000/svg';
@@ -13,23 +15,28 @@ export interface SemanticLayoutContext {
     canArrange(): boolean;
 }
 
-export function openSemanticLayout(context: SemanticLayoutContext, locale: string) {
+export function openSemanticLayout(context: SemanticLayoutContext, locale: string, interactive = false) {
     const {workspace, events, relations, canArrange} = context;
     const document = workspace.getInjectionDiv().ownerDocument;
     const window = document.defaultView!;
     const ja = /^ja(?:-|$)/i.test(locale);
     const t = (en: string, japanese: string) => ja ? japanese : en;
     const frame = createPlusDialog(document, {
-        title: t('Arrange scripts by calls and messages', '呼び出しやメッセージに沿って並べる'), closeLabel: t('Close', '閉じる'),
-        size: 'large', className: 'tw-script-layout-dialog', onRequestClose: () => close()
+        title: interactive ? t('Arrange scripts interactively', 'スクリプトを動かしながら配置する') :
+            t('Arrange scripts by calls and messages', '呼び出しやメッセージに沿って並べる'), closeLabel: t('Close', '閉じる'),
+        size: interactive ? 'full' : 'large',
+        className: interactive ? 'tw-live-layout' : 'tw-script-layout-dialog', onRequestClose: () => close()
     });
     const {dialog} = frame;
     const explanation = document.createElement('p');
     explanation.className = 'tw-script-layout-explanation';
-    explanation.textContent = t('Follow calls, messages and extension references from left to right. The layout does not predict execution order.',
+    explanation.textContent = interactive ? t(
+        'Click scripts to select them, then start. Drag a selected script to pin it. Click a pin to release it. Drag the background to pan.',
+        'クリックで対象を選び、自動配置を開始します。ドラッグで位置を固定し、もう一度クリックで固定を解除します。背景のドラッグで表示を移動できます。'
+    ) : t('Follow calls, messages and extension references from left to right. The layout does not predict execution order.',
         '関数の呼び出し、メッセージの送受信、拡張機能の参照を左から右にたどれるように並べます。実行順序は示しません。');
     const preview = document.createElement('div');
-    preview.className = 'tw-script-layout-preview';
+    preview.className = interactive ? 'tw-live-preview' : 'tw-script-layout-preview';
     preview.tabIndex = 0;
     preview.setAttribute('aria-label', t('Layout preview', '再配置のプレビュー'));
     const status = document.createElement('p');
@@ -54,6 +61,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     let run: AbortController | undefined;
     let snapshot: ReturnType<typeof readSemanticWorkspace>;
     let placements: SemanticPlacement<SemanticScript>[] = [];
+    let livePositions: ReturnType<typeof interactivePreview> | undefined;
     let signature = '';
     let originalTarget: ReturnType<ScriptRelationContext['getTarget']>;
 
@@ -98,6 +106,7 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     async function calculate() {
         run?.abort();
         const task = new window.AbortController(); run = task;
+        livePositions = undefined;
         apply.disabled = true; recalculate.disabled = true; preview.replaceChildren();
         status.textContent = t('Calculating layout…', '配置を計算しています…');
         try {
@@ -108,6 +117,13 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
             snapshot = readSemanticWorkspace(workspace);
             signature = revision();
             const edges = graph();
+            if (interactive) {
+                if (snapshot.scripts.length > semanticLayoutLimits.scripts || edges.length > semanticLayoutLimits.relations ||
+                    snapshot.obstacles.length > semanticLayoutLimits.scripts) throw new Error('Layout size limit exceeded');
+                livePositions = interactivePreview(preview, snapshot, edges, originalTarget.id,
+                    selectedScriptIds(workspace), task.signal, t, status, apply);
+                return;
+            }
             const started = window.performance.now();
             const result = await arrangeSemanticScripts(snapshot.scripts, edges, originalTarget.id, {
                 signal: task.signal, obstacles: snapshot.obstacles,
@@ -210,6 +226,10 @@ export function openSemanticLayout(context: SemanticLayoutContext, locale: strin
     apply.addEventListener('click', () => {
         events.fireNow_();
         if (stale()) {invalidate(); return;}
+        if (livePositions) {
+            placements = livePositions();
+            run.abort();
+        }
         try {applySemanticLayout(workspace, events, placements, snapshot.comments);}
         catch (error) {
             apply.disabled = true;
