@@ -82,7 +82,7 @@ test('unused variables are this sprite\'s own, used by no block here or by anoth
 });
 
 test('the delete item names how many blocks go', () => {
-    assert.equal(unattachedLabel(3, 'ja'), 'ハットにつながっていないブロックを削除（3個）');
+    assert.equal(unattachedLabel(3, 'ja'), 'ハットに未接続のブロック（3個）');
     assert.equal(unattachedLabel(1, 'en'), 'Delete 1 block not under a hat');
     assert.equal(unattachedLabel(0, 'en'), 'Delete 0 blocks not under a hat');
 });
@@ -94,17 +94,21 @@ test('the background menu puts paste first and deletion last, leaves out undo, r
     const options = [item('取り消し'), item('やり直し'), item('きれいにする+'), item('コメントを追加'),
         item('5 個のブロックを削除'), item('ファイルから読み込み…', {twPlusMenuIcon: 'import'}),
         item('貼り付け：1つのスクリプト（3個のブロック）', {_twPlusTransfer: true}), item('PNG で書き出す')];
-    const view = [item('コードの並びの見え方を変更する')];
-    const deletions = [item('ハットにつながっていないブロックを削除（2個）')];
-    const {items, dividers} = arrangeWorkspaceMenu(options, messages, view, deletions);
+    const view = [item('コードの表示方法')];
+    const deletions = [item('ハットに未接続のブロック（2個）')];
+    const {items, dividers, removal} = arrangeWorkspaceMenu(options, messages, view, deletions,
+        count => `すべてのブロック（${count}個）を削除…`);
     assert.deepEqual(items.map(option => option.text), [
-        'ファイルから読み込み…', '貼り付け：1つのスクリプト（3個のブロック）',
+        '貼り付け：1つのスクリプト（3個のブロック）', 'ファイルから読み込み…',
         'コメントを追加',
         'PNG で書き出す',
-        'コードの並びの見え方を変更する',
-        'ハットにつながっていないブロックを削除（2個）', '5 個のブロックを削除'
+        'コードの表示方法'
     ]);
-    assert.deepEqual(dividers, [2, 3, 4, 5]);
+    assert.deepEqual(dividers, [3, 4]);
+    assert.deepEqual(removal.map(option => option.text), [
+        'ハットに未接続のブロック（2個）', 'すべてのブロック（5個）を削除…'
+    ]);
+    assert.equal(removal[1].callback, options[4].callback);
 });
 
 test('a clean-up only lays out: the questions an addon asks while cleaning up are answered no', async () => {

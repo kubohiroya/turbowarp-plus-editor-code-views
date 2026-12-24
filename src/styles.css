@@ -675,11 +675,18 @@
     padding-top: 3px;
 }
 
+.blocklyWidgetDiv .goog-menuitem[aria-haspopup="menu"] {
+    position: relative;
+}
+
 .tw-script-view-menu-arrow {
     display: inline-block;
     inline-size: 0.4em;
     block-size: 0.4em;
-    margin-inline-start: 1em;
+    position: absolute;
+    inset-inline-end: 0.95em;
+    top: 50%;
+    margin-top: -0.22em;
     border-top: 1px solid;
     border-right: 1px solid;
     transform: rotate(45deg);

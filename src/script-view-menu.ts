@@ -24,11 +24,14 @@ export interface ScriptViewMenuWorkspace {
 
 export interface ScriptViewSubmenu {
     label: string;
-    choices: (MenuOption & {checked: boolean})[];
+    icon?: string;
+    choices: MenuOption[];
 }
 
 interface MenuConfig {
     submenus: ScriptViewSubmenu[];
+    deleteLabel: string;
+    deleteAllLabel(count: number): string;
     options?: MenuOption[];
     /** Items that delete, put last beside Blockly's own "Delete N blocks". */
     deletions?: WorkspaceMenuItem[];
@@ -55,27 +58,34 @@ const matches = (text: unknown, message: string | undefined) => {
  * group, where a divider goes.
  */
 export function arrangeWorkspaceMenu(options: readonly WorkspaceMenuItem[], messages: Record<string, string> = {},
-    view: readonly WorkspaceMenuItem[] = [], deletions: readonly WorkspaceMenuItem[] = []) {
+    view: readonly WorkspaceMenuItem[] = [], deletions: readonly WorkspaceMenuItem[] = [],
+    deleteAllLabel?: (count: number) => string) {
     const is = (option: WorkspaceMenuItem, ...ids: string[]) => ids.some(id => matches(option.text, messages[id]));
-    const place: WorkspaceMenuItem[] = [];
+    const paste: WorkspaceMenuItem[] = [];
+    const load: WorkspaceMenuItem[] = [];
     const comment: WorkspaceMenuItem[] = [];
     const others: WorkspaceMenuItem[] = [];
     const removal: WorkspaceMenuItem[] = [...deletions];
     for (const option of options) {
         if (is(option, 'UNDO', 'REDO', 'CLEAN_UP')) continue;
-        if (option._twPlusTransfer || option.twPlusMenuIcon === 'import') place.push(option);
+        if (option._twPlusTransfer || option.twPlusMenuIcon === 'paste') paste.push(option);
+        else if (option.twPlusMenuIcon === 'import') load.push(option);
         else if (is(option, 'ADD_COMMENT')) comment.push(option);
-        else if (is(option, 'DELETE_BLOCK', 'DELETE_X_BLOCKS', 'DELETE_ALL_BLOCKS')) removal.push(option);
-        else others.push(option);
+        else if (is(option, 'DELETE_BLOCK', 'DELETE_X_BLOCKS', 'DELETE_ALL_BLOCKS')) {
+            // Keep Blockly's deletable count and confirmation, even when some blocks are locked.
+            const count = is(option, 'DELETE_BLOCK') ? 1 : Number(String(option.text).match(/\d+/)?.[0]);
+            removal.push(deleteAllLabel && Number.isInteger(count) ?
+                {...option, text: deleteAllLabel(count), twPlusMenuIcon: 'delete'} : option);
+        } else others.push(option);
     }
     const items: WorkspaceMenuItem[] = [];
     const dividers: number[] = [];
-    for (const group of [place, comment, others, [...view], removal]) {
+    for (const group of [[...paste, ...load, ...comment], others, view]) {
         if (!group.length) continue;
         if (items.length) dividers.push(items.length);
         items.push(...group);
     }
-    return {items, dividers};
+    return {items, dividers, removal};
 }
 
 /** Draw a divider above each item at `indices`, the way the GUI draws the dividers addons ask for. */
@@ -108,8 +118,9 @@ export function attachScriptViewMenu(
         closeMenu = close;
     }
 
-    function triggerOption(label: string): MenuOption {
-        return {text: [document.createTextNode(label), createSubmenuArrow(document)], enabled: true, callback() {}};
+    function triggerOption({label, icon}: ScriptViewSubmenu): WorkspaceMenuItem {
+        return {text: [document.createTextNode(label), createSubmenuArrow(document)],
+            twPlusMenuIcon: icon, enabled: true, callback() {}};
     }
 
     const showContextMenu = workspace.showContextMenu_;
@@ -119,13 +130,22 @@ export function attachScriptViewMenu(
         // the GUI would draw an addon's divider by its place in the list before this order.
         ContextMenu.populate_ = (options, rtl) => {
             const config = getMenu();
-            const triggers = config.submenus.map(({label}) => triggerOption(label));
+            const triggers = config.submenus.map(triggerOption);
             for (const option of options as WorkspaceMenuItem[]) option.separator = false;
-            const {items, dividers} = arrangeWorkspaceMenu(options, blocks.Msg, [...triggers, ...(config.options ?? [])],
-                config.deletions);
+            const {items, dividers, removal} = arrangeWorkspaceMenu(options, blocks.Msg, [...triggers, ...(config.options ?? [])],
+                config.deletions, config.deleteAllLabel);
+            const submenus = [...config.submenus];
+            if (removal.length) {
+                if (items.length) dividers.push(items.length);
+                const entry = {label: config.deleteLabel, icon: 'delete', choices: removal};
+                const trigger = triggerOption(entry);
+                triggers.push(trigger);
+                items.push(trigger);
+                submenus.push(entry);
+            }
             const menu = populate.call(ContextMenu, items, rtl);
             drawDividers(menu, dividers);
-            config.submenus.forEach((entry, i) => addSubmenu(menu, items.indexOf(triggers[i]), entry, rtl, ContextMenu));
+            submenus.forEach((entry, i) => addSubmenu(menu, items.indexOf(triggers[i]), entry, rtl, ContextMenu));
             return menu;
         };
         try {
@@ -141,7 +161,7 @@ export function attachScriptViewMenu(
         event.stopPropagation();
         const config = getMenu();
         const rtl = workspace.RTL;
-        const triggers = config.submenus.map(({label}) => triggerOption(label));
+        const triggers = config.submenus.map(triggerOption);
         const menu = ContextMenu.populate_([...triggers, ...(config.options ?? []).map(option => ({...option,
             callback() {WidgetDiv.hideIfOwner(surface); option.callback();}
         }))], rtl);

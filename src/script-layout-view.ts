@@ -188,7 +188,7 @@ export function attachScriptView({
     () => {
         const ja = japanese();
         const submenus: ScriptViewSubmenu[] = [{
-            label: ja ? 'コードの並びの見え方を変更する' : 'Change code layout view',
+            label: ja ? 'コードの表示方法' : 'Code layout', icon: 'cleanup',
             choices: choices.map(choice => ({
                 text: ja ? choice.jaLabel : choice.label,
                 enabled: true,
@@ -200,7 +200,7 @@ export function attachScriptView({
             const labels = ja ? {function: '関数の呼び出し', message: 'メッセージの送受信', reference: '拡張ブロックの参照'} :
                 {function: 'Function calls', message: 'Message sends and receivers', reference: 'Extension block references'};
             submenus.push({
-                label: ja ? '矢印の表示' : 'Show arrows',
+                label: ja ? '矢印の表示' : 'Show arrows', icon: 'arrows',
                 choices: (['function', 'message', 'reference'] as const).map(kind => ({
                     text: labels[kind], enabled: true, checkbox: true, checked: relations.visibleKinds[kind],
                     callback() {
@@ -214,6 +214,12 @@ export function attachScriptView({
         }
         return {
             submenus,
+            deleteLabel: ja ? '削除' : 'Delete',
+            deleteAllLabel: count => {
+                const suffix = count > 1 ? '…' : '';
+                return ja ? `すべてのブロック（${count}個）を削除${suffix}` :
+                    `Delete all blocks (${count})${suffix}`;
+            },
             options: [...foldOptions(), ...(relationLayoutInMenu && view === 'free' && semanticLayout && relationContext ? [{
                 text: ja ? '呼び出しやメッセージに沿って並べる…' : 'Arrange scripts by calls and messages…',
                 enabled: semanticLayout.canArrange(),

@@ -128,6 +128,7 @@ export function attachSubmenu(
                 event.preventDefault();
                 event.stopPropagation();
                 closeSubmenu(true);
+                menu.setHighlightedIndex(index);
             }, true);
             choices.forEach(({text, children}, childIndex) => {
                 if (children?.length) attachSubmenu({ContextMenu, WidgetDiv}, submenu, childIndex,
@@ -137,7 +138,8 @@ export function attachSubmenu(
         }
         if (focus) {
             submenu.getElement().focus();
-            submenu.setHighlightedIndex(Math.max(0, choices.findIndex(choice => choice.checked)));
+            const checked = choices.findIndex(choice => choice.enabled && choice.checked);
+            submenu.setHighlightedIndex(checked >= 0 ? checked : choices.findIndex(choice => choice.enabled));
         }
     }
 
