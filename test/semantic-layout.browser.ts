@@ -258,12 +258,14 @@ test('interactive layout inherits the selection, drags during motion, pins and c
         const readGeometry = () => page.evaluate(() => (globalThis as any).semanticFixture.geometry());
         const geometry = await readGeometry();
         await page.evaluate(() => (globalThis as any).semanticFixture.interactive(['start', 'definition']));
-        const dialog = page.getByRole('dialog', {name: 'スクリプトを動かしながら配置する'});
+        const dialog = page.getByRole('region', {name: 'スクリプトを動かしながら配置する'});
         const button = name => dialog.getByRole('button', {name, exact: true});
         const preview = dialog.locator('.tw-live-preview');
         const node = dialog.locator('[data-live-script="definition"]');
         const selected = dialog.locator('[data-live-script][aria-pressed="true"]');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(selected).toHaveCount(2);
+        await button('全体表示').click();
         await button('つながる相手を追加').click();
         await expect(selected).toHaveCount(3);
         await button('選択を解除').click();
@@ -320,7 +322,7 @@ test('interactive preview cancels motion on stale code, supports recalculation a
     try {
         const before = positions(await saved(page));
         await page.evaluate(() => (globalThis as any).semanticFixture.interactive());
-        const dialog = page.getByRole('dialog', {name: 'Arrange scripts interactively'});
+        const dialog = page.getByRole('region', {name: 'Arrange scripts interactively'});
         const button = name => dialog.getByRole('button', {name, exact: true});
         await button('Start layout').click();
         await expect(button('Pause')).toBeVisible();
@@ -336,6 +338,159 @@ test('interactive preview cancels motion on stale code, supports recalculation a
         await button('Start layout').click();
         await button('Cancel').click();
         assert.deepEqual(positions(await saved(page)), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('inline layout exits on Escape or a view change and restores the native workspace', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = positions(await saved(page));
+        const panel = page.locator('.injectionDiv > .tw-live-layout');
+        const start = () => page.evaluate(() => (globalThis as any).semanticFixture.interactive());
+        await start();
+        await expect(panel).toHaveCount(1);
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        await panel.getByRole('button', {name: 'Start layout'}).click();
+        await page.keyboard.press('Escape');
+        await expect(panel).toHaveCount(0);
+        await expect(page.locator('[data-arranging-scripts]')).toHaveCount(0);
+        await start();
+        await page.evaluate(() => (globalThis as any).semanticFixture.view('z'));
+        await expect(panel).toHaveCount(0);
+        assert.deepEqual(positions(await saved(page)), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift drag uses the starting point for selection or whole-script placement in the code area', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = await saved(page);
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive());
+        const panel = page.locator('.tw-live-layout');
+        await panel.getByRole('button', {name: 'Fit', exact: true}).click();
+        await panel.getByRole('button', {name: 'Clear selection'}).click();
+        const script = panel.locator('[data-live-script="definition"]');
+        const canvas = panel.locator('.tw-live-canvas > svg');
+        const camera = await canvas.getAttribute('viewBox');
+        const bounds = await script.locator(':scope > rect').boundingBox();
+        const x = bounds.x + bounds.width / 2;
+        const marquee = async (remove: boolean) => {
+            if (remove) await page.keyboard.down('Alt');
+            await page.keyboard.down('Shift');
+            await page.mouse.move(x, bounds.y - 14);
+            await page.mouse.down();
+            await page.keyboard.up('Shift');
+            if (remove) await page.keyboard.up('Alt');
+            await page.mouse.move(x + 22, bounds.y + 18, {steps: 4});
+            await expect(panel.locator('.tw-plus-script-marquee')).toBeVisible();
+            await page.mouse.up();
+            await expect(panel.locator('.tw-plus-script-marquee')).toHaveCount(0);
+            assert.equal(await canvas.getAttribute('viewBox'), camera);
+        };
+        await marquee(false);
+        await expect(script).toHaveAttribute('aria-pressed', 'true');
+        await marquee(true);
+        await expect(script).toHaveAttribute('aria-pressed', 'false');
+        const first = await script.getAttribute('transform');
+        await page.keyboard.down('Shift');
+        await page.mouse.move(x, bounds.y + bounds.height - 15);
+        await page.mouse.down();
+        await page.keyboard.up('Shift');
+        await page.mouse.move(x + 92, bounds.y + bounds.height + 45, {steps: 5});
+        await expect(panel.locator('.tw-plus-script-marquee')).toHaveCount(0);
+        await page.mouse.up();
+        await expect(script).toHaveAttribute('data-pinned', '');
+        await expect(script).toHaveAttribute('aria-pressed', 'true');
+        await expect(script).not.toHaveAttribute('transform', first);
+        assert.equal(await canvas.getAttribute('viewBox'), camera);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await saved(page), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift hover in the placement surface enlarges only one hat at 75% and follows a drag', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = positions(await saved(page));
+        await page.evaluate(() => {
+            const f = (globalThis as any).semanticFixture;
+            f.workspace.setScale(0.75);
+            f.workspace.translate(340, 100);
+            f.interactive();
+        });
+        const panel = page.locator('.tw-live-layout');
+        const shape = (id: string) => panel.locator(`[data-id="${id}"] > .blocklyPath`).first();
+        const width = (id: string) => shape(id).evaluate(p => p.getBoundingClientRect().width);
+        await page.evaluate(() => (globalThis as any).semanticFixture.settle());
+        const body = await shape('call-1').boundingBox();
+        const bodyWidth = await width('call-1');
+        const scaled = await width('start');
+        const other = await width('definition');
+        const full = await shape('start').evaluate((p: SVGGraphicsElement) => p.getBBox().width);
+        assert.ok(Math.abs(scaled - full * 0.75) < 0.1);
+        const x = body.x + 10, y = body.y + body.height / 2;
+        await page.keyboard.down('Shift');
+        await page.mouse.move(x, y);
+        await expect.poll(async () => Math.abs(await width('start') - full)).toBeLessThan(0.1);
+        assert.equal(await width('call-1'), bodyWidth);
+        assert.equal(await width('definition'), other);
+        await page.mouse.down();
+        await page.mouse.move(x + 44, y + 53, {steps: 5});
+        assert.ok(Math.abs(await width('start') - full) < 0.1);
+        assert.equal(await width('call-1'), bodyWidth);
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+        await expect.poll(() => width('start')).toBeCloseTo(scaled, 1);
+        await panel.getByRole('button', {name: 'Zoom in'}).click();
+        const large = await width('start');
+        assert.ok(large > scaled);
+        const current = await shape('call-1').boundingBox();
+        await page.mouse.move(current.x + 10, current.y + current.height / 2);
+        await page.keyboard.down('Shift');
+        assert.equal(await width('start'), large);
+        await page.keyboard.up('Shift');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(positions(await saved(page)), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift drag pins the grabbed script and the entire selection with a shared offset', async () => {
+    const {page, errors} = await open();
+    try {
+        const original = await saved(page);
+        await page.evaluate(() => (globalThis as any).semanticFixture.interactive(['start', 'definition']));
+        const panel = page.locator('.tw-live-layout');
+        await panel.getByRole('button', {name: 'Fit', exact: true}).click();
+        const scripts = panel.locator('[data-live-script]');
+        const read = () => scripts.evaluateAll(elements => Object.fromEntries(elements.map(element => {
+            const {e, f} = (element as SVGGElement).transform.baseVal.getItem(0).matrix;
+            return [element.getAttribute('data-live-script'), [e, f]];
+        })));
+        const before = await read();
+        const target = panel.locator('[data-live-script="receive"]');
+        await expect(target).toHaveAttribute('aria-pressed', 'false');
+        const box = await target.locator(':scope > rect').boundingBox();
+        const x = box.x + 20, y = box.y + box.height - 18;
+        await page.keyboard.down('Shift');
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.keyboard.up('Shift');
+        await page.mouse.move(x + 55, y + 35, {steps: 6});
+        const during = await read();
+        await page.mouse.up();
+        await expect(panel.locator('[data-live-script][data-pinned]')).toHaveCount(3);
+        assert.deepEqual(await read(), during);
+        const offset = (id: string) => during[id].map((p: number, i: number) => p - before[id][i]);
+        assert.ok(offset('receive').every((v: number) => v > 0));
+        assert.deepEqual(offset('start'), offset('receive'));
+        assert.deepEqual(offset('definition'), offset('receive'));
+        assert.deepEqual(offset('unrelated'), [0, 0]);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await saved(page), original);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });

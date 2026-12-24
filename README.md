@@ -20,6 +20,14 @@ In the Z/N layouts, arrows extend at least 96px outside the right edge of the sc
 
 To roll these changes back, revert this change and rebuild. If the host pins the package to an earlier version, also check compatibility with the APIs added by the feature migration. Switching to the free layout alone shows the original arrangement. Folding uses an existing flag in the project, so "Expand All" undoes it.
 
+## Moving a whole script
+
+In the free layout, hold Shift and drag a block anywhere in a script, even inside a loop, to move the whole script. All selected scripts move by the same offset, even when you grab an unselected script. The selection stays unchanged. Undo restores all their positions in one step.
+
+At 75% zoom or less in the free layout, hold Shift and hover over any block in a script to see just its hat at 100% size. Move off the script or release Shift to restore its usual size. Block colours, script positions and the workspace zoom stay unchanged.
+
+`attachCodeWorkspace` enables this gesture. To roll it back, revert this change and rebuild.
+
 ## Selecting several scripts
 
 In the free layout, several scripts can be selected and then moved or deleted together. The selection is screen state and is not saved with the project.
@@ -29,7 +37,15 @@ In the free layout, several scripts can be selected and then moved or deleted to
 - Dragging a selected script moves the other selected scripts by the same distance; dropping it on the palette deletes them all. Either is undone in one step.
 - Dropping a selected script on a sprite or the stage in the sprite list copies every selected script there, keeping their places relative to the dragged one. The selected scripts stay where they were.
 - Delete or Backspace, or "Delete N selected scripts" in the block context menu, deletes them together. If that removes the definition of a function still in use, the whole deletion is undone with Scratch's warning.
-- Escape, a click on the background, pressing an unselected script or switching sprites clears the selection.
+- Escape, a click on the background, pressing an unselected script without modifiers or switching sprites clears the selection.
+
+## Following calls and messages from a block
+
+Right-click any block in the free layout to see the containing script's **Function calls** and **Message sends**, when present. Numbered entries distinguish repeated calls and sends, including those inside loops. Jump to the call, definition, send or an individual receiver. Jumping to a hidden block unfolds the script. Receivers on other sprites and the stage can also be opened.
+
+Add a definition or all receivers of one message to the selection, or use the final item in either list to add all direct destinations of that kind. Selection keeps existing scripts and includes each resolved destination in the current workspace once.
+
+Right-click anywhere in a function definition or a message receiver to see **Function callers** or **Message senders**. Each direct source script appears once. Choose a numbered call or send to jump to that block. Add the source script to the current selection or add all local sources at the bottom of the list. Sources on other sprites and the stage support navigation only.
 
 ## Locking changes to a script
 
@@ -41,7 +57,7 @@ The items this package adds to a block's context menu name what they act on in `
 
 ## Scrolling by dragging
 
-In the code area a drag can scroll the view even when it starts on a block, like the hand tool in Adobe's apps and Figma. Shift+drag stays the rectangle selection.
+In the code area a drag can scroll the view even when it starts on a block, like the hand tool in Adobe's apps and Figma. Shift+drag on the background still selects a rectangle.
 
 - Holding Space while dragging scrolls without moving blocks, and the cursor shows a hand while Space is held. Space is taken only while the pointer is over the code area and no text field has focus; that press does not reach the project's "when space key pressed". Space elsewhere reaches the project as before. Space with Ctrl, ⌘ or Alt is not taken.
 - A middle-button drag scrolls the same way with no modifier.
@@ -61,6 +77,8 @@ A function is pure when its body uses only constants, its own arguments, arithme
 **Align scripts in columns** immediately groups scripts by their horizontal position. **Arrange scripts in one row or column…** previews the current scripts in row or column order before moving them. **View by row (Z)** and **View by column (N)** only change the display. Choose **Show actual positions** to return.
 
 ## Arrange scripts interactively (Plus Editor #1144)
+
+In layout mode, Shift-drag from the background to add scripts with a rectangle. Hold Alt (Option on Mac) as well to remove scripts. Shift-drag from a block to move and pin its whole script together with all selected scripts. The grabbed script joins the selection if needed. Drag a selected script without Shift to move just that one. At 75% zoom or below, hold Shift over a script to see just its hat at 100% size.
 
 Choose **Show actual positions** and open **Code → Arrange scripts interactively…**. The preview starts with the current selection or all scripts. Click scripts to toggle them or use **Add neighbors** to grow the selection one link at a time. **Start layout** uses the selected graph’s ranks and damped springs. Drag a selected script or press its arrow keys to pin it. Click it again to unpin it. Changing the selection stops motion and restores excluded scripts to their original positions. Drag the background to pan and use the wheel to zoom.
 

@@ -29,20 +29,20 @@ const fixture = <T>(page: Page, body: string, arg?: unknown) =>
 const settle = (page: Page) => page.evaluate(() => (globalThis as any).fixture.settle());
 const selected = (page: Page) => fixture<string[]>(page, 'fixture.selected()');
 const position = (page: Page, id: string) => fixture<{x: number; y: number} | null>(page, 'fixture.position(value)', id);
-/** A point on the hat of a script, away from its fields. */
-const hat = (page: Page, id: string) => page.locator(`.blocklyBlockCanvas [data-id="${id}"] > .blocklyPath`).evaluate(path => {
+/** A point on a block, away from its fields. */
+const blockPoint = (page: Page, id: string) => page.locator(`.blocklyBlockCanvas [data-id="${id}"] > .blocklyPath`).evaluate(path => {
     const box = path.getBoundingClientRect();
     return {x: box.x + 12, y: box.y + box.height / 2};
 });
 const toggle = async (page: Page, id: string) => {
-    const point = await hat(page, id);
+    const point = await blockPoint(page, id);
     await page.keyboard.down('ControlOrMeta');
     await page.mouse.click(point.x, point.y);
     await page.keyboard.up('ControlOrMeta');
     await settle(page);
 };
 const background = {x: 1300, y: 760};
-const marquee = async (page: Page, from: {x: number; y: number}, to: {x: number; y: number}, modifiers: string[] = ['Shift']) => {
+const drag = async (page: Page, from: {x: number; y: number}, to: {x: number; y: number}, modifiers: string[]) => {
     for (const key of modifiers) await page.keyboard.down(key);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -86,15 +86,193 @@ test('Shift+drag on the background adds touched scripts, Shift+Alt+drag removes 
     try {
         const before = await Promise.all(['a', 'b', 'c', 'd'].map(id => position(page, id)));
         const top = await around(page, ['a', 'b']);
-        await marquee(page, top.from, top.to);
+        await drag(page, top.from, top.to, ['Shift']);
         assert.deepEqual(await selected(page), ['a', 'b']);
         assert.equal(await page.locator('.tw-plus-script-marquee').count(), 0);
         const left = await around(page, ['a', 'c']);
-        await marquee(page, left.from, left.to);
+        await drag(page, left.from, left.to, ['Shift']);
         assert.deepEqual(await selected(page), ['a', 'b', 'c']);
-        await marquee(page, left.from, left.to, ['Shift', 'Alt']);
+        await drag(page, left.from, left.to, ['Shift', 'Alt']);
         assert.deepEqual(await selected(page), ['b']);
         assert.deepEqual(await Promise.all(['a', 'b', 'c', 'd'].map(id => position(page, id))), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+const zoom = async (page: Page, scale: number) => {
+    await fixture(page, '(fixture.workspace.setScale(value), fixture.workspace.translate(310, 100))', scale);
+    await settle(page);
+};
+const appearance = (page: Page, id: string) => page.evaluate(id => {
+    const root = (globalThis as any).fixture.workspace.getBlockById(id).getSvgRoot();
+    const {x, y, width, height} = root.querySelector(':scope > .blocklyPath').getBoundingClientRect();
+    const text = root.querySelector(':scope > .blocklyText')?.getBoundingClientRect().width;
+    return {x, y, width, height, text, filter: getComputedStyle(root).filter};
+}, id);
+
+const hoverBlock = async (page: Page, id: string) => {
+    const point = await blockPoint(page, id);
+    await page.mouse.move(point.x, point.y);
+    await settle(page);
+    return point;
+};
+
+test('Shift enlarges only the hovered script hat and keeps all colours and body sizes', async () => {
+    const {page, errors} = await open();
+    try {
+        const full = await appearance(page, 'a');
+        const definition = await appearance(page, 'definition');
+        await zoom(page, 0.5);
+        const a = await appearance(page, 'a');
+        const b = await appearance(page, 'b');
+        const body = await appearance(page, 'a-body');
+        const loop = await appearance(page, 'loop');
+        await page.mouse.move(background.x, background.y);
+        await page.keyboard.down('Shift');
+        assert.deepEqual(await appearance(page, 'a'), a);
+        await hoverBlock(page, 'a-body');
+        const hat = await appearance(page, 'a');
+        assert.equal(hat.width, full.width);
+        assert.ok(Math.abs(hat.text - full.text) < 0.1);
+        assert.deepEqual(await appearance(page, 'b'), b);
+        assert.deepEqual(await appearance(page, 'a-body'), body);
+        assert.deepEqual(await appearance(page, 'loop'), loop);
+        await hoverBlock(page, 'b-body');
+        assert.deepEqual(await appearance(page, 'a'), a);
+        assert.equal((await appearance(page, 'b')).width, full.width);
+        await hoverBlock(page, 'nested');
+        assert.deepEqual(await appearance(page, 'b'), b);
+        assert.deepEqual(await appearance(page, 'loop'), loop);
+        await hoverBlock(page, 'prototype');
+        assert.equal((await appearance(page, 'definition')).height, definition.height);
+        await page.mouse.move(background.x, background.y);
+        await settle(page);
+        assert.equal((await appearance(page, 'definition')).height, definition.height / 2);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift respects the zoom threshold, focus and drawing order when the pointer is already over a hat', async () => {
+    const {page, errors} = await open();
+    try {
+        const full = await appearance(page, 'a');
+        const order = () => fixture(page, 'Array.from(fixture.workspace.getCanvas().children, e => e.dataset.id)');
+        const original = await order();
+        await zoom(page, 0.8);
+        const normal = await appearance(page, 'a');
+        await hoverBlock(page, 'a');
+        await page.keyboard.down('Shift');
+        assert.deepEqual(await appearance(page, 'a'), normal);
+        await zoom(page, 0.75);
+        assert.ok(Math.abs((await appearance(page, 'a')).width - full.width) < 0.1);
+        await zoom(page, 0.8);
+        assert.deepEqual(await appearance(page, 'a'), normal);
+        await zoom(page, 0.5);
+        await hoverBlock(page, 'a-body');
+        const b = await appearance(page, 'b');
+        const front = await page.evaluate(({x, y}) =>
+            document.elementFromPoint(x + 15, y + 20)?.closest('[data-id]')?.getAttribute('data-id'), b);
+        assert.equal(front, 'a');
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        assert.deepEqual(await order(), original);
+        assert.equal((await appearance(page, 'a')).width, full.width / 2);
+        await page.keyboard.up('Shift');
+        await fixture(page, 'fixture.bridge.focusScript("a")');
+        await settle(page);
+        await zoom(page, 0.5);
+        await hoverBlock(page, 'a-body');
+        await page.keyboard.down('Shift');
+        assert.equal((await appearance(page, 'a')).width, full.width / 2);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('the enlarged hat follows a Shift drag without resizing or detaching its body', async () => {
+    const {page, errors} = await open();
+    try {
+        const full = await appearance(page, 'c');
+        await zoom(page, 0.5);
+        const small = await appearance(page, 'c');
+        const body = await appearance(page, 'c-body');
+        const before = await position(page, 'c');
+        const start = await hoverBlock(page, 'c-body');
+        assert.deepEqual(await appearance(page, 'c'), small);
+        await page.keyboard.down('Shift');
+        const hat = await appearance(page, 'c');
+        assert.equal(hat.width, full.width);
+        assert.deepEqual(await appearance(page, 'c-body'), body);
+        assert.deepEqual(await position(page, 'c'), before);
+        await page.mouse.down();
+        await page.mouse.move(start.x + 45, start.y + 80, {steps: 6});
+        const moving = await appearance(page, 'c');
+        assert.equal(moving.width, full.width);
+        assert.ok(Math.abs(moving.x - hat.x - 45) <= 1 && Math.abs(moving.y - hat.y - 80) <= 1);
+        assert.equal((await appearance(page, 'c-body')).filter, body.filter);
+        await page.mouse.up();
+        await settle(page);
+        // Blockly may scroll the workspace after dropping. Hover the body at its new position.
+        await hoverBlock(page, 'c-body');
+        assert.equal((await appearance(page, 'c')).width, full.width);
+        await page.keyboard.up('Shift');
+        assert.equal((await appearance(page, 'c')).width, small.width);
+        assert.equal((await appearance(page, 'c-body')).filter, body.filter);
+        assert.deepEqual(await position(page, 'c'), {x: before.x + 90, y: before.y + 160});
+        assert.equal(await fixture(page, 'fixture.vm.editingTarget.blocks._blocks.c.next'), 'c-body');
+        assert.equal(await fixture(page, 'fixture.workspace.scale'), 0.5);
+        await fixture(page, 'fixture.undo()');
+        assert.deepEqual(await position(page, 'c'), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift+drag inside a loop moves the whole stack, while a plain drag detaches the body', async () => {
+    const {page, errors} = await open();
+    try {
+        const before = await position(page, 'loop');
+        const start = await blockPoint(page, 'nested');
+        const end = {x: start.x + 100, y: start.y + 80};
+        const parent = () => fixture(page, 'fixture.vm.editingTarget.blocks._blocks.nested.parent');
+        await drag(page, start, end, ['Shift']);
+        const after = await position(page, 'loop');
+        assert.ok(Math.abs(after.x - before.x - 100) <= 2 && Math.abs(after.y - before.y - 80) <= 2);
+        assert.equal(await parent(), 'loop');
+        await fixture(page, 'fixture.undo()');
+        assert.deepEqual(await position(page, 'loop'), before);
+        assert.equal(await parent(), 'loop');
+
+        await drag(page, start, end, []);
+        assert.deepEqual(await position(page, 'loop'), before);
+        assert.equal(await parent(), null);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift+drag on a body moves the selected scripts from their hats', async () => {
+    const {page, errors} = await open();
+    try {
+        await toggle(page, 'a');
+        await toggle(page, 'd');
+        const start = await blockPoint(page, 'a-body');
+        const a = await position(page, 'a');
+        const d = await position(page, 'd');
+        await drag(page, start, {x: start.x + 60, y: start.y + 100}, ['Shift']);
+        const moved = await position(page, 'a');
+        assert.notDeepEqual(moved, a);
+        assert.deepEqual(await position(page, 'd'), {x: d.x + moved.x - a.x, y: d.y + moved.y - a.y});
+        assert.equal(await fixture(page, 'fixture.vm.editingTarget.blocks._blocks.a.next'), 'a-body');
+        assert.deepEqual(await selected(page), ['a', 'd']);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift+drag still detaches a body when editing one script in isolation', async () => {
+    const {page, errors} = await open();
+    try {
+        await fixture(page, 'fixture.bridge.focusScript("a")');
+        await settle(page);
+        const start = await blockPoint(page, 'a-body');
+        await drag(page, start, {x: start.x + 140, y: start.y + 100}, ['Shift']);
+        assert.equal(await fixture(page, 'fixture.vm.editingTarget.blocks._blocks.a.next'), null);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
@@ -105,7 +283,7 @@ test('dragging a selected script moves the others by the same distance, undone a
         await toggle(page, 'a');
         await toggle(page, 'd');
         const before = {a: await position(page, 'a'), d: await position(page, 'd'), b: await position(page, 'b')};
-        const start = await hat(page, 'a');
+        const start = await blockPoint(page, 'a');
         await page.mouse.move(start.x, start.y);
         await page.mouse.down();
         await page.mouse.move(start.x + 60, start.y + 200, {steps: 8});
@@ -129,7 +307,7 @@ test('pressing an unselected script clears the selection and drags only that scr
     try {
         await toggle(page, 'a');
         const before = await position(page, 'a');
-        const start = await hat(page, 'b');
+        const start = await blockPoint(page, 'b');
         await page.mouse.move(start.x, start.y);
         await page.mouse.down();
         await page.mouse.move(start.x + 40, start.y + 150, {steps: 6});
@@ -162,7 +340,7 @@ test('the block context menu offers deleting the selection', async () => {
     try {
         await toggle(page, 'b');
         await toggle(page, 'd');
-        const point = await hat(page, 'b');
+        const point = await blockPoint(page, 'b');
         await page.mouse.click(point.x, point.y, {button: 'right'});
         const item = page.locator('.blocklyContextMenu .goog-menuitem', {hasText: 'Delete 2 selected scripts'});
         await item.waitFor();
@@ -209,7 +387,7 @@ test('dropping a selected script on the palette deletes the whole selection in o
     try {
         await toggle(page, 'a');
         await toggle(page, 'd');
-        const start = await hat(page, 'a');
+        const start = await blockPoint(page, 'a');
         const palette = await page.evaluate(() => {
             const box = (globalThis as any).fixture.workspace.getFlyout().svgBackground_.getBoundingClientRect();
             return {x: box.x + box.width / 2, y: box.y + box.height / 2};
@@ -234,7 +412,7 @@ test('dropping a selected script on a sprite copies every selected script there,
         await toggle(page, 'a');
         await toggle(page, 'd');
         const before = {a: await position(page, 'a'), d: await position(page, 'd')};
-        const start = await hat(page, 'a');
+        const start = await blockPoint(page, 'a');
         await page.mouse.move(start.x, start.y);
         await page.mouse.down();
         await page.mouse.move(1250, start.y + 100, {steps: 10});
@@ -250,6 +428,56 @@ test('dropping a selected script on a sprite copies every selected script there,
         ].sort((a, b) => a.x - b.x || a.y - b.y));
         assert.deepEqual(await position(page, 'a'), before.a, 'the dropped script returns');
         assert.deepEqual(await position(page, 'd'), before.d, 'so do the others');
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('Shift drag of an unselected body moves it with the existing selection in one undo group', async () => {
+    const {page, errors} = await open();
+    try {
+        await toggle(page, 'a');
+        await toggle(page, 'd');
+        const ids = ['a', 'b', 'c', 'd'];
+        const positions = () => Promise.all(ids.map(id => position(page, id)));
+        const before = await positions();
+        const point = await blockPoint(page, 'b-body');
+        await page.keyboard.down('Shift');
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.down();
+        await page.keyboard.up('Shift');
+        await page.mouse.move(point.x + 55, point.y + 80, {steps: 8});
+        await page.mouse.up();
+        await settle(page);
+        const after = await positions();
+        const dx = after[1].x - before[1].x, dy = after[1].y - before[1].y;
+        assert.ok(Math.abs(dx - 55) <= 2 && Math.abs(dy - 80) <= 2);
+        for (const i of [0, 3]) assert.deepEqual(after[i], {x: before[i].x + dx, y: before[i].y + dy});
+        assert.deepEqual(after[2], before[2]);
+        assert.deepEqual(await selected(page), ['a', 'd']);
+        assert.equal(await fixture(page, 'fixture.vm.editingTarget.blocks._blocks.b.next'), 'b-body');
+        await fixture(page, 'fixture.undo()');
+        assert.deepEqual(await positions(), before);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('the blue selection outline stays visible when zoomed out and disappears on clear', async () => {
+    const {page, errors} = await open();
+    try {
+        await toggle(page, 'a');
+        const ring = page.locator('.blocklyBlockCanvas [data-id="a"]').first();
+        for (const scale of [1, 0.5, 0.25]) {
+            await zoom(page, scale);
+            await expect(ring).toHaveCSS('outline-style', 'solid');
+            // Blockly clamps zoom to the workspace minimum. Chromium rounds outline widths.
+            const sizes = await ring.evaluate((node: SVGGElement) => {
+                const style = getComputedStyle(node);
+                return [style.outlineWidth, style.outlineOffset].map(value => parseFloat(value) * node.getScreenCTM().a);
+            });
+            for (const size of sizes) assert.ok(Math.abs(size - 4) < 0.5);
+        }
+        await page.keyboard.press('Escape');
+        await expect(ring).toHaveCSS('outline-style', 'none');
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });

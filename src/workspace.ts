@@ -1,5 +1,7 @@
+import {attachPlacementGuide, isHatBlock} from './script-placement-guide.ts';
+import {scriptRelationMenu} from './script-relation-menu.ts';
 import {attachBlockDrag} from './block-drag.ts';
-import {attachScriptSelection} from './script-selection.ts';
+import {attachScriptSelection, markWholeScriptDrag} from './script-selection.ts';
 import {attachViewportPan} from './viewport-pan.ts';
 import {registerCodeWorkspace} from './code-workspace-registry.ts';
 import {workspaceXML, type CodeTarget} from './history.ts';
@@ -129,12 +131,13 @@ type StackBlock = {
     isInFlyout?: boolean;
     previousConnection?: unknown;
     outputConnection?: unknown;
-    nextConnection?: {setHidden(hidden: boolean): void} | null;
+    nextConnection?: {setHidden(hidden: boolean): void; offsetInBlock_?: {x: number; y: number}} | null;
     height?: number;
     width?: number;
     comment?: {bubble_?: {bubbleGroup_?: SVGElement}} | null;
     getSvgRoot(): SVGGElement | null;
     getParent(): StackBlock | null;
+    getRootBlock(): StackBlock;
     getNextBlock(): StackBlock | null;
     getDescendants(ordered: boolean): StackBlock[];
     setConnectionsHidden(hidden: boolean): void;
@@ -154,8 +157,6 @@ const focusOverride = Symbol('tw-plus-focus-override');
 /** Hide an element of the workspace in a way ScratchBlocks does not undo (see script-layout.css). */
 const setElementHidden = (element: Element | null | undefined, hidden: boolean) => element?.toggleAttribute('data-tw-plus-hidden', hidden);
 const isElementHidden = (element: Element | null | undefined) => Boolean(element?.hasAttribute('data-tw-plus-hidden'));
-
-const isHatBlock = (block: StackBlock) => !block.previousConnection && !block.outputConnection;
 
 function setCommentsHidden(block: StackBlock, hidden: boolean) {
     for (const item of block.getDescendants(false)) {
@@ -277,7 +278,7 @@ const lockIconPath = 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4';
  */
 const visibilities = new WeakMap<object, {dispose(): void}>();
 
-function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) {
+function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, scriptSelection}) {
     // The GUI can attach the code area again without letting go of the earlier attachment; only the latest paints.
     visibilities.get(workspace)?.dispose();
     const japanese = () => /^ja(?:-|$)/i.test(blocks.ScratchMsgs?.currentLocale_ ?? homeDocument.documentElement.lang ?? '');
@@ -297,6 +298,16 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     const ownBoundingBox = own('getBlocksBoundingBox');
     const ownCleanUp = own('cleanUp');
     if (workspace.getBlocksBoundingBox?.[focusOverride] || workspace.cleanUp?.[focusOverride]) restoreWorkspaceMethods();
+    const placement = attachPlacementGuide({
+        surface: workspace.getParentSvg(), canvas: workspace.getCanvas(), selector: '.blocklyBlockCanvas > [data-id]',
+        getScale: () => focus || workspace.options.readOnly ? 0 : workspace.scale,
+        isDragging: () => workspace.isDragging(),
+        resolve(root) {
+            if (isElementHidden(root)) return;
+            const top: StackBlock | undefined = workspace.getBlockById(root.dataset.id);
+            if (top) return {top, hat: root, body: top.getNextBlock()?.getSvgRoot()};
+        }
+    });
     const shown = (block: StackBlock) => !focus || block.id === focus.id || focus.extras.has(block.id);
 
     function restoreWorkspaceMethods() {
@@ -324,6 +335,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
         for (const comment of workspace.getTopComments?.(false) ?? []) {
             setElementHidden(comment.getSvgRoot?.(), Boolean(focus));
         }
+        placement.refresh();
     }
 
     function safePaint() {
@@ -420,13 +432,54 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     };
     workspace.addChangeListener(listener);
 
+    function showEndpoint(endpoint: ScriptEndpoint) {
+        const {targetId, blockId, scriptId} = endpoint;
+        if (disposed || !vm.runtime.getTargetById(targetId)?.blocks._blocks[blockId]) return;
+        if (vm.editingTarget?.id !== targetId) vm.setEditingTarget(targetId);
+        // Let the GUI restore the target's saved viewport before centering this particular block.
+        view.requestAnimationFrame(() => {
+            if (disposed || vm.editingTarget?.id !== targetId) return;
+            const block = workspace.getBlockById(blockId);
+            if (!block || block.getRootBlock().id !== scriptId) return;
+            if (block.getSvgRoot()?.closest('[data-tw-plus-hidden]') && isFolded(block.getRootBlock())) {
+                fold(scriptId, false);
+            }
+            // Blockly's centerOnBlock includes every following block in the measured height.
+            const {x, y} = block.getRelativeToSurfaceXY();
+            const m = workspace.getMetrics();
+            if (!m || !workspace.scrollbar) return;
+            workspace.scrollbar.set(
+                (x + (workspace.RTL ? -1 : 1) * block.width / 2) * workspace.scale - m.contentLeft - m.viewWidth / 2,
+                (y + block.height / 2) * workspace.scale - m.contentTop - m.viewHeight / 2);
+            block.getSvgRoot()?.querySelector(':scope > .blocklyPath')?.animate?.(
+                [{filter: 'brightness(1.6)'}, {filter: 'none'}], {duration: 700});
+        });
+    }
+
     const prototype = blocks.BlockSvg.prototype;
     const showContextMenu = prototype.showContextMenu_;
     const patched = function (this: StackBlock & {customContextMenu?(options: unknown[]): void}, event) {
-        if (this.workspace !== workspace || this.isInFlyout || this.getParent() || !isHatBlock(this) ||
-            workspace.options.readOnly || (!this.getNextBlock() && !isFolded(this) && !isLocked(this))) {
+        if (this.workspace !== workspace || this.isInFlyout || workspace.options.readOnly) {
             return showContextMenu.call(this, event);
         }
+        const root = this.getRootBlock();
+        const target = vm.editingTarget;
+        const free = !focus && (getDockedScriptLayout(vm)?.view.view ?? 'free') === 'free';
+        const links = free && vmBlock(root.id) ? scriptRelationMenu({
+            targets: vm.runtime.targets, targetId: target.id, scriptId: root.id, japanese: japanese(),
+            order: root.getDescendants(true).map(block => block.id),
+            scriptTitle: id => workspace.getBlockById(id)?.toString(48),
+            show(endpoint) {
+                if (vm.editingTarget === target) showEndpoint(endpoint);
+            },
+            add(ids) {
+                if (disposed || vm.editingTarget !== target || focus) return;
+                const current = ids.filter(id => vmBlock(id) && workspace.getBlockById(id)?.getRootBlock().id === id);
+                scriptSelection.select([...scriptSelection.selected, ...current]);
+            }
+        }) : [];
+        const hatMenu = this === root && isHatBlock(this) && (this.getNextBlock() || isFolded(this) || isLocked(this));
+        if (!hatMenu && !links.length) return showContextMenu.call(this, event);
         const owned = Object.prototype.hasOwnProperty.call(this, 'customContextMenu');
         const custom = this.customContextMenu;
         const folded = isFolded(this);
@@ -434,6 +487,8 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
         const id = this.id;
         this.customContextMenu = function (options: {text: string; enabled: boolean; callback(): void}[]) {
             custom?.call(this, options);
+            options.push(...links);
+            if (!hatMenu) return;
             options.push({text: folded ? labels().unfold : labels().fold, enabled: true, _twPlusMenuRole: 'fold',
                 twPlusMenuIcon: folded ? 'expand' : 'collapse', callback: () => fold(id, !folded)} as typeof options[number]);
             options.push({text: locked ? labels().unlock : labels().lock, enabled: true, _twPlusMenuRole: 'lock',
@@ -451,18 +506,24 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
     /** The hat of the locked script a block of this code area belongs to. */
     const lockedHat = (block: StackBlock | null | undefined) => {
         if (!block || block.workspace !== workspace) return undefined;
-        let hat = block;
-        while (hat.getParent()) hat = hat.getParent();
+        const hat = block.getRootBlock();
         return isHatBlock(hat) && isLocked(hat) ? hat : undefined;
     };
-    // Dragging any block of a locked script drags the whole script, from its hat.
+    // Choose the drag target at mouse-down, before Blockly can unplug the pressed block.
+    // Leave startBlock_ alone so clicks and field edits still refer to the original block.
     const gesture = blocks.Gesture?.prototype;
     const setTargetBlock = gesture?.setTargetBlock_;
-    const lockedTarget = function (this: {shouldDuplicateOnDrag_?: boolean}, block: StackBlock) {
-        const hat = !this.shouldDuplicateOnDrag_ && !workspace.options.readOnly ? lockedHat(block) : undefined;
-        return setTargetBlock.call(this, hat ?? block);
+    const scriptTarget = function (this: {shouldDuplicateOnDrag_?: boolean; mostRecentEvent_?: MouseEvent}, block: StackBlock) {
+        if (this.shouldDuplicateOnDrag_ || workspace.options.readOnly || block.workspace !== workspace || block.isInFlyout) {
+            return setTargetBlock.call(this, block);
+        }
+        const event = this.mostRecentEvent_;
+        const shiftDrag = event?.button === 0 && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey &&
+            !focus && (getDockedScriptLayout(vm)?.view.view ?? 'free') === 'free';
+        if (shiftDrag) markWholeScriptDrag(this);
+        return setTargetBlock.call(this, shiftDrag ? block.getRootBlock() : lockedHat(block) ?? block);
     };
-    if (setTargetBlock) gesture.setTargetBlock_ = lockedTarget;
+    if (setTargetBlock) gesture.setTargetBlock_ = scriptTarget;
 
     // Nothing snaps into a locked script or below it, and a locked script snaps to nothing.
     const connection = blocks.Connection?.prototype;
@@ -492,10 +553,11 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError}) 
             if (visibilities.get(workspace) === visibility) visibilities.delete(workspace);
             workspace.removeChangeListener(listener);
             canvasObserver.disconnect();
+            placement.dispose();
             vm.runtime.removeListener('PROJECT_CHANGED', schedulePaint);
             if (frame !== undefined) view.cancelAnimationFrame(frame);
             if (prototype.showContextMenu_ === patched) prototype.showContextMenu_ = showContextMenu;
-            if (gesture && gesture.setTargetBlock_ === lockedTarget) gesture.setTargetBlock_ = setTargetBlock;
+            if (gesture && gesture.setTargetBlock_ === scriptTarget) gesture.setTargetBlock_ = setTargetBlock;
             if (connection && connection.isConnectionAllowed === lockedConnection) connection.isConnectionAllowed = isConnectionAllowed;
             if (focus) {
                 focus = undefined;
@@ -818,7 +880,7 @@ export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, optio
     const blockDrag = attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, prepareImport: bridge.prepareImport});
     const scriptSelection = attachScriptSelection({workspace, ScratchBlocks: blocks, vm, onError});
     const viewportPan = attachViewportPan({workspace, ScratchBlocks: blocks});
-    const visibility = attachScriptVisibility({vm, blocks, workspace, homeDocument, onError});
+    const visibility = attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, scriptSelection});
     const unregisterRelationNavigation = registerScriptRelationNavigation(vm, endpoint => {
         if (vm.runtime.getTargetById(endpoint.targetId)?.blocks._blocks[endpoint.blockId] === undefined) return;
         if (vm.editingTarget?.id !== endpoint.targetId) vm.setEditingTarget(endpoint.targetId);

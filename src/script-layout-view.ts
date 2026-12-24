@@ -247,6 +247,7 @@ export function attachScriptView({
     }
 
     function setView(next: ScriptView) {
+        if (next !== view) semanticDialog?.close();
         menu.close();
         editor?.dispose();
         editor = undefined;
@@ -422,7 +423,7 @@ export function attachDockedScriptLayout({vm, workspace, ScratchBlocks, canUse, 
     let dialog: ReturnType<typeof openRearrangement> | undefined;
     const attachment = {
         view,
-        canArrange,
+        canArrange: () => canArrange() && !injection.querySelector(':scope > .tw-live-layout'),
         ...tools,
         open(locale: string) {
             if (!canArrange()) return;

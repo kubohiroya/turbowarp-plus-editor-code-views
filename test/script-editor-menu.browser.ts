@@ -100,3 +100,187 @@ test('an item with choices opens them in a submenu, by pointer and by keyboard',
         await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     } finally {await page.close();}
 });
+
+const selected = (page: Page) => page.evaluate(() => (globalThis as any).menuFixture.selected());
+const relations = async () => {
+    const page = await open();
+    page.setDefaultTimeout(3000);
+    await page.evaluate(() => (globalThis as any).menuFixture.attachWorkspace());
+    return page;
+};
+const functions = '関数呼び出し一覧';
+const messages = 'メッセージ送信一覧';
+const allFunctions = 'このスクリプトが利用する関数定義すべてを選択に追加';
+const allReceivers = 'このスクリプトが送信するメッセージ受信スクリプトをすべて選択に追加';
+
+test('script menus add definitions and local receivers without clearing or duplicating a selection', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'unrelated');
+        await expect(item(page, functions)).toHaveCount(0);
+        await expect(item(page, messages)).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await show(page, 'send');
+        await item(page, functions).hover();
+        await expect(item(page, '2. jump')).toBeVisible();
+        await item(page, '1. jump').hover();
+        await item(page, 'この関数を選択に追加').click();
+        assert.deepEqual(await selected(page), ['definition']);
+        await show(page, 'call-1');
+        await item(page, messages).hover();
+        await expect(item(page, '2. go（送って待つ）')).toBeVisible();
+        await item(page, '1. go').hover();
+        await expect(item(page, '受信先を表示 2・Secondary')).toBeVisible();
+        await item(page, 'このメッセージの受信スクリプトを選択に追加').click();
+        assert.deepEqual(await selected(page), ['definition', 'receive']);
+        for (const [title, action] of [[functions, allFunctions], [messages, allReceivers]]) {
+            await show(page, 'start');
+            await item(page, title).hover();
+            await item(page, action).click();
+            assert.deepEqual(await selected(page), ['definition', 'receive']);
+            await expect(page.locator('.tw-script-view-submenu')).toHaveCount(0);
+        }
+    } finally {await page.close();}
+});
+
+test('nested menus navigate to a specific call, definition, send or remote receiver', async () => {
+    const page = await relations();
+    try {
+        const jump = async (menu: string, site: string, action: string, id: string) => {
+            await show(page, 'start');
+            await item(page, menu).hover();
+            await item(page, site).hover();
+            await item(page, action).click();
+            await expect(page.locator('.tw-script-view-submenu')).toHaveCount(0);
+            await expectJump(page, id);
+        };
+        await jump(functions, '2. jump', 'この関数の呼び出しを表示', 'call-2');
+        await jump(functions, '1. jump', 'この関数の定義を表示', 'definition');
+        await jump(messages, '2. go（送って待つ）', 'このメッセージの送信箇所を表示', 'wait');
+        await jump(messages, '1. go', '受信先を表示 2・Secondary', 'remote-receive');
+        assert.equal(await page.evaluate(() => (globalThis as any).menuFixture.vm.editingTarget.getName()), 'Secondary');
+    } finally {await page.close();}
+});
+
+test('switching lists closes their descendants and keyboard navigation opens the next level', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'start');
+        await item(page, functions).hover();
+        await item(page, '1. jump').hover();
+        await item(page, messages).hover();
+        await expect(item(page, 'この関数の定義を表示')).toHaveCount(0);
+        await item(page, functions).click();
+        await page.keyboard.press('ArrowRight');
+        await expect(item(page, 'この関数の呼び出しを表示')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(item(page, 'この関数の定義を表示')).toHaveCount(0);
+        await expect(item(page, '1. jump')).toBeVisible();
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('End');
+        await page.keyboard.press('Enter');
+        assert.deepEqual(await selected(page), ['definition']);
+    } finally {await page.close();}
+});
+
+const callers = '関数の呼び出し元一覧';
+const senders = 'メッセージの送信元一覧';
+const flagSource = '1. Primary・緑の旗が押されたとき（2か所）';
+const expectJump = async (page: Page, id: string) => {
+    await page.waitForFunction(value => {
+        const {workspace} = (globalThis as any).menuFixture;
+        return workspace.getBlockById(value)?.getSvgRoot().querySelector(':scope > .blocklyPath').getAnimations().length;
+    }, id);
+    await expect(page.locator(`.blocklyBlockCanvas [data-id="${id}"]`).first()).toBeInViewport();
+};
+
+test('definition menus work from the body, distinguish calls and add all callers including recursion', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'recursive');
+        await expect(item(page, functions)).toBeVisible();
+        await item(page, callers).hover();
+        await item(page, flagSource).hover();
+        await item(page, '呼び出し箇所を表示 2').click();
+        await expectJump(page, 'call-2');
+        await show(page, 'definition');
+        await item(page, callers).hover();
+        await item(page, flagSource).hover();
+        await item(page, 'この呼び出し元を選択に追加').click();
+        assert.deepEqual(await selected(page), ['start']);
+        await show(page, 'definition');
+        await item(page, callers).hover();
+        await item(page, 'この関数の呼び出し元をすべて選択に追加').click();
+        assert.deepEqual(await selected(page), ['definition', 'start']);
+        await page.keyboard.press('Escape');
+        assert.deepEqual(await selected(page), []);
+        await show(page, 'start');
+        await expect(item(page, callers)).toHaveCount(0);
+        await expect(item(page, senders)).toHaveCount(0);
+    } finally {await page.close();}
+});
+
+test('receiver menus jump to sends, extend selection locally and allow returning to a remote sender', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'start');
+        await item(page, functions).hover();
+        await item(page, allFunctions).click();
+        await show(page, 'receive-body');
+        await item(page, senders).hover();
+        await item(page, flagSource).hover();
+        await item(page, 'この送信元を選択に追加').click();
+        assert.deepEqual(await selected(page), ['definition', 'start']);
+        await show(page, 'receive');
+        await item(page, senders).hover();
+        await item(page, 'このメッセージの送信元をすべて選択に追加').click();
+        assert.deepEqual(await selected(page), ['definition', 'start']);
+        await show(page, 'receive');
+        await item(page, senders).hover();
+        await item(page, flagSource).hover();
+        await item(page, '送信箇所を表示 2（送って待つ）').click();
+        await expectJump(page, 'wait');
+        await show(page, 'start');
+        await item(page, messages).hover();
+        await item(page, '1. go').hover();
+        await item(page, '受信先を表示 2・Secondary').click();
+        await expectJump(page, 'remote-receive');
+        await show(page, 'remote-receive');
+        await item(page, senders).hover();
+        await expect(item(page, 'このメッセージの送信元をすべて選択に追加')).toHaveAttribute('aria-disabled', 'true');
+        await item(page, flagSource).hover();
+        await expect(item(page, 'この送信元を選択に追加')).toHaveAttribute('aria-disabled', 'true');
+        await item(page, '送信箇所を表示 1').click();
+        await expectJump(page, 'send');
+        assert.deepEqual(await selected(page), []);
+    } finally {await page.close();}
+});
+
+test('script menus leave two em of padding and separate lists, navigation and selection', async () => {
+    const page = await relations();
+    try {
+        await show(page, 'definition');
+        await item(page, callers).hover();
+        await item(page, flagSource).hover();
+        const menus = page.locator('.blocklyWidgetDiv .blocklyContextMenu');
+        await expect(menus).toHaveCount(3);
+        const metrics = await menus.evaluateAll(elements => elements.map(menu => {
+            const items = [...menu.querySelectorAll('.goog-menuitem')];
+            return {
+                padding: items.map(item => {
+                    const style = getComputedStyle(item);
+                    return parseFloat(style.paddingInlineEnd) / parseFloat(style.fontSize);
+                }),
+                dividers: items.filter(item => getComputedStyle(item).borderTopStyle === 'solid')
+                    .map(item => item.textContent.trim())
+            };
+        }));
+        for (const menu of metrics) assert.ok(menu.padding.length && menu.padding.every(value => value === 2));
+        assert.ok(metrics[0].dividers.includes(callers));
+        assert.ok(!metrics[0].dividers.includes(functions));
+        assert.deepEqual(metrics[1].dividers, ['この関数の呼び出し元をすべて選択に追加']);
+        assert.deepEqual(metrics[2].dividers, ['この呼び出し元を選択に追加']);
+        await item(page, 'この呼び出し元を選択に追加').click();
+        assert.deepEqual(await selected(page), ['start']);
+    } finally {await page.close();}
+});

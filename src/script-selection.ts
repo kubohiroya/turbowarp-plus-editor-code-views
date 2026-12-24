@@ -36,6 +36,9 @@ interface SelectableBlock {
 const selectedClass = 'tw-plus-script-selected';
 const marqueeClass = 'tw-plus-script-marquee';
 const installed = new WeakSet<object>();
+// Remember the modifier at press time. A click that never becomes a drag leaves no pending state.
+const wholeScriptDrags = new WeakSet<object>();
+export const markWholeScriptDrag = (gesture: object) => {wholeScriptDrags.add(gesture);};
 /** The attachment that receives drags and context menus of a workspace's blocks. */
 const owners = new WeakMap<object, ReturnType<typeof createSelection>>();
 export const selectedScriptIds = (workspace: object) => owners.get(workspace)?.ids ?? [];
@@ -57,6 +60,24 @@ export const rectFromCorners = (a: Point, b: Point): Rect => ({
 
 /** Whether two rectangles overlap, touching edges included. */
 export const intersects = (a: Rect, b: Rect) => a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+
+/** Both the native workspace and the layout preview hit-test in client coordinates. */
+export function createScriptMarquee(host: HTMLElement, event: MouseEvent) {
+    const start = {x: event.clientX, y: event.clientY};
+    const element = host.ownerDocument.createElement('div');
+    element.className = marqueeClass;
+    element.setAttribute('aria-hidden', 'true');
+    host.append(element);
+    const place = (current: MouseEvent) => {
+        const rect = rectFromCorners(start, {x: current.clientX, y: current.clientY});
+        const origin = host.getBoundingClientRect();
+        Object.assign(element.style, {left: `${rect.left - origin.left}px`, top: `${rect.top - origin.top}px`,
+            width: `${rect.right - rect.left}px`, height: `${rect.bottom - rect.top}px`});
+        return rect;
+    };
+    place(event);
+    return {element, place, remove: event.altKey};
+}
 
 const labels = (locale: string, count: number) => /^ja(?:-|$)/i.test(locale) ?
     {remove: `選択した${count}個のスクリプトを削除`, inUse: '削除を取り消しました', ok: 'OK', close: '閉じる'} :
@@ -198,7 +219,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     let companions: {block: SelectableBlock; start: Point}[] = [];
     /** The last group drop outside the blocks area, which the GUI may copy to a sprite. */
     let outsideDrop: OutsideDrop | undefined;
-    let marquee: {start: Point; element: HTMLDivElement; remove: boolean; abort: AbortController} | undefined;
+    let marquee: {element: HTMLDivElement; remove: boolean; abort: AbortController} | undefined;
     let pendingClear: {start: Point} | undefined;
 
     const readOnly = () => Boolean(workspace.options?.readOnly);
@@ -217,12 +238,30 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         return root && root.getClientRects().length && !root.closest('[data-tw-plus-hidden]');
     });
 
+    // SVG outlines scale with the canvas. Keep the ring visible at reduced zoom.
+    let ringScale = 0;
+    const sizeRing = () => {
+        const scale = workspace.scale || 1;
+        if (scale === ringScale) return;
+        ringScale = scale;
+        injection.style.setProperty('--tw-plus-selection-width', `${4 / scale}px`);
+    };
+    const zoomObserver = new window.MutationObserver(sizeRing);
+
     function paint() {
         for (const element of svg.querySelectorAll(`.${selectedClass}`)) {
             const id = element.getAttribute('data-id');
             if (!id || !selected.has(id)) element.classList.remove(selectedClass);
         }
         for (const id of selected) workspace.getBlockById(id)?.getSvgRoot()?.classList.add(selectedClass);
+        if (selected.size && !ringScale) {
+            sizeRing();
+            zoomObserver.observe(workspace.getCanvas(), {attributeFilter: ['transform']});
+        } else if (!selected.size && ringScale) {
+            zoomObserver.disconnect();
+            injection.style.removeProperty('--tw-plus-selection-width');
+            ringScale = 0;
+        }
         injection.toggleAttribute('data-tw-plus-script-selection', selected.size > 0);
     }
 
@@ -313,28 +352,17 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
 
     function startMarquee(event: MouseEvent) {
         const abort = new window.AbortController();
-        const element = document.createElement('div');
-        element.className = marqueeClass;
-        element.setAttribute('aria-hidden', 'true');
-        injection.append(element);
-        marquee = {start: {x: event.clientX, y: event.clientY}, element, remove: event.altKey, abort};
-        const place = (point: Point) => {
-            const rect = rectFromCorners(marquee.start, point);
-            const origin = injection.getBoundingClientRect();
-            Object.assign(element.style, {left: `${rect.left - origin.left}px`, top: `${rect.top - origin.top}px`,
-                width: `${rect.right - rect.left}px`, height: `${rect.bottom - rect.top}px`});
-            return rect;
-        };
-        place(marquee.start);
+        const box = createScriptMarquee(injection, event);
+        marquee = {element: box.element, remove: box.remove, abort};
         const options = {capture: true, signal: abort.signal};
         document.addEventListener('mousemove', move => {
             move.preventDefault();
-            place({x: move.clientX, y: move.clientY});
+            box.place(move);
         }, options);
         document.addEventListener('mouseup', up => {
             up.preventDefault();
             up.stopPropagation();
-            finishMarquee(place({x: up.clientX, y: up.clientY}));
+            finishMarquee(box.place(up));
         }, options);
         window.addEventListener('blur', () => finishMarquee(undefined), options);
     }
@@ -391,9 +419,9 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     }
 
     function onKeyDown(event: KeyboardEvent) {
-        if (activeWorkspace !== workspace || !selected.size || !svg.isConnected || !svg.getClientRects().length) return;
+        if (injection.querySelector(':scope > .tw-live-layout') || activeWorkspace !== workspace || !selected.size || !svg.isConnected || !svg.getClientRects().length) return;
         const target = event.target as HTMLElement | null;
-        if (target?.closest?.('dialog, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        if (target?.closest?.('.blocklyContextMenu, dialog, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         if (event.key === 'Escape') {
             clear();
             return;
@@ -425,8 +453,9 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             companions = [];
             outsideDrop = undefined;
             const dragged = dragger.draggingBlock_ as SelectableBlock;
-            if (!selected.has(dragged.id) || dragged.getParent()) {
-                // Dragging an unselected script, or a part pulled out of a selected one, moves only that.
+            const wholeScript = wholeScriptDrags.has(workspace.currentGesture_);
+            if ((!wholeScript && !selected.has(dragged.id)) || dragged.getParent()) {
+                // A plain drag on an unselected script or a detached block moves only that block stack.
                 if (!selected.has(dragged.id)) clear();
                 return;
             }
@@ -518,6 +547,8 @@ export function attachScriptSelection({workspace, ScratchBlocks: blocks, vm, onE
             return selection.ids;
         },
         select(ids: Iterable<string>) {
+            // A context menu can create the first selection without any left-button press.
+            activeWorkspace = workspace;
             selection.set(ids);
         },
         clear: selection.clear,

@@ -2,7 +2,8 @@ import './script-arrows.page.ts';
 import {attachFunctionCallMenu} from '../../dist/code-pane.js';
 import {createContextMenuIcons} from '../../dist/context-menu-icons.js';
 import {attachDockedScriptLayout} from '../../dist/script-layout-view.js';
-import {getCodeSession} from '../../dist/workspace.js';
+import {selectedScriptIds} from '../../dist/script-selection.js';
+import {attachCodeWorkspace, getCodeSession} from '../../dist/workspace.js';
 
 declare const Blockly: any;
 
@@ -29,6 +30,13 @@ declare const Blockly: any;
     };
     (globalThis as any).menuFixture = {
         workspace, vm, opened,
+        selected: () => selectedScriptIds(workspace).sort(),
+        attachWorkspace() {
+            Blockly.ScratchMsgs.currentLocale_ = locale;
+            attachCodeWorkspace({vm, ScratchBlocks: Blockly, workspace,
+                options: {...workspace.options, media: './media/', zoom: {startScale: 1}},
+                onError: (error: unknown) => {throw error;}});
+        },
         async view(value: 'free' | 'z' | 'n') {layout.view.setView(value); await settle();},
         focused(value: boolean) {
             getCodeSession(vm).bridge = value ? {focusedScript: 'start'} as never : undefined;

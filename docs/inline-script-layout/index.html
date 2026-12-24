@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スクリプトの配置モード | TurboWarp Plus Editor 操作提案</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.85 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;color:#192942;background:#f6f8fc;--blue:#254ec1;--rule:#d5dfec}
+body{margin:0}main,header{max-width:1110px;margin:auto;padding:0 24px}header{display:flex;justify-content:space-between;align-items:center;padding-block:17px;border-bottom:1px solid var(--rule);font-size:.88rem;font-weight:700}
+header span{color:var(--blue)}main{padding-bottom:70px}h1,h2,h3{line-height:1.45;letter-spacing:.01em;margin:0;text-wrap:balance}h1{font-size:clamp(1.6rem,3.7vw,2.65rem);margin-top:32px}h2{font-size:1.45rem;margin:40px 0 12px}h3{font-size:1.08rem}
+p{margin:.5em 0 1em}a{color:var(--blue);text-underline-offset:.22em}strong{font-weight:720}nav{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:20px 0 24px}nav a{font-size:.94rem;font-weight:650}nav a:first-child{border-radius:9px;background:var(--blue);color:white;text-decoration:none;padding:10px 19px}
+.lead{max-width:54em;font-size:1.08rem;color:#304565}
+.pair{background:white;padding:16px;border:1px solid var(--rule);border-radius:14px;box-shadow:0 8px 24px #162e5310}
+.pair input{position:absolute;opacity:0}.pair label{display:inline-block;padding:6px 14px;font-size:.9rem;font-weight:650;cursor:pointer;border-radius:7px;color:#415670;margin-right:4px}
+.pair input:checked+label{background:#e6eeff;color:#153da6}.pair input:focus-visible+label{outline:3px solid #235bc5}
+figure{margin:12px 0 0;display:none}#a:checked~.a,#b:checked~.b,#calls:checked~.calls,#sends:checked~.sends,#callers:checked~.callers,#senders:checked~.senders{display:block}img{display:block;width:100%;height:auto;border:1px solid var(--rule);border-radius:6px}
+figcaption{color:#364d6c;font-size:.94rem;margin-top:12px}ol{padding-left:1.65em}li{margin-bottom:10px;padding-left:5px}li::marker{font-weight:bold;color:var(--blue)}
+table{border-collapse:collapse;width:100%;font-size:.96rem}th,td{border-bottom:1px solid var(--rule);vertical-align:top;text-align:left;padding:11px 10px}th:first-child{width:29%}th{font-weight:650}
+kbd{background:white;border:1px solid #c3cfe1;padding:1px 6px;border-radius:5px;font:inherit;font-size:.9em}
+.note{border-left:4px solid #426ce0;padding:9px 18px;margin:16px 0;background:#eaf0fc}footer{font-size:.86rem;color:#475d78;margin-top:36px;border-top:1px solid var(--rule);padding-top:16px}
+@media(max-width:580px){main,header{padding-inline:14px}.pair{padding:8px}.pair label{font-size:.82rem;padding:5px 8px}nav{gap:12px}table{font-size:.88rem}th,td{padding:9px 4px}th:first-child{width:32%}}
+@media print{body{background:white}nav,.pair input,.pair label{display:none}figure{display:block;break-inside:avoid}img{max-height:42vh;object-fit:contain}tr,h2{break-inside:avoid}h2{break-after:avoid}.pair{box-shadow:none}}
+</style>
+<header>TurboWarp Plus Editor <span>操作提案　/　ローカル試作</span></header>
+<main>
+<h1>いつものコード領域で、配置を整える</h1>
+<p class="lead">「コード」から配置モードに入り、動いているスクリプトをつかんで、残したい位置に置きます。別のダイアログは開きません。作品の座標が変わるのは、最後に「再配置する」を押したときです。</p>
+<nav><a id="demo" data-demo="layout-demo.sb3" href="layout-demo.sb3" target="_blank" rel="noopener">見本作品で試す ↗</a><a href="layout-demo.sb3" download>見本の .sb3 を保存</a><a href="#steps">試し方を読む ↓</a><a href="#selection">選択操作を比べる ↓</a><a href="#relations">右クリックでたどる ↓</a><a href="#sources">呼び出し元・送信元を探す ↓</a></nav>
+<div class="pair" role="group" aria-label="配置前後の画面を切り替える">
+<input type="radio" name="shot" id="a"><label for="a">① 対象を選んだとき</label>
+<input type="radio" name="shot" id="b" checked><label for="b">② ドラッグで固定した後</label>
+<figure class="a"><a href="inline-selection.png"><img width="1440" height="900" src="inline-selection.png" alt="選択した4件の青枠とメッセージの矢印。スペースキーのスクリプトは灰色の破線枠。"></a>
+<figcaption>緑の旗から「スタート」「動かす」「ゴール」と続く4件を選択。左下のスペースキーのスクリプトは対象外です。</figcaption></figure>
+<figure class="b"><a href="inline-paused.png"><img width="1440" height="900" src="inline-paused.png" alt="コード領域の上端に再開と選択操作、下端に配置モードと確定操作。動かすを受け取るスクリプトに緑の枠と固定の表示。"></a>
+<figcaption>「動かす」を受け取るスクリプトを下へドラッグして固定し、一時停止したところです。ほかの3件は固定位置に合わせて動きます。画像を開くと原寸で確認できます。</figcaption></figure>
+</div>
+<h2 id="steps">見本で試す操作</h2>
+<ol>
+<li>「見本作品で試す」を開き、ボールのコードで<strong>「コード」→「スクリプトを動かしながら配置する…」</strong>を選びます。「配置どおりに表示」で使用できます。見切れる場合は「全体表示」を押します。</li>
+<li>「選択を解除」を押し、緑の旗で始まるスクリプトをクリックします。<strong>「つながる相手を追加」を3回</strong>押すと、直接つながる相手が一段ずつ加わり、下に「5件中4件を選択」と出ます。全選択からスペースキーのスクリプトを1回クリックして外しても同じです。</li>
+<li><strong>「自動配置を開始」</strong>を押し、「動かす を受け取ったとき」を少し下にドラッグして離します。緑の枠と「◆ 固定」が付きます。動きが止まってからでもドラッグできます。</li>
+<li>「一時停止」で確認し、必要なら「再開」します。固定したものをクリックすると、その場で固定を解除できます。</li>
+<li>まず <kbd>Esc</kbd> で終了し、元の配置を確認します。次は<strong>「再配置する」</strong>で反映してみてください。「元に戻す」1回で、選んだ全件が元の位置に戻ります。</li>
+</ol>
+<h2 id="selection">通常編集と配置モードでの選択</h2>
+<p>現在のローカル試作での操作です。Mac では Ctrl を ⌘、Alt を Option と読み替えてください。通常編集で範囲を絞ってから配置モードに入ると、その選択を引き継げます。</p>
+<table><thead><tr><th>したいこと</th><th>通常編集（配置どおりに表示）</th><th>配置モード（試作）</th></tr></thead><tbody>
+<tr><th>1件を追加・除外</th><td>Ctrl＋クリックで切り替えます。選択済みなら除外されます。</td><td>修飾キーなしでクリックします。固定中のものは、最初のクリックで固定を解除します。</td></tr>
+<tr><th>縮小時にハットを読む</th><td colspan="2">表示倍率が75%以下のとき、Shift を押しながらスクリプトにポインターを重ねると、その1件のハットブロックだけが100%の大きさになります。途中のブロックに重ねても同じです。Shift を離すかポインターを外すと元に戻ります。</td></tr>
+<tr><th>スクリプト全体を移動</th><td>Shift＋ブロックのドラッグ。繰り返しの中からでも、先頭からつながったまま動きます。つかんだスクリプトが未選択でも、選択中の全件が一緒に動きます。元の選択は変わりません。</td><td>Shift＋ブロックのドラッグで、そのスクリプトと選択中の全件をまとめて移動・固定します。つかんだスクリプトが未選択なら選択に加わります。確定までは作品に反映されません。</td></tr>
+<tr><th>矩形で追加</th><td>Shift＋背景ドラッグ。矩形に外接枠が触れたスクリプトを、現在の選択に追加します。</td><td>Shift＋背景ドラッグで矩形に触れたスクリプトを追加します。Shift なしでは表示が移動します。</td></tr>
+<tr><th>矩形で除外</th><td>Shift＋Alt＋背景ドラッグ。すでに選んでいるものだけを除外します。</td><td>Shift＋Alt＋背景ドラッグで選択から外します。外したものは元の位置に戻ります。</td></tr>
+<tr><th>選択をすべて解除</th><td>背景をクリック、または Esc。背景のドラッグでは解除されません。</td><td>「選択を解除」を押します。背景クリックは選択を保ちます。Esc は配置モードをキャンセルします。</td></tr>
+</tbody></table>
+<p><strong>Shift＋ドラッグは開始位置で決まります。</strong> 背景からブロックの上までドラッグしても矩形選択のままです。たとえば A と B を選択し、C の途中のブロックを Shift＋ドラッグすると、3件の間隔を保ったまま移動できます。A から始めた場合は A と B の2件だけが動きます。</p>
+<p>通常編集では、Ctrl＋背景ドラッグによる矩形選択と Ctrl＋Shift＋クリックによる除外専用操作は割り当てられていません。</p>
+<h2 id="relations">右クリックで関数やメッセージをたどる</h2>
+<p>通常編集でスクリプトのどのブロックを右クリックしても、そのスクリプト全体の呼び出しと送信を調べられます。一覧の番号は上からの出現順です。</p>
+<nav><a data-demo="relations-demo.sb3" href="relations-demo.sb3" target="_blank" rel="noopener">関数とメッセージの見本で試す ↗</a><a href="relations-demo.sb3" download>見本の .sb3 を保存</a></nav>
+<div class="pair" role="group" aria-label="右クリックメニューの画面を切り替える">
+<input type="radio" name="relations" id="calls" checked><label for="calls">関数呼び出し一覧</label>
+<input type="radio" name="relations" id="sends"><label for="sends">メッセージ送信一覧</label>
+<figure class="calls"><a href="relations-menu.png"><img src="relations-menu.png" width="1440" height="900" alt="3番目の呼び出し「一歩進む」から開ける3つの操作"></a><figcaption>緑の旗のスクリプトでは「一歩進む」が2回呼び出されています。2番と3番はそれぞれ別の呼び出し箇所へ移動します。定義を選択に追加するときは1件です。</figcaption></figure>
+<figure class="sends"><a href="receivers-menu.png"><img src="receivers-menu.png" width="1440" height="900" alt="スタートの送信箇所と、ステージ、ボールの各受信先を表示するメニュー"></a><figcaption>「スタート」の受信先はステージとボールです。どちらにも移動できます。ボールのコードを開いているとき、選択にはボールの受信スクリプトだけが加わります。</figcaption></figure>
+</div>
+<ol>
+<li>ボールの緑の旗を Ctrl＋クリック（Mac は ⌘＋クリック）して、スクリプトを1件選びます。</li>
+<li>同じスクリプトを右クリックし、「関数呼び出し一覧」の末尾の<strong>「このスクリプトが利用する関数定義すべてを選択に追加」</strong>を選びます。定義2件が加わります。</li>
+<li>もう一度右クリックし、「メッセージ送信一覧」の末尾の<strong>「このスクリプトが送信するメッセージ受信スクリプトをすべて選択に追加」</strong>を選びます。受信2件が加わり、合計5件です。</li>
+<li>緑の旗を Shift＋ドラッグすると5件が一緒に移動します。受信スクリプトからさらに送信される「ゴール」の受信先は、この選択には含まれません。</li>
+</ol>
+<p>実行時に名前が決まる場合も、呼び出し箇所や送信箇所へ移動できます。特定できない定義や受信先は選択に加わりません。別のスプライトやステージを表示すると元の選択は解除されます。</p>
+<h2 id="sources">関数定義やメッセージ受信から、呼び出し元・送信元を探す</h2>
+<p>通常編集で関数定義やメッセージ受信のスクリプトを右クリックします。途中のブロックでも同じ一覧を開けます。呼び出し元や送信元を特定できた場合に、その一覧が表示されます。</p>
+<nav><a data-demo="relations-demo.sb3" href="relations-demo.sb3" target="_blank" rel="noopener">呼び出し元と送信元を見本で探す ↗</a></nav>
+<div class="pair" role="group" aria-label="呼び出し元と送信元の画面を切り替える">
+<input type="radio" name="sources" id="callers" checked><label for="callers">関数の呼び出し元一覧</label>
+<input type="radio" name="sources" id="senders"><label for="senders">メッセージの送信元一覧</label>
+<figure class="callers"><a href="caller-list.png"><img src="caller-list.png" width="1440" height="900" alt="関数の呼び出し元一覧と緑の旗にある2か所のジャンプ先"></a><figcaption>「一歩進む」は緑の旗から2回、スペースキーから1回呼ばれます。ジャンプ先は計3か所、選択に加わるスクリプトは2件です。</figcaption></figure>
+<figure class="senders"><a href="sender-list.png"><img src="sender-list.png" width="1440" height="900" alt="メッセージの送信元一覧からステージの送信箇所へ移動する操作"></a><figcaption>「動かす」の送信元はボールに2件、ステージに1件あります。ステージの送信元にはジャンプできます。ボールの選択に加わるのはボールの2件です。</figcaption></figure>
+</div>
+<ol>
+<li>ボールの「定義 一歩進む」の下にある「20 歩動かす」を右クリックします。<strong>「関数の呼び出し元一覧」</strong>で「緑の旗が押されたとき」を開き、「呼び出し箇所を表示 2」を選ぶと、2回目の呼び出しに移動します。</li>
+<li>定義側から同じ一覧を開き、末尾の<strong>「この関数の呼び出し元をすべて選択に追加」</strong>を選びます。緑の旗とスペースキーのスクリプトが選ばれます。Esc で解除できます。</li>
+<li>「動かす を受け取ったとき」を右クリックし、<strong>「メッセージの送信元一覧」</strong>を開きます。送信元ごとに移動や選択への追加ができます。末尾の<strong>「このメッセージの送信元をすべて選択に追加」</strong>でボールの送信元をまとめて選べます。</li>
+</ol>
+<p>選択は追加式です。呼び出し元と定義を一緒に動かしたい場合は、定義を先に Ctrl＋クリック（Mac は ⌘＋クリック）してから呼び出し元を追加し、Shift＋ドラッグします。別のスプライトやステージへ移動すると元の選択は解除されます。</p>
+<h2>配置中の操作のルール</h2>
+<p>通常の編集と配置モードで、同じドラッグの意味が変わります。配置中は上下に専用バーを表示し、左下に「配置モード」と選択数・固定数を常に示します。スクリプトはつながったブロック全体で1件です。</p>
+<table><thead><tr><th>操作・表示</th><th>試作での動作</th></tr></thead><tbody>
+<tr><th>モードに入る</th><td>通常画面での複数選択を引き継ぎます。事前選択がなければ全件を選択します。自動配置は開始ボタンを押すまで動きません。</td></tr>
+<tr><th>クリック</th><td>青枠が対象、薄い破線枠が対象外です。対象から外すと元の位置に戻ります。選択を変更すると自動配置が止まるため、再度開始します。</td></tr>
+<tr><th>ドラッグと固定</th><td>Shift なしでドラッグすると、選択中の1件だけを移動して固定します。個々のブロックの実行や切り離しは行いません。固定中の1回目のクリックは固定解除、2回目は選択解除です。</td></tr>
+<tr><th>矢印</th><td>呼び出し元から定義、メッセージの送信側から受信側、参照元から参照先を示します。相手を追加する場合は、矢印の両方向をたどれます。対象は現在のスプライトまたはステージ内です。</td></tr>
+<tr><th>表示を動かす</th><td>背景のドラッグで移動、ホイールまたは「−」「＋」で拡大縮小します。「全体表示」で全件を見渡せます。これらの操作は作品の座標を変えません。</td></tr>
+<tr><th>キーボード</th><td>スクリプトにフォーカスして <kbd>Enter</kbd> またはスペースで選択を切り替えます。選択中は矢印キーで8単位、<kbd>Shift</kbd> を併用すると32単位ずつ動かして固定できます。</td></tr>
+<tr><th>赤枠が出たとき</th><td>他のスクリプトや独立コメントとの重なりを解消するまで確定できません。赤枠のスクリプトを離すか、固定を解除して配置を再開します。</td></tr>
+<tr><th>コードが変わったとき</th><td>古い配置の適用を止めます。「再計算する」は現在の作品を読み直し、試行中の移動と固定を破棄します。スプライトを切り替えると配置モードを終了します。</td></tr>
+<tr><th>操作を終える</th><td>「再配置する」で位置をまとめて反映し、付属コメントも一緒に移動します。「キャンセル」または <kbd>Esc</kbd> で試行を破棄します。固定は今回の配置中だけ有効です。</td></tr>
+</tbody></table>
+<h2>次に検討したい変更</h2>
+<div class="note"><strong>メニュー名を「スクリプトの配置モード」にし、確定ボタンを「配置を適用」にする案を推奨します。</strong> 入るときに操作方法が切り替わること、終了時に表示中の位置が採用されることを示します。画面例と試作には現在の名称を残しています。</div>
+<p>初回の使いやすさを確かめるポイントは、選択を変えた後の再開に迷わないか、固定の解除方法が伝わるか、狭い分割パネルでも確定とキャンセルが見つかるかの3点です。再計算で手作業が消えることは、実行前にも明示する案です。</p>
+<footer>試作の範囲　/　現在のコード領域に一時的な配置用の表示を重ね、通常編集と操作を分けています。配置モードのままブロックの接続や値を編集する機能はありません。通常の「呼び出しやメッセージに沿って並べる…」は従来どおりダイアログで開きます。見本作品は Plus Editor のボールのデモをもとに作成しました。</footer>
+</main>
+<script>
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+    for (const link of document.querySelectorAll('a[data-demo]')) {
+        const editor = new URL('../editor.html', location.href);
+        editor.searchParams.set('lang', 'ja');
+        editor.searchParams.set('project_url', new URL(link.dataset.demo, location.href));
+        link.href = editor.href;
+    }
+}
+</script>
+</html>

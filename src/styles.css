@@ -665,6 +665,16 @@
     }
 }
 
+/* Blockly reserves 7em for accelerators, including in menus that have none. */
+.blocklyWidgetDiv .blocklyContextMenu .goog-menuitem:not(:has(.goog-menuitem-accel)) {
+    padding-inline-end: 2em;
+}
+
+.blocklyWidgetDiv .blocklyContextMenu .goog-menuitem.tw-menu-divider {
+    border-top: 1px solid var(--sa-contextmenu-border, var(--ui-black-transparent, color-mix(in srgb, currentColor 20%, transparent)));
+    padding-top: 3px;
+}
+
 .tw-script-view-menu-arrow {
     display: inline-block;
     inline-size: 0.4em;
@@ -682,8 +692,20 @@
 
 .blocklyWidgetDiv .tw-script-view-submenu {
     position: fixed;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     max-inline-size: 100vw;
     max-block-size: 100vh;
+}
+
+.blocklyWidgetDiv .tw-script-view-submenu[data-submenu-side] {
+    box-sizing: border-box;
+    inline-size: max-content;
+}
+
+.blocklyWidgetDiv .tw-script-view-submenu[data-submenu-side] .goog-menuitem {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .tw-script-view-surface {
@@ -1073,10 +1095,18 @@
     position: relative;
 }
 
+/* The hat and its inputs are siblings of the body. Keep the native SVG transforms and hit targets. */
+:is(.blocklyBlockCanvas, .blocklyBlockDragSurface, .tw-live-canvas) [data-tw-plus-placement="hat"]
+    > :not([data-tw-plus-placement="body"], [data-tw-plus-folded-mark]) {
+    scale: var(--tw-plus-hat-scale);
+    transform-origin: var(--tw-plus-hat-origin);
+}
+
 /* Scripts selected together in the free layout (script-selection.ts). */
-.blocklyBlockCanvas .tw-plus-script-selected {
-    filter: drop-shadow(0 0 1.5px var(--tw-plus-script-selection, #4c97ff))
-        drop-shadow(0 0 3px var(--tw-plus-script-selection, #4c97ff));
+/* Separate the blue ring from motion blocks with a visible gap. */
+:is(.blocklyBlockCanvas, .blocklyBlockDragSurface) .tw-plus-script-selected {
+    outline: var(--tw-plus-selection-width, 4px) solid var(--tw-plus-script-selection, #126bff);
+    outline-offset: var(--tw-plus-selection-width, 4px);
 }
 
 .tw-plus-script-marquee {
@@ -2108,58 +2138,72 @@
     margin-inline: 0.25rem;
 }
 
-/* Interactive layout keeps real block SVGs in a zoomable preview, separate from Blockly input. */
-.tw-live-layout .tw-plus-dialog__body,
+/* Keep the workspace grid, stage and sprite tabs in place while arranging. */
+.blocklySvg[data-arranging-scripts] :is(.blocklyBlockCanvas, .blocklyBubbleCanvas, .blocklyScrollbarVertical,
+    .blocklyScrollbarHorizontal, .blocklyZoom, [data-script-relation-layer]),
+.injectionDiv:has(> .tw-live-layout) > :is(.blocklyFlyout, .blocklyFlyoutScrollbar, [data-workspace-minimap]) {
+    visibility: hidden;
+}
+.tw-live-layout {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    color: var(--text-primary, #35435b);
+    font: 600 12px/1.35 "Helvetica Neue", Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    container-type: inline-size;
+}
 .tw-live-preview {
     display: flex;
     flex-direction: column;
-    min-block-size: 0;
-}
-.tw-live-layout .tw-script-layout-explanation {
-    font-size: .94rem;
-    line-height: 1.5;
-    margin: 0 0 .8rem;
-}
-.tw-live-preview {
+    min-height: 0;
     flex: 1;
-    min-height: 16rem;
+    outline: none;
 }
-.tw-live-tools {
+.tw-live-tools, .tw-live-bar {
     display: flex;
-    gap: .45rem;
+    gap: 5px;
+    align-items: center;
     flex-wrap: wrap;
-    margin-bottom: .75rem;
-}
-.tw-live-tools button,
-.tw-live-layout .tw-script-layout-status button {
-    color: inherit;
     background: var(--ui-white, #fff);
+    padding: 7px 9px;
+    border-block: 1px solid var(--ui-black-transparent, #94a3b858);
+}
+.tw-live-layout button {
     font: inherit;
-    font-size: .87rem;
-    font-weight: 600;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: .4rem;
-    padding: .45rem .72rem;
+    white-space: nowrap;
+    border-radius: 6px;
+    padding: 6px 9px;
+    color: inherit;
+    border: 1px solid var(--ui-black-transparent, #94a3b875);
+    background: var(--ui-white, #fff);
     cursor: pointer;
 }
-.tw-live-tools button:first-child {
+.tw-live-tools button:first-child, .tw-live-bar button:last-child {
     color: white;
-    background: #365bc3;
-    border-color: #365bc3;
-    min-width: 8rem;
+    background: #345fc5;
+    border-color: #345fc5;
 }
-.tw-live-tools button:nth-last-child(3) { margin-inline-start: auto; }
-.tw-live-tools button:disabled { opacity: .45; cursor: default; }
-.tw-live-tools button:enabled:hover { box-shadow: 0 0 0 2px #709aff85; }
+.tw-live-tools button:nth-last-child(3), .tw-live-bar button:first-of-type { margin-inline-start: auto; }
+.tw-live-bar [role=status] { color: inherit; margin: 0; }
+.tw-live-mode { color: #345fc5; background: #ebf1ff; padding: 6px 8px; border-radius: 6px; }
+.tw-live-hint { font-weight: 400; opacity: .85; }
+.tw-live-layout button:disabled { opacity: .47; cursor: default; }
+.tw-live-layout button:enabled:hover { box-shadow: 0 0 0 2px #709aff85; }
+@container (width < 920px) {
+    .tw-live-hint { display: none; }
+    .tw-live-layout button { padding: 5px 7px; }
+}
+@container (width < 490px) {
+    .tw-live-bar [role=status] { flex-basis: 100%; }
+    .tw-live-tools, .tw-live-bar { gap: 3px; padding: 4px; }
+}
 .tw-live-canvas {
     flex: 1;
     position: relative;
-    min-height: 11rem;
-    background-color: var(--ui-primary, #f5f8ff);
-    background-image: radial-gradient(#8497bb4a 1px, transparent 1px);
-    background-size: 18px 18px;
-    border: 1px solid var(--ui-black-transparent, #80808070);
-    border-radius: .65rem;
+    min-height: 0;
     overflow: hidden;
 }
 .tw-live-canvas > svg {
@@ -2171,18 +2215,21 @@
 }
 .tw-live-canvas [data-live-script] { cursor: grab; }
 .tw-live-canvas [data-live-script] * { pointer-events: none !important; }
+.tw-live-canvas [data-live-script] [data-tw-plus-placement="hat"] > .blocklyPath {
+    pointer-events: visiblePainted !important;
+}
 .tw-live-canvas [data-live-script] > rect {
     fill: var(--ui-white, white);
-    stroke: #4275de;
-    stroke-width: 2;
+    stroke: var(--tw-plus-script-selection, #126bff);
+    stroke-width: 4;
     pointer-events: all !important;
 }
 .tw-live-canvas [data-live-script][aria-pressed="false"] { opacity: .46; cursor: pointer; }
-.tw-live-canvas [data-live-script][aria-pressed="false"] > rect { stroke: #8892a5; stroke-dasharray: 6 4; }
-.tw-live-canvas [data-live-script][data-pinned] > rect { stroke: #02856d; stroke-width: 3; }
+.tw-live-canvas [data-live-script][aria-pressed="false"] > rect { stroke: #8892a5; stroke-width: 2; stroke-dasharray: 6 4; }
+.tw-live-canvas [data-live-script][data-pinned] > rect { stroke: #02856d; stroke-width: 4; }
 .tw-live-canvas [data-live-script] > text { fill: var(--text-primary, #026653); }
 .tw-live-canvas [data-live-script][data-overlap] > rect { stroke: #db4040; stroke-width: 4; }
-.tw-live-canvas [data-live-script]:is(:hover,:focus-visible) > rect { stroke-width: 4; }
+.tw-live-canvas [data-live-script]:is(:hover,:focus-visible) > rect { stroke-width: 5; }
 .tw-live-note {
     color: #453913;
     background: #fff3b8;
