@@ -61,6 +61,20 @@ const addStyles = (doc: Document) => {
             if (category) toolbox.setSelectedItem(category);
         },
         setDetached() {},
+        mirror: {
+            blocks: Blockly, workspace,
+            categories, groups: () => groups.current(), order: () => order,
+            // The first category is always open.
+            applied: () => ({pinned: new Set([categories()[0].id_]), folders: new Set(), sizes: new Map(), separatorsBefore: []}),
+            contents: (category: any) => [].concat(category.getContents()),
+            layoutMatches(flyout: any, contents: any[], gaps: number[], _query: string, _label: string, layout: Function) {
+                layout.call(flyout, contents, gaps);
+            },
+            locale: () => 'en',
+            listen: () => () => {},
+            onDragExit() {},
+            subscribe: () => () => {}
+        },
         editor: {
             groups: () => categories().map((category: any) => ({id: category.id_, name: category.name_, blocks: ['a block']})),
             layouts: () => layouts,

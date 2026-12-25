@@ -45,6 +45,13 @@ export interface KeptOpenFlyoutsOptions {
      * a child palette a list is in, which can then be placed again to stay in reach.
      */
     arrange?(): void;
+    /** Called with each list made, before it shows its blocks, and before it is removed. */
+    prepare?(flyout: any): void;
+    release?(flyout: any): void;
+    /** Where a list was put in its container, or null once it is removed. */
+    placed?(id: string, rect: {left: number; top: number; width: number; height: number} | null): void;
+    /** How much larger the lists' blocks are than usual, which widens a measured list as well. */
+    zoom?(): number;
     /** The narrowest and widest a list may be when it is measured. */
     minWidth?: number;
     maxWidth?: number;
@@ -61,17 +68,39 @@ interface Entry {
 
 const gap = 8;
 
+let clips = 0;
+/**
+ * Scratch Blocks gives the clip path of every flyout the same ID, so a list would be cut to the shape of the first one
+ * in the page, and disappear while that one is hidden. Gives a list a clip path of its own.
+ */
+export function ownClipPath(svg: SVGSVGElement) {
+    const clip = svg.querySelector('clipPath');
+    if (!clip?.id) return;
+    const clipped = svg.querySelector(`[clip-path="url(#${clip.id})"]`);
+    clip.id = `${clip.id}-${++clips}`;
+    clipped?.setAttribute('clip-path', `url(#${clip.id})`);
+}
+
 export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace, size,
-    arrange, minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
+    arrange, prepare, release, placed, zoom, minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
     const entries = new Map<string, Entry>();
     let laying = false;
 
     const contentHeight = (flyout: any) => {
         try {
             const box = flyout.workspace_.getBlocksBoundingBox();
-            return box.y + box.height + flyout.MARGIN * 2;
+            return (box.y + box.height) * (flyout.workspace_.scale ?? 1) + flyout.MARGIN * 2;
         } catch {
             return 200;
+        }
+    };
+    /** The width of the drawn blocks and headings, with room for the scrollbar; nothing while they are not drawn. */
+    const contentWidth = (flyout: any) => {
+        try {
+            const box = flyout.workspace_.getCanvas().getBBox();
+            return Math.ceil((box.x + box.width) * flyout.workspace_.scale + (flyout.MARGIN ?? 12) + 8);
+        } catch {
+            return 0;
         }
     };
     const place = (entry: Entry) => {
@@ -94,6 +123,7 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         svg.style.display = '';
         flyout.scrollbar_?.setOrigin(left, top);
         flyout.scrollbar_?.resize();
+        placed?.(category.id_, {left, top, width: entry.width, height});
     };
     /** Widens each kept-open icon's place to its list, then puts every list under its icon. */
     const layout = () => {
@@ -101,10 +131,9 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         laying = true;
         try {
             for (const entry of entries.values()) {
-                // The flyout measured its blocks when it was shown.
-                const measured = Math.ceil((entry.flyout.width_ || minWidth) + (entry.flyout.MARGIN ?? 8));
                 const set = size?.(entry.category)?.width;
-                entry.width = set ?? Math.min(maxWidth, Math.max(minWidth, measured));
+                const times = zoom?.() ?? 1;
+                entry.width = set ?? Math.min(maxWidth * times, Math.max(minWidth, contentWidth(entry.flyout)));
                 // The icon keeps its own width and leads its list; the space after it makes room for the list.
                 // offsetWidth leaves the margin out, so the margin is not taken away to measure: the menu would narrow
                 // for a moment, and the browser would pull a menu scrolled to its end back by that much.
@@ -127,6 +156,8 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         if (!entry) return;
         entries.delete(id);
         entry.anchor.style.removeProperty('margin-inline-end');
+        release?.(entry.flyout);
+        placed?.(id, null);
         entry.flyout.dispose();
         entry.svg.remove();
     };
@@ -137,9 +168,11 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         });
         const svg: SVGSVGElement = flyout.createDom('svg');
         svg.classList.add('tw-kept-open-flyout');
+        ownClipPath(svg);
         svg.setAttribute('data-kept-open-flyout', category.id_);
         panel.parentNode!.insertBefore(svg, panel);
         flyout.init(workspace);
+        prepare?.(flyout);
         flyout.isDragTowardWorkspace = isDragTowardWorkspace;
         const entry: Entry = {category, anchor, below, flyout, svg, width: minWidth};
         // Its scrollbar goes at the edge of its own width, not of the palette's flyout.

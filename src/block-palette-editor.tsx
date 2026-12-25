@@ -35,6 +35,16 @@ export interface PaletteSourceGroup {
     blocks: readonly string[];
 }
 
+/** The parts from top to bottom (`stack`) or from left to right (`columns`), and the share of each part in both. */
+export interface PaletteEditorArrangement {
+    direction: 'stack' | 'columns';
+    sizes: Record<'stack' | 'columns', [number, number, number]>;
+}
+
+export const defaultArrangement: PaletteEditorArrangement = {
+    direction: 'stack', sizes: {stack: [0.18, 0.26, 0.56], columns: [0.24, 0.3, 0.46]}
+};
+
 export interface BlockPaletteEditorProps {
     locale?: string;
     /** Whether the palette is laid out in a row, which lays the editor's panels out in rows too. */
@@ -48,25 +58,27 @@ export interface BlockPaletteEditorProps {
      * and it follows an `initial` that changes.
      */
     onChange?(saved: SavedPaletteLayouts): void;
-    /** In a panel, whether the two upper parts are open at first. They open when this becomes true. */
+    /** In a panel, whether the two parts that arrange the palettes are shown, or only the palette to use. */
     editing?: boolean;
-    /** Told when the first of the upper parts opens, or the last of them closes. */
+    /** The switch for `editing` was pressed. */
     onEditing?(editing: boolean): void;
-    /** Draws the finished palette in place of the preview, where there is little room. */
-    renderResult?(): React.ReactNode;
+    /** Draws the palette to use in place of the preview. `onSize` keeps the size of a list that is always open. */
+    renderResult?(onSize: (id: string, size: {width: number; height: number}) => void): React.ReactNode;
+    /** How the parts of a panel are laid out at first, and what is told when that changes. */
+    arrangement?: PaletteEditorArrangement;
+    onArrangement?(arrangement: PaletteEditorArrangement): void;
     /** Goes back by one change, or nothing while there is none, with the button beside the block groups. */
     onUndo?: (() => void) | null;
     /** What an extension says that it is for. Without an answer its blocks tell it. */
     describeExtension?(id: string): Promise<string | undefined>;
-    /** Draws the blocks of a group that can be used, instead of their text. Nothing while there are none to use. */
-    renderBlocks?(id: string): React.ReactNode;
     /** Closes the editor, keeping the changes, and opens the host's screen that manages the project's extension set. */
     onManageExtensions?(saved: SavedPaletteLayouts): void;
 }
 
 const messages = {
     en: {
-        title: 'Block palette editor', source: 'Block groups', layouts: 'Palettes', preview: 'Preview', result: 'Your palette', resultNote: 'Drag a block into the code to use it.',
+        title: 'Block palette editor', source: 'Available groups', chosen: 'Groups to use', layouts: 'Palettes', preview: 'Block palette',
+        edit: 'Edit', stack: 'Vertical layout', columns: 'Horizontal layout', resizeParts: 'Resize the parts',
         undo: 'Undo the last change',
         describe: (name: string, blocks: readonly string[]) => blocks.length ? `Blocks of “${name}”, such as ${blocks.join(', ')}.` : `Blocks of “${name}”.`,
         newLayout: (n: number) => `Palette ${n}`, addTab: 'Add a palette', editLabel: 'Edit label…', editTabLabel: 'Edit label',
@@ -87,7 +99,8 @@ const messages = {
         pin: 'Keep this window open', unpin: 'Let this window close', resizeWindow: 'Drag to resize this window'
     },
     ja: {
-        title: 'ブロックパレットエディタ', source: 'ブロックグループ', layouts: 'パレット', preview: 'プレビュー', result: 'できあがり', resultNote: 'コードへドラッグして使えます。',
+        title: 'ブロックパレットエディタ', source: '使用可能なグループ', chosen: '使用するグループ', layouts: 'パレット', preview: 'ブロックパレット',
+        edit: '編集', stack: '垂直レイアウト', columns: '水平レイアウト', resizeParts: '段の大きさを変える',
         undo: '変更を元に戻す',
         describe: (name: string, blocks: readonly string[]) => blocks.length ?
             `「${name}」のブロックです。たとえば「${blocks.join('」「')}」があります。` : `「${name}」のブロックです。`,
@@ -102,7 +115,7 @@ const messages = {
         emptyFolder: 'ここへブロックグループやフォルダをドロップ', manageExtensions: '機能拡張セットの管理', label: 'ラベル', resize: 'ドラッグで大きさを変える',
         omitted: {missing: 'パレットには出ません：見つかりません',
             empty: 'パレットには出ません：フォルダが空です', separator: 'パレットには出ません：区切る相手がありません'} as Record<PaletteLayoutOmission, string>,
-        savedAs: '保存すると、このプレビューがブロックパレットになります。', keptOpen: '開いたままのブロック',
+        savedAs: '保存すると、この形のブロックパレットになります。', keptOpen: '開いたままのブロック',
         defaultName: '標準', duplicate: '複製', copyName: (name: string) => `${name} のコピー`,
         defaultNote: 'この「標準」パレットでは、1番目のパネルのすべてのブロックグループを、その順番で並べています。この「標準」パレットは固定されていて、変えることはできません。新しいパレットを作成することで、独自のブロックグループの組み合わせ・並べ方のパレットを作成することができます。タブは右クリックして複製することができます。',
         defaultNoteShort: '「標準」パレットは変えられません。右の＋で、自分のパレットを作ります。',
@@ -175,6 +188,7 @@ interface Prompt {
 
 interface EditorState {
     saved: SavedPaletteLayouts;
+    direction: PaletteEditorArrangement['direction'];
     sizes: [number, number, number];
     popover: {id: string; x: number; y: number} | null;
     menu: Menu | null;
@@ -266,10 +280,12 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         super(props);
         const saved = withDefaultLayout(props.initial && structuredClone(props.initial),
             (isJapanese(props.locale) ? messages.ja : messages.en).defaultName);
+        const arrangement = props.arrangement ?? defaultArrangement;
         this.state = {
-            saved, sizes: props.onChange ? [0.18, 0.26, 0.56] : [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
+            saved, direction: props.onChange ? arrangement.direction : props.horizontal ? 'stack' : 'columns',
+            sizes: props.onChange ? arrangement.sizes[arrangement.direction] : [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
             openFolders: new Set(), dial: false, drag: null, mounts: new Map(),
-            folded: {source: props.editing === false, layouts: props.editing === false},
+            folded: {source: false, layouts: false},
             hint: null, descriptions: new Map()
         };
     }
@@ -435,9 +451,6 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         this.disposers.push(() => host.ownerDocument.removeEventListener('keydown', keys, true));
     }
     componentDidUpdate(previous: BlockPaletteEditorProps) {
-        if (this.props.editing && !previous.editing && this.state.folded.source && this.state.folded.layouts) {
-            this.setState({folded: {source: false, layouts: false}});
-        }
         // In a panel the layouts also change elsewhere, such as by choosing another code tab or opening a project.
         if (this.props.onChange && this.props.initial !== previous.initial) {
             const saved = withDefaultLayout(this.props.initial && structuredClone(this.props.initial), this.text.defaultName);
@@ -632,32 +645,61 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         return item.label || this.group(item.ref)?.name || item.ref;
     }
 
+    /* The arrangement of the parts. */
+
+    get direction() {
+        return this.state.direction;
+    }
+    private arrangement: PaletteEditorArrangement = this.props.arrangement ?? defaultArrangement;
+    arrange(change: Partial<Pick<EditorState, 'direction' | 'sizes'>>) {
+        const direction = change.direction ?? this.state.direction;
+        const sizes = change.sizes ?? this.arrangement.sizes[direction];
+        this.arrangement = {direction, sizes: {...this.arrangement.sizes, [direction]: sizes}};
+        this.setState({direction, sizes});
+        this.props.onArrangement?.(this.arrangement);
+    }
+    /** Moves the border between two open parts by a share of the whole. */
+    resized(from: readonly [number, number, number], first: number, second: number, delta: number) {
+        const pair = from[first] + from[second];
+        const least = Math.min(0.08, pair / 2);
+        const next = [...from] as [number, number, number];
+        next[first] = Math.min(pair - least, Math.max(least, from[first] + delta));
+        next[second] = pair - next[first];
+        return next;
+    }
+
     /* Splitters. */
 
-    startSplit(event: React.PointerEvent, index: 0 | 1) {
+    startSplit(event: React.PointerEvent<HTMLElement>, first: number, second: number) {
+        if (event.button !== 0) return;
         event.preventDefault();
         const root = this.root.current?.querySelector<HTMLElement>('.tw-bpe-panels');
         if (!root) return;
-        const doc = root.ownerDocument;
-        const rect = root.getBoundingClientRect();
-        const along = this.props.horizontal ? rect.height : rect.width;
-        const start = this.props.horizontal ? event.clientY : event.clientX;
-        const sizes = [...this.state.sizes] as [number, number, number];
-        const move = (moveEvent: PointerEvent) => {
-            const delta = ((this.props.horizontal ? moveEvent.clientY : moveEvent.clientX) - start) / Math.max(1, along);
-            const pair = sizes[index] + sizes[index + 1];
-            const first = Math.min(pair - 0.08, Math.max(0.08, sizes[index] + delta));
-            const next = [...sizes] as [number, number, number];
-            next[index] = first;
-            next[index + 1] = pair - first;
-            this.setState({sizes: next});
-        };
-        const up = () => {
-            doc.removeEventListener('pointermove', move);
-            doc.removeEventListener('pointerup', up);
-        };
-        doc.addEventListener('pointermove', move);
-        doc.addEventListener('pointerup', up);
+        const splitter = event.currentTarget;
+        const stacked = this.direction === 'stack';
+        const at = (pointer: {clientX: number; clientY: number}) => stacked ? pointer.clientY : pointer.clientX;
+        const start = at(event);
+        const from = this.state.sizes;
+        // The shares are of the space of the open parts; a closed one keeps the size of its heading.
+        const panes = Array.from(root.children).filter(pane => pane.matches('.tw-bpe-pane:not([data-folded])'));
+        const space = panes.reduce((sum, pane) => sum + (stacked ? pane.clientHeight : pane.clientWidth), 0);
+        const shares = from.reduce((sum, size, index) => sum + (this.isFolded(index) ? 0 : size), 0);
+        const events = new AbortController();
+        const {signal} = events;
+        splitter.setPointerCapture?.(event.pointerId);
+        splitter.addEventListener('pointermove', (move: PointerEvent) => this.setState({
+            sizes: this.resized(from, first, second, (at(move) - start) / Math.max(1, space) * shares)
+        }), {signal});
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+            splitter.addEventListener(type, () => {
+                events.abort();
+                this.arrange({sizes: this.state.sizes});
+            }, {signal});
+        }
+    }
+    isFolded(index: number) {
+        const {source, layouts} = this.state.folded;
+        return index === 0 ? source : index === 1 && layouts;
     }
 
     /* What a group is for. */
@@ -708,7 +750,6 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     toggle(part: 'source' | 'layouts') {
         const folded = {...this.state.folded, [part]: !this.state.folded[part]};
         this.setState({folded, menu: null, popover: null, dial: false});
-        this.props.onEditing?.(!(folded.source && folded.layouts));
     }
     /** The heading of an upper part, which opens and closes it in a panel. */
     heading(part: 'source' | 'layouts', name: string) {
@@ -948,18 +989,43 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         const layout = this.view(this.active);
         const panel = Boolean(this.props.onChange);
         return (
-            <section className="tw-bpe-panel tw-bpe-preview" aria-label={panel ? text.result : text.preview}>
-                <h3 className="tw-bpe-panel-title">{panel ? text.result : text.preview}{layout && !panel ? ` — ${layout.name}` : ''}
+            <section className="tw-bpe-panel tw-bpe-preview" aria-label={text.preview}>
+                <h3 className="tw-bpe-panel-title">{text.preview}{layout && !panel ? ` — ${layout.name}` : ''}
                     {panel && <select aria-label={text.layouts} value={layout?.id} onChange={event => {
                         const {value} = event.currentTarget;
                         this.setLayouts(saved => ({...saved, active: value}));
                     }}>{this.layouts.map(({id, name}) => <option key={id} value={id}>{name}</option>)}</select>}
-                    <span className="tw-bpe-panel-note">{panel ? text.resultNote : text.savedAs}</span>
-                    </h3>
-                {this.props.renderResult ? <div className="tw-bpe-result">{this.props.renderResult()}</div> :
+                    {panel ? <>{this.props.editing !== false && <span className="tw-bpe-direction" role="group">
+                        {(['stack', 'columns'] as const).map(direction => <button key={direction} type="button"
+                            title={text[direction]} aria-label={text[direction]} aria-pressed={this.direction === direction}
+                            onClick={() => this.arrange({direction})}>
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+                                strokeWidth="1.4"><path d={direction === 'stack' ? 'M2 2.5h12v11H2zM2 6h12M2 9.7h12' :
+                                    'M2 2.5h12v11H2zM6 2.5v11M10 2.5v11'} /></svg>
+                        </button>)}
+                    </span>}
+                    <button type="button" role="switch" className="tw-bpe-edit" title={text.edit} aria-label={text.edit}
+                        aria-checked={this.props.editing !== false}
+                        onClick={() => this.props.onEditing?.(this.props.editing === false)}>
+                        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+                            strokeWidth="1.4" strokeLinejoin="round"><path d="M2.5 13.5l.8-3.4 7.6-7.6 2.6 2.6-7.6 7.6zM9.3 4.1l2.6 2.6" /></svg>
+                    </button></> : <span className="tw-bpe-panel-note">{text.savedAs}</span>}
+                </h3>
+                {this.props.renderResult ? <div className="tw-bpe-result">{this.props.renderResult((id, size) => {
+                    const find = (items: readonly PaletteLayoutItem[]): string | undefined => {
+                        for (const item of items) {
+                            if ('ref' in item && item.ref === id) return item.key;
+                            const inner = 'items' in item ? find(item.items) : undefined;
+                            if (inner) return inner;
+                        }
+                        return undefined;
+                    };
+                    const key = layout && find(layout.items);
+                    if (key) this.updateLayout(layout.id, current => setLayoutWindow(current, key, size));
+                })}</div> :
                 <div className="tw-bpe-preview-canvas">
                     <PalettePreview layout={layout} groups={this.props.groups} horizontal={this.props.horizontal}
-                        text={text} label={item => this.itemLabel(item)} renderBlocks={this.props.renderBlocks}
+                        text={text} label={item => this.itemLabel(item)}
                         onWindow={(key, change) => layout && this.updateLayout(layout.id, current => setLayoutWindow(current, key, change))}
                         onMode={layout && !layout.builtin ? (key, mode) => this.changeItem(layout.id, key, {mode}) : undefined} />
                 </div>}
@@ -1105,12 +1171,24 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
 
     render() {
         const text = this.text;
-        const {horizontal, onCancel, onApply, onChange} = this.props;
+        const {onCancel, onApply, onChange} = this.props;
         const {sizes, drag, folded} = this.state;
-        const splitter = (index: 0 | 1) => (
-            <div className="tw-bpe-splitter" role="separator" aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-                onPointerDown={event => this.startSplit(event, index)} />
-        );
+        const stacked = this.direction === 'stack';
+        // The border after an open part moves between it and the next open one, past a closed part.
+        const using = onChange && this.props.editing === false;
+        const splitter = (first: 0 | 1) => {
+            if (this.isFolded(first)) return null;
+            const second = first === 0 && !this.isFolded(1) ? 1 : 2;
+            return <div className="tw-bpe-splitter" role="separator" tabIndex={0} title={text.resizeParts} aria-label={text.resizeParts}
+                aria-orientation={stacked ? 'horizontal' : 'vertical'}
+                onPointerDown={event => this.startSplit(event, first, second)}
+                onKeyDown={event => {
+                    const step = {[stacked ? 'ArrowUp' : 'ArrowLeft']: -0.03, [stacked ? 'ArrowDown' : 'ArrowRight']: 0.03}[event.key];
+                    if (!step) return;
+                    event.preventDefault();
+                    this.arrange({sizes: this.resized(sizes, first, second, step)});
+                }} />;
+        };
         // A tab of the workspace is the origin of what is fixed inside it, so a panel draws these in the page itself.
         const layer = <>
             {this.renderPopover()}
@@ -1125,7 +1203,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
             )}
         </>;
         return (
-            <div className="tw-bpe" ref={this.root} data-panel={onChange ? '' : undefined} data-orientation={horizontal ? 'horizontal' : 'vertical'}
+            <div className="tw-bpe" ref={this.root} data-panel={onChange ? '' : undefined} data-orientation={stacked ? 'horizontal' : 'vertical'}
                 data-dragging={drag ? 'true' : undefined}
                 onPointerDown={event => {
                     const target = event.target as HTMLElement;
@@ -1134,14 +1212,14 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                     if (this.state.dial && !target.closest('.tw-bpe-dial')) this.setState({dial: false});
                 }}>
                 <div className="tw-bpe-panels">
-                    <div className="tw-bpe-pane" data-folded={folded.source || undefined}
+                    <div className="tw-bpe-pane" hidden={using} data-folded={folded.source || undefined}
                         style={{flex: folded.source ? 'none' : `${sizes[0] * 100} 1 0`}}>{this.renderSource()}</div>
-                    {!folded.source && !folded.layouts && splitter(0)}
-                    <div className="tw-bpe-pane" data-folded={folded.layouts || undefined}
+                    {!using && splitter(0)}
+                    <div className="tw-bpe-pane" hidden={using} data-folded={folded.layouts || undefined}
                         style={{flex: folded.layouts ? 'none' : `${sizes[1] * 100} 1 0`}}>
-                        {onChange && <h3 className="tw-bpe-panel-title">{this.heading('layouts', text.layouts)}</h3>}
+                        {onChange && <h3 className="tw-bpe-panel-title">{this.heading('layouts', text.chosen)}</h3>}
                         {this.renderLayouts()}</div>
-                    {!folded.layouts && splitter(1)}
+                    {!using && splitter(1)}
                     <div className="tw-bpe-pane" style={{flex: `${sizes[2] * 100} 1 0`}}>{this.renderPreview()}</div>
                 </div>
                 {!onChange && <PlusDialogActions>
@@ -1244,7 +1322,7 @@ function PreviewWindow({className, state, pinned, onPin, text, onChange, childre
  * folders. A window's 📌 makes its item always open, as the grid's “Display” menu does, and its corner resizes it.
  * The palette's frame can be resized to see how it wraps.
  */
-export function PalettePreview({layout, groups, horizontal, text, label, onWindow, onMode, renderBlocks}: {
+export function PalettePreview({layout, groups, horizontal, text, label, onWindow, onMode}: {
     layout?: PaletteLayout;
     groups: readonly PaletteSourceGroup[];
     horizontal: boolean;
@@ -1253,7 +1331,6 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
     onWindow?(key: string, change: Partial<Record<keyof PaletteWindowState, unknown>>): void;
     /** Sets an item's display; without it, as for the default palette, the 📌 is not offered. */
     onMode?(key: string, mode: PaletteLayoutMode): void;
-    renderBlocks?(id: string): React.ReactNode;
 }) {
     // The windows opened by a click, outermost first: a folder's, then a group's inside it.
     const [opened, setOpened] = React.useState<string[]>([]);
@@ -1287,7 +1364,7 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
             pinned={item.mode === 'open'} onPin={pin(item)} text={text}
             onChange={onWindow && (change => onWindow(item.key, change))}>{content}</PreviewWindow>
     );
-    const blockList = (group: PaletteSourceGroup | undefined) => (group && renderBlocks?.(group.id)) || (group?.blocks ?? []).map((block, index) => (
+    const blockList = (group: PaletteSourceGroup | undefined) => (group?.blocks ?? []).map((block, index) => (
         <span key={index} className="tw-bpe-preview-block" style={{background: groupColor(group)}}>{block}</span>
     ));
     /** An icon that opens a drop-down window, open while chosen or while the item is always open. */

@@ -444,6 +444,105 @@
     display: none;
 }
 
+/* Beside each other, a closed part is as narrow as its heading, which runs down it. */
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane {
+    border-block-end: 0;
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane[data-folded] {
+    inline-size: 2.2rem;
+    border-inline-end: 1px solid var(--tw-bpe-line);
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane[data-folded] .tw-bpe-panel-title {
+    padding: 0.5rem 0.2rem;
+    writing-mode: vertical-rl;
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-source-end {
+    position: static;
+    padding: 0 0.75rem 0.4rem;
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-panel-title {
+    flex-wrap: wrap;
+    white-space: normal;
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-part-toggle {
+    text-align: start;
+}
+
+.tw-bpe[data-panel] .tw-bpe-splitter {
+    position: relative;
+    z-index: 1;
+    outline-offset: 1px;
+}
+
+/* The border is thin, and easy to catch. */
+.tw-bpe[data-panel] .tw-bpe-splitter::after {
+    position: absolute;
+    content: '';
+    inset: -4px;
+}
+
+.tw-bpe-pane[hidden] {
+    display: none;
+}
+
+.tw-bpe-direction {
+    display: flex;
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.tw-bpe-edit {
+    display: flex;
+    flex: none;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--tw-bpe-line);
+    border-radius: 0.35rem;
+    color: inherit;
+    background: var(--ui-white, #fff);
+    cursor: pointer;
+}
+
+.tw-bpe-edit:not(.tw-bpe-direction + *) {
+    margin-inline-start: auto;
+}
+
+.tw-bpe-edit[aria-checked="true"] {
+    color: #fff;
+    background: var(--tw-bpe-accent);
+}
+
+.tw-bpe-direction > button {
+    display: flex;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--tw-bpe-line);
+    color: inherit;
+    background: var(--ui-white, #fff);
+    cursor: pointer;
+}
+
+.tw-bpe-direction > button:first-child {
+    border-radius: 0.35rem 0 0 0.35rem;
+}
+
+.tw-bpe-direction > button:last-child {
+    border-inline-start: 0;
+    border-radius: 0 0.35rem 0.35rem 0;
+}
+
+.tw-bpe-direction > button[aria-pressed="true"] {
+    color: #fff;
+    background: var(--tw-bpe-accent);
+}
+
+.tw-palette-editor-panel[data-short] .tw-bpe-direction {
+    display: none;
+}
+
 /* What opens over a panel, drawn in the page itself. */
 .tw-bpe.tw-bpe-layer {
     display: contents;
@@ -473,33 +572,59 @@
     resize: none;
 }
 
-.tw-live-blocks {
+/* The palette of the code once more, in the last part of the editor. The rules follow the horizontal palette's. */
+.tw-palette-zoomed {
+    block-size: 100%;
+}
+
+.tw-palette-mirror {
+    touch-action: none;
+    position: relative;
+    isolation: isolate;
+    block-size: 100%;
+    overflow: hidden;
+    background: var(--ui-secondary, #f9f9f9);
+}
+
+.tw-palette-mirror__menu {
+    position: absolute;
+    z-index: 40;
+    inset: 0 0 auto;
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    touch-action: pan-y;
-    user-select: none;
-    -webkit-touch-callout: none;
+    align-items: center;
+    overflow: auto hidden;
+    touch-action: pan-x;
+    scrollbar-width: thin;
+    background: var(--ui-primary, #fff);
+    border-block-end: 1px solid var(--ui-black-transparent, #d9d9d9);
 }
 
-.tw-live-blocks > button {
-    flex: none;
-    padding: 3px 4px;
-    border: 0;
-    border-radius: 5px;
-    color: inherit;
-    background: transparent;
-    font: inherit;
-    cursor: grab;
+.tw-palette-mirror__menu .scratchCategoryMenu {
+    display: flex;
+    flex: 1 0 auto;
+    inline-size: max-content;
 }
 
-.tw-live-blocks > button:hover {
-    background: var(--ui-black-transparent, #dce1ea);
+.tw-palette-mirror__menu .scratchCategoryMenuItem {
+    padding-inline: 0.65rem;
+    white-space: nowrap;
 }
 
-.tw-live-blocks svg {
-    display: block;
+.tw-palette-mirror__list.blocklyFlyout {
+    z-index: 29;
+    filter: drop-shadow(0 3px 6px rgb(0 0 0 / 25%));
+}
+
+.tw-palette-mirror__list .blocklyFlyoutBackground {
+    fill-opacity: 1;
+}
+
+.tw-palette-mirror__list > .blocklyWorkspace {
+    translate: 0 36px;
+}
+
+.tw-palette-mirror__scrollbar.blocklyFlyoutScrollbar {
+    z-index: 31;
 }
 
 /* Reordering palette categories. */
@@ -2287,7 +2412,7 @@
     min-height: 5.5rem;
 }
 
-.blocklyToolboxDiv [data-palette-always-open] .scratchCategoryItemBubble {
+:is(.blocklyToolboxDiv, .tw-palette-mirror__menu) [data-palette-always-open] .scratchCategoryItemBubble {
     box-shadow: 0 0 0 2px #fff, 0 0 0 3px currentColor;
 }
 

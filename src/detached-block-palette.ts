@@ -4,6 +4,7 @@ import Palette from './detached-block-palette-view.tsx';
 import PaletteEditorPanel from './palette-editor-panel.tsx';
 import type {PaletteSourceGroup} from './block-palette-editor.tsx';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
+import type {PaletteMirrorPort} from './palette-mirror.ts';
 import type {PaletteGroups, PaletteGroupsOrder} from './palette-category-groups.ts';
 
 type Point = {x: number; y: number};
@@ -40,6 +41,8 @@ export type PaletteSource = {
     read(id: string): PaletteItem[];
     subscribe(refresh: () => void): () => void;
     setDetached(detached: boolean): void;
+    /** The palette's parts, to show it once more in the same window. */
+    mirror?: PaletteMirrorPort;
     /** What the block palette editor needs to arrange the palettes of this code. */
     editor?: PaletteEditorPort;
     /** While set, a block of the code dropped on this element is deleted, as on the palette in the code. */
@@ -237,7 +240,7 @@ function registerDetachedBlockPalette(workspace: object, source: PaletteSource) 
     };
 }
 
-export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, categories, grouping, show, setDetached, editor, borrow}: {
+export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, categories, grouping, show, setDetached, editor, mirror, borrow}: {
     blocks: any;
     workspace: any;
     flyout: any;
@@ -249,6 +252,7 @@ export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, ca
     show(id: string): void;
     setDetached(detached: boolean): void;
     editor?: PaletteEditorPort;
+    mirror?: PaletteMirrorPort;
     /** Lets `read` use the flyout of the code's own palette, then puts back what it showed. */
     borrow?<T>(read: () => T): T;
 }) {
@@ -275,7 +279,7 @@ export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, ca
     };
     const unmark = () => area?.removeAttribute('data-palette-deleting');
     const disconnect = registerDetachedBlockPalette(workspace, {
-        surface, categories, grouping, setDetached, editor,
+        surface, categories, grouping, setDetached, editor, mirror,
         setDropArea(element) {
             unmark();
             area = element;

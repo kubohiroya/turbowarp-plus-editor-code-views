@@ -1,6 +1,10 @@
 import React from 'react';
-import {BlockPaletteEditor} from './block-palette-editor.tsx';
-import Palette, {EmptyPalette, LiveBlocks} from './detached-block-palette-view.tsx';
+import {BlockPaletteEditor, defaultArrangement} from './block-palette-editor.tsx';
+import type {PaletteEditorArrangement} from './block-palette-editor.tsx';
+import {attachPaletteMirror} from './palette-mirror.ts';
+import {attachPaletteZoom, paletteZoom} from './palette-zoom.ts';
+import type {PaletteMirrorPort} from './palette-mirror.ts';
+import Palette, {EmptyPalette, panelScale} from './detached-block-palette-view.tsx';
 import type {PaletteItem, PaletteSource} from './detached-block-palette.ts';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
 
@@ -18,6 +22,82 @@ interface PanelProps {
     endDrag(): void;
 }
 
+const storageKey = 'tw-plus-palette-editor-arrangement';
+
+function readArrangement(): PaletteEditorArrangement {
+    try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
+        const share = (value: unknown): value is [number, number, number] => Array.isArray(value) && value.length === 3 &&
+            value.every(size => typeof size === 'number' && size > 0 && size < 1);
+        const {stack, columns} = saved.sizes ?? {};
+        return {direction: saved.direction === 'columns' ? 'columns' : 'stack', sizes: {
+            stack: share(stack) ? stack : defaultArrangement.sizes.stack,
+            columns: share(columns) ? columns : defaultArrangement.sizes.columns
+        }};
+    } catch {
+        return defaultArrangement;
+    }
+}
+
+function keepArrangement(arrangement: PaletteEditorArrangement) {
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(arrangement));
+    } catch {
+        // It lasts while the panel does.
+    }
+}
+
+const zoomKey = 'tw-plus-palette-editor-zoom';
+
+function readZoom() {
+    try {
+        const saved = Number(localStorage.getItem(zoomKey));
+        return saved >= paletteZoom.min && saved <= paletteZoom.max ? saved : 1;
+    } catch {
+        return 1;
+    }
+}
+
+/** What shows the palette to use, whose blocks the wheel and a pinch zoom. */
+function Zoomed({workspace, children}: {workspace?: {cancelCurrentGesture(): void}; children(zoom: number): React.ReactNode}) {
+    const ref = React.useRef<HTMLDivElement>(null);
+    const [zoom, setZoom] = React.useState(readZoom);
+    const current = React.useRef(zoom);
+    React.useLayoutEffect(() => attachPaletteZoom(ref.current!, {
+        zoom: () => current.current,
+        change(next) {
+            current.current = next;
+            setZoom(next);
+            try {
+                localStorage.setItem(zoomKey, String(next));
+            } catch {
+                // It lasts while the panel does.
+            }
+        },
+        scrolls: target => Boolean(target.closest('.blocklyFlyout, .blocklyFlyoutScrollbar, .tw-palette-mirror__menu, ' +
+            '.tw-palette-group-popup, .tw-detached-palette')),
+        pinching: () => workspace?.cancelCurrentGesture()
+    }), [workspace]);
+    return <div ref={ref} className="tw-palette-zoomed">{children(zoom)}</div>;
+}
+
+/** The palette of the code once more, made of the same parts. */
+function Mirror({port, zoom, onSize}: {port: PaletteMirrorPort; zoom: number; onSize(id: string, size: {width: number; height: number}): void}) {
+    const ref = React.useRef<HTMLDivElement>(null);
+    const sized = React.useRef(onSize);
+    sized.current = onSize;
+    const mirror = React.useRef<ReturnType<typeof attachPaletteMirror>>();
+    React.useLayoutEffect(() => {
+        const attached = mirror.current = attachPaletteMirror(ref.current!, port, {zoom, onSize: (id, size) => sized.current(id, size)});
+        return () => {
+            mirror.current = undefined;
+            attached.dispose();
+        };
+    }, [port]);
+    React.useLayoutEffect(() => mirror.current?.zoom(zoom), [zoom]);
+    return <div ref={ref} className="tw-palette-mirror" />;
+}
+
 /** The block palette editor as a panel. Every change takes effect at once, and can be undone. */
 export default function PaletteEditorPanel({source, ...props}: PanelProps) {
     const {locale} = props;
@@ -29,7 +109,7 @@ export default function PaletteEditorPanel({source, ...props}: PanelProps) {
 
 function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, endDrag}: PanelProps & {source: PaletteSource}) {
     const editor = source.editor!;
-    const [revision, refresh] = React.useReducer((value: number) => value + 1, 0);
+    const [, refresh] = React.useReducer((value: number) => value + 1, 0);
     React.useLayoutEffect(() => source.subscribe(refresh), [source]);
     const root = React.useRef<HTMLDivElement>(null);
     const [short, setShort] = React.useState(false);
@@ -75,31 +155,21 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
         refresh();
     };
 
-    // The blocks are drawn from the code's own list, once for each group and state of the code.
-    const cache = React.useRef({revision: -1, items: new Map<string, PaletteItem[]>()});
-    if (cache.current.revision !== revision) cache.current = {revision, items: new Map()};
-    const [, drawBlocks] = React.useReducer((value: number) => value + 1, 0);
-    const wanted = React.useRef(new Set<string>());
+    const [arranged] = React.useState(readArrangement);
+    // Scratch Blocks drags a block only within a window. In another one the blocks are pictures the browser drags.
+    const [sameWindow, setSameWindow] = React.useState(true);
     React.useLayoutEffect(() => {
-        if (!wanted.current.size) return;
-        for (const id of wanted.current) cache.current.items.set(id, source.read(id));
-        wanted.current.clear();
-        drawBlocks();
-    });
-    const renderBlocks = (id: string) => {
-        const items = cache.current.items.get(id);
-        if (!items) wanted.current.add(id);
-        // The heading is on the group already.
-        const blocks = items?.filter(item => item.insert);
-        return blocks?.length ? <LiveBlocks source={source} items={blocks} startDrag={startDrag} endDrag={endDrag} /> : null;
-    };
-
+        setSameWindow(root.current?.ownerDocument === source.surface.ownerDocument);
+    }, [source]);
     const groups = editor.groups().map(group => ({...group, ...(!group.iconURI && {glyph: categoryIcons[group.id]})}));
     return <div ref={root} className="tw-palette-editor-panel" data-short={short || undefined}>
         <BlockPaletteEditor locale={locale} horizontal groups={groups} describeExtension={editor.describeExtension} initial={saved} editing={editing} onEditing={onEditing}
-            onChange={change} renderBlocks={renderBlocks} onUndo={undo.current.length ? back : null}
-            renderResult={short ? () => <Palette source={source} locale={locale} categoryIcons={categoryIcons} panel
-                startDrag={startDrag} endDrag={endDrag} /> : undefined}
+            onChange={change} onUndo={undo.current.length ? back : null}
+            arrangement={arranged} onArrangement={keepArrangement}
+            renderResult={onSize => <Zoomed workspace={source.mirror?.workspace}>{zoom =>
+                source.mirror && sameWindow && !short ? <Mirror port={source.mirror} zoom={zoom} onSize={onSize} /> :
+                    <Palette source={source} locale={locale} categoryIcons={categoryIcons} panel scale={panelScale * zoom}
+                        startDrag={startDrag} endDrag={endDrag} />}</Zoomed>}
             onManageExtensions={editor.manageExtensions && (() => {
                 // The library belongs to the code, which can be in another window.
                 source.surface.ownerDocument.defaultView!.focus();

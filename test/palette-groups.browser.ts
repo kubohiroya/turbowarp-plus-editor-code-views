@@ -202,15 +202,38 @@ test('the block palette editor in a panel makes a palette, whose blocks are drag
     await panel.locator('[data-group-id="motion"]').focus();
     await page.keyboard.press('Enter');
 
-    // The upper parts close to their headings one by one.
-    const groups = panel.getByRole('button', {name: 'Block groups'});
-    await groups.click();
-    assert.equal(await groups.getAttribute('aria-expanded'), 'false');
+    // The parts for editing close to their headings one by one, and both go away while the switch is off.
+    const available = panel.getByRole('button', {name: 'Available groups'});
+    const used = panel.getByRole('button', {name: 'Groups to use'});
+    await available.click();
+    assert.equal(await available.getAttribute('aria-expanded'), 'false');
     assert.ok(await panel.locator('[data-group-id="motion"]').isHidden());
-    await panel.getByRole('button', {name: 'Palettes'}).click();
+    await panel.getByRole('switch', {name: 'Edit'}).click();
+    await used.waitFor({state: 'hidden'});
+    assert.ok(await available.isHidden());
 
-    await panel.locator('.tw-bpe-preview-button').first().click();
-    const source = await box(panel.locator('.tw-live-blocks button svg').first());
+    // The palette is drawn as the one in the code, also while that one is hidden.
+    await page.evaluate(() => { document.getElementById('workspace')!.style.visibility = 'hidden'; });
+    const list = panel.locator('.tw-kept-open-flyout');
+    const block = list.locator('.blocklyBlockCanvas > .blocklyDraggable').first();
+    const clip = await list.evaluate(svg => {
+        const url = svg.querySelector('[clip-path]')!.getAttribute('clip-path')!;
+        return svg.contains(document.querySelector(url.slice(4, -1)));
+    });
+    assert.ok(clip, 'a list is cut to its own shape');
+    await page.evaluate(() => { document.getElementById('workspace')!.style.visibility = ''; });
+
+    // The wheel zooms with Ctrl, and scrolls the list without.
+    const usual = await box(block);
+    await page.mouse.move(usual.x + 10, usual.y + 10);
+    await page.mouse.wheel(0, -100);
+    assert.equal((await box(block)).height, usual.height);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await page.waitForTimeout(100);
+    const source = await box(block);
+    assert.ok(source.height > usual.height * 1.3, 'larger blocks');
     const drag = async (from: {x: number; y: number}, to: {x: number; y: number}) => {
         await page.mouse.move(from.x, from.y);
         await page.mouse.down();

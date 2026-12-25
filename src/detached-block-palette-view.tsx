@@ -27,10 +27,11 @@ function LayoutIcon({path}: {path: string}) {
 
 const dragRadius = 5;
 /** The blocks in a panel are close to the size of those in the code. */
-const panelScale = 0.75;
+export const panelScale = 0.75;
 
 /** Start a drag of the code's own from a pressed preview. A touch along the scrolling direction scrolls the list. */
-function attachBlockDrag(list: HTMLElement, itemOf: (button: Element) => PaletteItem | undefined, scrollsAcross: () => boolean) {
+function attachBlockDrag(list: HTMLElement, itemOf: (button: Element) => PaletteItem | undefined, scrollsAcross: () => boolean,
+    scale: () => number) {
     const doc = list.ownerDocument;
     let press: {down: MouseEvent | TouchEvent; item: PaletteItem; x: number; y: number; grab: {x: number; y: number}} | undefined;
     const at = (event: MouseEvent | TouchEvent) => 'changedTouches' in event ? event.changedTouches[0] : event;
@@ -43,7 +44,7 @@ function attachBlockDrag(list: HTMLElement, itemOf: (button: Element) => Palette
         if (!item?.drag || item.disabled || !preview) return;
         const {clientX: x, clientY: y} = at(event);
         const {left, top} = preview.getBoundingClientRect();
-        press = {down: event, item, x, y, grab: {x: (x - left) / panelScale, y: (y - top) / panelScale}};
+        press = {down: event, item, x, y, grab: {x: (x - left) / scale(), y: (y - top) / scale()}};
     };
     const move = (event: MouseEvent | TouchEvent) => {
         if (!press) return;
@@ -68,31 +69,6 @@ function attachBlockDrag(list: HTMLElement, itemOf: (button: Element) => Palette
     return () => events.abort();
 }
 
-/** The blocks of one category, as large as in the panel, to be dragged into the code or added with a press. */
-export function LiveBlocks({source, items, startDrag, endDrag}: Pick<PaletteProps, 'startDrag' | 'endDrag'> & {
-    source: PaletteSource;
-    items: readonly PaletteItem[];
-}) {
-    const ref = React.useRef<HTMLSpanElement>(null);
-    const shown = React.useRef(items);
-    shown.current = items;
-    const [sameDocument, setSameDocument] = React.useState(false);
-    React.useLayoutEffect(() => {
-        const list = ref.current;
-        const same = list.ownerDocument === source.surface.ownerDocument;
-        setSameDocument(same);
-        return same ? attachBlockDrag(list, button => shown.current[Number(button.getAttribute('data-item'))], () => false) :
-            undefined;
-    }, [source]);
-    return <span ref={ref} className="tw-live-blocks">
-        {items.map((item, index) => item.insert ? <button key={index} type="button" data-item={index} aria-label={item.label}
-            title={item.label} disabled={item.disabled} draggable={Boolean(item.preview && !item.disabled && !sameDocument)}
-            onDragStart={event => startDrag(item, event.dataTransfer)} onDragEnd={endDrag} onClick={() => item.insert()}>
-            {item.preview ? <BlockPreview svg={item.preview} scale={panelScale} /> : item.label}
-        </button> : <span key={index}>{item.label}</span>)}
-    </span>;
-}
-
 /** The palette while no code is on screen, such as beside a costume. */
 export function EmptyPalette({locale}: {locale: string}) {
     return <p className="tw-detached-palette__empty">{/^ja(?:-|$)/i.test(locale) ?
@@ -105,12 +81,14 @@ type PaletteProps = {
     categoryIcons: Readonly<Record<string, string>>;
     /** Shown inside a panel, which has a frame and a layout menu of its own. */
     panel?: boolean;
+    /** The size of the blocks in a panel. */
+    scale?: number;
     close?(): void;
     startDrag(item: PaletteItem, data: DataTransfer): void;
     endDrag(): void;
 };
 
-export default function Palette({source, locale, categoryIcons, panel = false, close, startDrag, endDrag}: PaletteProps) {
+export default function Palette({source, locale, categoryIcons, panel = false, scale = panelScale, close, startDrag, endDrag}: PaletteProps) {
     const ja = /^ja(?:-|$)/i.test(locale);
     const [vertical, setVertical] = React.useState(false);
     const [categoryId, setCategory] = React.useState('');
@@ -124,6 +102,8 @@ export default function Palette({source, locale, categoryIcons, panel = false, c
 
     const root = React.useRef<HTMLElement>(null);
     const blockList = React.useRef<HTMLDivElement>(null);
+    const shownScale = React.useRef(scale);
+    shownScale.current = scale;
     const shownItems = React.useRef(items);
     shownItems.current = items;
     // A low panel, such as the sheet at the bottom of a phone, has the categories above one row of blocks.
@@ -142,7 +122,7 @@ export default function Palette({source, locale, categoryIcons, panel = false, c
         setSameDocument(same);
         if (!same) return;
         return attachBlockDrag(blocks, button => shownItems.current[Number(button.getAttribute('data-item'))],
-            () => layout.current);
+            () => layout.current, () => shownScale.current);
     }, [source, panel]);
 
     // The editor's groups open in child palettes here too, and pinning one shows its members in this list.
@@ -228,7 +208,7 @@ export default function Palette({source, locale, categoryIcons, panel = false, c
                     title={item.label} disabled={item.disabled} draggable={Boolean(item.preview && !item.disabled && !sameDocument)}
                     onDragStart={event => startDrag(item, event.dataTransfer)} onDragEnd={endDrag}
                     onClick={() => item.insert()}>
-                    {item.preview ? <BlockPreview svg={item.preview} scale={panel ? panelScale : 1} /> : item.label}
+                    {item.preview ? <BlockPreview svg={item.preview} scale={panel ? scale : 1} /> : item.label}
                 </button> : <span key={index}>{item.label}</span>)}
             </div>
         </div>
