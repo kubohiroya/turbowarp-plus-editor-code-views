@@ -81,7 +81,7 @@ function createGhost(root: SVGElement) {
     picture.classList.remove('blocklySelected', 'blocklyDragging');
     picture.dataset.blockDragGhost = '';
     picture.setAttribute('aria-hidden', 'true');
-    picture.style.opacity = '0.6';
+    picture.style.opacity = '0.8';
     picture.style.pointerEvents = 'none';
     let shown = picture;
     return {
