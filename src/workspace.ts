@@ -385,6 +385,9 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
         setLockedScript(hat, value);
         vm.runtime.emitProjectChanged();
         safePaint();
+        if (freeLayout() && isLockedScript(vmBlock(id)) === value) {
+            layoutAction(workspace.getInjectionDiv(), value ? 'lock' : 'unlock', [id]);
+        }
     }
 
     /**

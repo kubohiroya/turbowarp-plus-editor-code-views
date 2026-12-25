@@ -185,3 +185,25 @@ test('the lock survives a reload of the workspace and shows in Japanese', async 
         assert.equal(state.mark, true);
     } finally {await page.close();}
 });
+
+test('a practice pane reports each lock change once with the affected hat', async () => {
+    const page = await open();
+    try {
+        const actions = await page.evaluate(async () => {
+            const {workspace, flush} = (globalThis as any).syncFixture;
+            const pane = workspace.getInjectionDiv();
+            const events: unknown[] = [];
+            pane.setAttribute('data-tw-layout-practice', 'lock');
+            pane.addEventListener('tw-plus-layout-action', (e: CustomEvent) => events.push(e.detail));
+            const change = (label: string) => (globalThis as any).menuTexts('start').find(item => item.text === label).callback;
+            const lock = change('Lock Changes to This Script');
+            lock();
+            lock();
+            await flush();
+            pane.setAttribute('data-tw-layout-practice', 'unlock');
+            change('Unlock Changes to This Script')();
+            return events;
+        });
+        assert.deepEqual(actions, [{action: 'lock', ids: ['start']}, {action: 'unlock', ids: ['start']}]);
+    } finally {await page.close();}
+});
