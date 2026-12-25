@@ -375,7 +375,10 @@ test('deleting a used function definition with other scripts is rolled back as a
         assert.deepEqual(await fixture(page, 'fixture.actions'), []);
         await notice.getByRole('button', {name: 'OK', exact: true}).click();
         await expect(notice).toHaveCount(0);
-        assert.deepEqual(await fixture(page, 'fixture.actions'), [{action: 'deleteBlocked', ids: ['a', 'definition']}]);
+        // The dialog leaves the accessibility tree before the browser dispatches close.
+        await expect.poll(() => fixture(page, 'fixture.actions')).toEqual([
+            {action: 'deleteBlocked', ids: ['a', 'definition']}
+        ]);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
