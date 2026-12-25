@@ -358,3 +358,39 @@ test('without nesting, the toolbox shows the groups with blocks at the top level
     filterToolboxTree(tree, new Set(['kami', 'kami/library', 'kami/assetcache', 'kami/asyncinput']), catalog);
     assert.deepEqual([...tree.children].map(category => category.getAttribute('id')), ['kami', 'kami/assetcache', 'kami/asyncinput']);
 });
+
+test('an item of the ▼ menu opens the choices of a setting beside it, one at a time', () => {
+    const {document} = new JSDOM('<div id="menu"></div>').window;
+    const menu = document.querySelector<HTMLElement>('#menu')!;
+    const chosen: string[] = [];
+    const attached = attachPaletteMenuButton(menu, () => 'en', () => [
+        {label: 'Palette', items: ['A', 'B'].map(label => ({label, checked: label === 'A', onSelect: () => { chosen.push(label); }}))},
+        {label: 'Layout', items: [{label: 'Vertical', checked: true}]},
+        {label: 'Edit', onSelect: () => { chosen.push('edit'); }}
+    ]);
+    attached.button.click();
+    const item = (label: string) => [...document.querySelectorAll<HTMLElement>('.tw-palette-menu button')].find(entry => entry.textContent === label)!;
+    const shown = (label: string) => !item(label).closest('[hidden]');
+    assert.equal(shown('A'), false);
+    item('Palette').click();
+    assert.ok(shown('A'));
+    assert.equal(item('A').getAttribute('aria-checked'), 'true');
+    item('Layout').click();
+    assert.equal(shown('A'), false);
+    assert.ok(shown('Vertical'));
+    const key = (name: string) => document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', {key: name}));
+    item('Layout').focus();
+    key('ArrowLeft');
+    key('ArrowUp');
+    assert.equal(document.activeElement, item('Palette'), 'the choices of the other item are not in between');
+    key('ArrowRight');
+    assert.equal(document.activeElement, item('A'));
+    key('ArrowLeft');
+    assert.equal(document.activeElement, item('Palette'));
+    assert.equal(shown('A'), false);
+    item('Palette').click();
+    item('B').click();
+    assert.deepEqual(chosen, ['B']);
+    assert.equal(document.querySelector('.tw-palette-menu'), null);
+    attached.dispose();
+});
