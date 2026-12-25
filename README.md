@@ -63,6 +63,10 @@ The items this package adds to a block's context menu name what they act on in `
 
 `attachCodeWorkspace` installs it. Import `attachScriptSelection` from `@kubohiroya/turbowarp-plus-editor-code-views/script-selection` to use it on its own.
 
+## Copying to another code view
+
+When another sprite's code is shown in a panel beside this one or in its own window, drag a block there and release it to copy its whole script. The original stays where it is. While the pointer is over the other code, a translucent picture shows the script that will be copied, where it will be placed. Press Escape to cancel.
+
 ## Scrolling by dragging
 
 In the code area a drag can scroll the view even when it starts on a block, like the hand tool in Adobe's apps and Figma. Shift+drag on the background still selects a rectangle.
