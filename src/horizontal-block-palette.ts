@@ -788,7 +788,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             const japanese = isJapaneseLocale(locale);
             const saved = withDefaultLayout(shownLayouts(inCodeArea()), japanese ? '標準' : 'Standard');
             return [
-                {label: japanese ? 'ブロックパレットを選ぶ' : 'Choose a block palette', items: saved.layouts.map(({id, name}) => ({
+                {label: japanese ? 'ブロックパレットを切り替える' : 'Switch the block palette', items: saved.layouts.map(({id, name}) => ({
                     label: name, checked: id === saved.active, onSelect: () => keepLayouts({...saved, active: id})
                 }))},
                 {label: japanese ? 'レイアウト' : 'Layout', items: [false, true].map(next => ({
