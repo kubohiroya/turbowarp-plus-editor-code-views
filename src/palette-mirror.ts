@@ -209,7 +209,7 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
             mark();
             kept.sync();
         },
-        inside: node => !!(node as Element | null)?.closest?.('.tw-kept-open-flyout')
+        inside: node => !!(node as Element | null)?.closest?.('.tw-kept-open-flyout, .tw-palette-dropdown-resize-handle')
     });
 
     // The corners that resize the lists that are always open.

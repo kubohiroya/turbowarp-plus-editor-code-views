@@ -1539,6 +1539,8 @@
     font-size: 0.7rem;
     line-height: 1.7;
     content: "▶";
+    /* Not a part of the name that is read out. */
+    content: "▶" / "";
 }
 
 .tw-palette-menu [aria-expanded="true"] {
@@ -1565,6 +1567,7 @@
 
 .tw-palette-menu[data-narrow] > [aria-expanded="true"]::after {
     content: "▼";
+    content: "▼" / "";
 }
 
 .tw-palette-menu.tw-palette-submenu[hidden] {
@@ -1579,6 +1582,7 @@
 
 .tw-palette-submenu > [aria-checked="true"]::before {
     content: "✓";
+    content: "✓" / "";
 }
 
 /* The block palette editor over the palette in the code, with some of the code beside it. */
