@@ -1,3 +1,4 @@
+import {layoutAction} from './layout-action.ts';
 import {alignInColumns} from './clean-up-comments.ts';
 import {arrangeScripts} from './script-layout.ts';
 import {paintScripts, readScripts, type LayoutWorkspace} from './script-layout-workspace.ts';
@@ -207,6 +208,9 @@ export function attachScriptView({
                         const before = relations.visibleKinds;
                         const next = {...before, [kind]: !before[kind]};
                         relations.setVisibility(next);
+                        if (relations.visibleKinds[kind] === next[kind]) {
+                            layoutAction(injection, next[kind] ? 'arrowsOn' : 'arrowsOff', [kind]);
+                        }
                         onRelationVisibilityChange?.(next);
                     }
                 }))
