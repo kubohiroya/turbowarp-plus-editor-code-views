@@ -178,11 +178,39 @@ test('the detached palette opens groups in child palettes, below a column of cat
     await page.close();
 });
 
-test('a block dragged from a palette in a panel goes under the pointer, and back over the panel it is deleted', async () => {
+test('the block palette editor in a panel makes a palette, whose blocks are dragged into the code', async () => {
     const {page, errors} = await open();
+    await page.setViewportSize({width: 1200, height: 800});
     await page.evaluate(() => { (globalThis as any).palette.mount(); });
-    const preview = page.locator('#palette-panel .tw-detached-palette__blocks button svg').first();
+    const panel = page.locator('#palette-panel');
+    const saved = () => page.evaluate(() => (globalThis as any).palette.layouts());
     const blocks = () => page.evaluate(() => (globalThis as any).palette.blocks() as string[]);
+    const undo = panel.getByRole('button', {name: 'Undo the last change'});
+
+    // What a group is for shows while the pointer is over it.
+    await panel.locator('[data-group-id="motion"]').hover();
+    await page.locator('.tw-bpe-hint', {hasText: 'Moves the sprite'}).waitFor();
+
+    // Every change is saved at once and can be undone.
+    assert.ok(await undo.isDisabled());
+    await panel.getByRole('button', {name: 'Add a palette'}).click();
+    await panel.locator('[data-group-id="motion"]').focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual((await saved()).layouts.at(-1).items.map((item: any) => item.ref), ['motion']);
+    await undo.click();
+    assert.deepEqual((await saved()).layouts.at(-1).items, []);
+    await panel.locator('[data-group-id="motion"]').focus();
+    await page.keyboard.press('Enter');
+
+    // The upper parts close to their headings one by one.
+    const groups = panel.getByRole('button', {name: 'Block groups'});
+    await groups.click();
+    assert.equal(await groups.getAttribute('aria-expanded'), 'false');
+    assert.ok(await panel.locator('[data-group-id="motion"]').isHidden());
+    await panel.getByRole('button', {name: 'Palettes'}).click();
+
+    await panel.locator('.tw-bpe-preview-button').first().click();
+    const source = await box(panel.locator('.tw-live-blocks button svg').first());
     const drag = async (from: {x: number; y: number}, to: {x: number; y: number}) => {
         await page.mouse.move(from.x, from.y);
         await page.mouse.down();
@@ -191,18 +219,16 @@ test('a block dragged from a palette in a panel goes under the pointer, and back
         await page.mouse.up();
         await page.waitForTimeout(100);
     };
-    const source = await box(preview);
     const start = {x: source.x + 6, y: source.y + 8};
-    await drag(start, {x: 420, y: 300});
+    await drag(start, {x: 500, y: 300});
     assert.equal((await blocks()).length, 1);
-    const placed = await box(page.locator('.blocklyBlockCanvas .blocklyDraggable:visible').last());
-    assert.ok(placed.x <= 420 && placed.x + placed.width >= 420 && placed.y <= 300 && placed.y + placed.height >= 300,
-        'the block is under the pointer');
     await page.evaluate(() => (globalThis as any).palette.undo());
-    assert.deepEqual(await blocks(), [], 'one undo takes it away');
-    await drag(start, {x: 420, y: 300});
-    await drag({x: 420, y: 300}, {x: source.x + 20, y: source.y + 60});
-    assert.deepEqual(await blocks(), [], 'dropped on the palette');
+    assert.deepEqual(await blocks(), [], 'one undo takes the block away');
+    await drag(start, {x: 500, y: 300});
+    const placed = await page.evaluate(() => (globalThis as any).palette.place());
+    assert.ok(Math.abs(placed.x - 500) < 20 && Math.abs(placed.y - 300) < 20, 'the block is under the pointer');
+    await drag({x: placed.x + 6, y: placed.y + 8}, {x: source.x + 20, y: source.y + 60});
+    assert.deepEqual(await blocks(), [], 'dropped on the panel');
     assert.deepEqual(errors, []);
     await page.close();
 });

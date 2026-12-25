@@ -1,7 +1,6 @@
 import React from 'react';
 import {IconMenuButton} from '@kubohiroya/turbowarp-plus-editor-windows';
 import type {PaletteItem, PaletteSource} from './detached-block-palette.ts';
-import {blockPaletteEditorLabel} from './palette-category-visibility.ts';
 import {attachPaletteCategoryGroups} from './palette-category-groups.ts';
 import type {PaletteCategoryGroupsController, PaletteGroups} from './palette-category-groups.ts';
 
@@ -69,14 +68,39 @@ function attachBlockDrag(list: HTMLElement, itemOf: (button: Element) => Palette
     return () => events.abort();
 }
 
+/** The blocks of one category, as large as in the panel, to be dragged into the code or added with a press. */
+export function LiveBlocks({source, items, startDrag, endDrag}: Pick<PaletteProps, 'startDrag' | 'endDrag'> & {
+    source: PaletteSource;
+    items: readonly PaletteItem[];
+}) {
+    const ref = React.useRef<HTMLSpanElement>(null);
+    const shown = React.useRef(items);
+    shown.current = items;
+    const [sameDocument, setSameDocument] = React.useState(false);
+    React.useLayoutEffect(() => {
+        const list = ref.current;
+        const same = list.ownerDocument === source.surface.ownerDocument;
+        setSameDocument(same);
+        return same ? attachBlockDrag(list, button => shown.current[Number(button.getAttribute('data-item'))], () => false) :
+            undefined;
+    }, [source]);
+    return <span ref={ref} className="tw-live-blocks">
+        {items.map((item, index) => item.insert ? <button key={index} type="button" data-item={index} aria-label={item.label}
+            title={item.label} disabled={item.disabled} draggable={Boolean(item.preview && !item.disabled && !sameDocument)}
+            onDragStart={event => startDrag(item, event.dataTransfer)} onDragEnd={endDrag} onClick={() => item.insert()}>
+            {item.preview ? <BlockPreview svg={item.preview} scale={panelScale} /> : item.label}
+        </button> : <span key={index}>{item.label}</span>)}
+    </span>;
+}
+
 /** The palette while no code is on screen, such as beside a costume. */
-function EmptyPalette({locale}: {locale: string}) {
+export function EmptyPalette({locale}: {locale: string}) {
     return <p className="tw-detached-palette__empty">{/^ja(?:-|$)/i.test(locale) ?
         'コードを開くと、ここにブロックが並びます。' : 'Open a code area to list its blocks here.'}</p>;
 }
 
 type PaletteProps = {
-    source?: PaletteSource;
+    source: PaletteSource;
     locale: string;
     categoryIcons: Readonly<Record<string, string>>;
     /** Shown inside a panel, which has a frame and a layout menu of its own. */
@@ -86,13 +110,7 @@ type PaletteProps = {
     endDrag(): void;
 };
 
-export default function BlockPalette({source, ...props}: PaletteProps) {
-    return source ? <Palette source={source} {...props} /> : <EmptyPalette locale={props.locale} />;
-}
-
-function Palette({source, locale, categoryIcons, panel = false, close, startDrag, endDrag}: PaletteProps & {
-    source: PaletteSource;
-}) {
+export default function Palette({source, locale, categoryIcons, panel = false, close, startDrag, endDrag}: PaletteProps) {
     const ja = /^ja(?:-|$)/i.test(locale);
     const [vertical, setVertical] = React.useState(false);
     const [categoryId, setCategory] = React.useState('');
@@ -204,14 +222,6 @@ function Palette({source, locale, categoryIcons, panel = false, close, startDrag
                         </span>
                     </button></span>;
                 })}
-                {panel && source.customize && <span className="tw-detached-palette__category">
-                    <button type="button" className="tw-detached-palette__customize" title={blockPaletteEditorLabel(locale)}
-                        aria-label={blockPaletteEditorLabel(locale)} aria-haspopup="dialog" onClick={() => {
-                            // The dialog belongs to the code, which can be in another window.
-                            source.surface.ownerDocument.defaultView.focus();
-                            source.customize();
-                        }}>▼</button>
-                </span>}
             </div>
             <div ref={blockList} className="tw-detached-palette__blocks" role="group" aria-label={selected?.label}>
                 {items.map((item, index) => item.insert ? <button key={index} type="button" data-item={index} aria-label={item.label}

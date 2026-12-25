@@ -23,6 +23,10 @@ export interface PaletteSourceGroup {
     name: string;
     color?: string;
     iconURI?: string;
+    /** A white picture to draw on the group's color, as the palette in the code does. */
+    glyph?: string;
+    /** The ID of the extension the group comes from, if any. */
+    extensionId?: string;
     /** The name of the extension the group comes from, if any. */
     extensionName?: string;
     /** The group this one is nested in, which brings it along into a layout. */
@@ -37,15 +41,34 @@ export interface BlockPaletteEditorProps {
     horizontal: boolean;
     groups: readonly PaletteSourceGroup[];
     initial?: SavedPaletteLayouts;
-    onApply(saved: SavedPaletteLayouts): void;
-    onCancel(): void;
+    onApply?(saved: SavedPaletteLayouts): void;
+    onCancel?(): void;
+    /**
+     * Called with every change as it is made. The editor is then part of a panel: it has no buttons that save or cancel,
+     * and it follows an `initial` that changes.
+     */
+    onChange?(saved: SavedPaletteLayouts): void;
+    /** In a panel, whether the two upper parts are open at first. They open when this becomes true. */
+    editing?: boolean;
+    /** Told when the first of the upper parts opens, or the last of them closes. */
+    onEditing?(editing: boolean): void;
+    /** Draws the finished palette in place of the preview, where there is little room. */
+    renderResult?(): React.ReactNode;
+    /** Goes back by one change, or nothing while there is none, with the button beside the block groups. */
+    onUndo?: (() => void) | null;
+    /** What an extension says that it is for. Without an answer its blocks tell it. */
+    describeExtension?(id: string): Promise<string | undefined>;
+    /** Draws the blocks of a group that can be used, instead of their text. Nothing while there are none to use. */
+    renderBlocks?(id: string): React.ReactNode;
     /** Closes the editor, keeping the changes, and opens the host's screen that manages the project's extension set. */
     onManageExtensions?(saved: SavedPaletteLayouts): void;
 }
 
 const messages = {
     en: {
-        title: 'Block palette editor', source: 'Block groups', layouts: 'Palettes', preview: 'Preview',
+        title: 'Block palette editor', source: 'Block groups', layouts: 'Palettes', preview: 'Preview', result: 'Your palette', resultNote: 'Drag a block into the code to use it.',
+        undo: 'Undo the last change',
+        describe: (name: string, blocks: readonly string[]) => blocks.length ? `Blocks of “${name}”, such as ${blocks.join(', ')}.` : `Blocks of “${name}”.`,
         newLayout: (n: number) => `Palette ${n}`, addTab: 'Add a palette', editLabel: 'Edit label…', editTabLabel: 'Edit label',
         display: 'Display', alwaysOpen: 'Always open', autoOpen: 'Opens and closes automatically', remove: 'Remove',
         separator: 'Separator', openFolder: 'Always-open folder', autoFolder: 'Auto-opening folder', folder: 'Folder',
@@ -60,10 +83,14 @@ const messages = {
         savedAs: 'Saving makes this preview the block palette.', keptOpen: 'Blocks kept open',
         defaultName: 'Standard', duplicate: 'Duplicate', copyName: (name: string) => `${name} copy`,
         defaultNote: 'This "Standard" palette shows every block group of the first panel, in its order. The "Standard" palette is fixed and cannot be changed. Create a new palette to choose and arrange your own block groups. Right-click a tab to duplicate it.',
+        defaultNoteShort: 'The "Standard" palette cannot be changed. Make your own with ＋.',
         pin: 'Keep this window open', unpin: 'Let this window close', resizeWindow: 'Drag to resize this window'
     },
     ja: {
-        title: 'ブロックパレットエディタ', source: 'ブロックグループ', layouts: 'パレット', preview: 'プレビュー',
+        title: 'ブロックパレットエディタ', source: 'ブロックグループ', layouts: 'パレット', preview: 'プレビュー', result: 'できあがり', resultNote: 'コードへドラッグして使えます。',
+        undo: '変更を元に戻す',
+        describe: (name: string, blocks: readonly string[]) => blocks.length ?
+            `「${name}」のブロックです。たとえば「${blocks.join('」「')}」があります。` : `「${name}」のブロックです。`,
         newLayout: (n: number) => `パレット ${n}`, addTab: 'パレットを追加', editLabel: 'ラベル編集…', editTabLabel: 'ラベルを編集する',
         display: '表示', alwaysOpen: '常に開かれる', autoOpen: '自動で開閉する', remove: '削除',
         separator: '区切り線', openFolder: '常に開かれたフォルダ', autoFolder: '自動で開閉するフォルダ', folder: 'フォルダ',
@@ -78,7 +105,35 @@ const messages = {
         savedAs: '保存すると、このプレビューがブロックパレットになります。', keptOpen: '開いたままのブロック',
         defaultName: '標準', duplicate: '複製', copyName: (name: string) => `${name} のコピー`,
         defaultNote: 'この「標準」パレットでは、1番目のパネルのすべてのブロックグループを、その順番で並べています。この「標準」パレットは固定されていて、変えることはできません。新しいパレットを作成することで、独自のブロックグループの組み合わせ・並べ方のパレットを作成することができます。タブは右クリックして複製することができます。',
+        defaultNoteShort: '「標準」パレットは変えられません。右の＋で、自分のパレットを作ります。',
         pin: 'この小窓を開いたままにする', unpin: 'この小窓を閉じられるようにする', resizeWindow: 'ドラッグで小窓の大きさを変える'
+    }
+};
+/** What can be done with the blocks of the standard groups. */
+const groupDescriptions: Record<'en' | 'ja', Record<string, string>> = {
+    en: {
+        motion: 'Moves the sprite: walk, turn, go to a place, or bounce at the edge.',
+        looks: 'Changes how things look: speech bubbles, costumes, backdrops, size, color effects, showing and hiding.',
+        sound: 'Plays sounds, and changes their volume and pitch.',
+        events: 'Decides when a script starts: when the flag or a key is pressed, or when a message arrives.',
+        control: 'Decides the order of things: wait, repeat, choose by a condition, and make clones.',
+        sensing: 'Finds out what is going on: touching, keys, the mouse, distance, answers to questions, and time.',
+        operators: 'Calculates and compares: arithmetic, random numbers, comparison, and joining text.',
+        variables: 'Remembers one value at a time, such as a score or the time left.',
+        lists: 'Remembers many values in order, such as belongings or records.',
+        myBlocks: 'Makes blocks of your own: give a long set of steps a name, and use it again and again.'
+    },
+    ja: {
+        motion: 'スプライトを動かします。歩かせる、向きを変える、好きな場所へ移す、端で跳ね返らせる、などができます。',
+        looks: '見た目を変えます。セリフを出す、コスチュームや背景を切り替える、大きさや色を変える、隠す、などができます。',
+        sound: '音を鳴らします。効果音や音楽を再生し、音量や高さを変えられます。',
+        events: 'スクリプトを始めるきっかけを作ります。旗やキーが押されたとき、メッセージを受け取ったときなどに始められます。',
+        control: '動く順番を決めます。待つ、くり返す、条件で分ける、クローンを作る、などができます。',
+        sensing: 'まわりの様子を調べます。触れたか、キーやマウスの状態、距離、質問の答え、時間などが分かります。',
+        operators: '計算したり比べたりします。足し算などの計算、乱数、大小の比較、文字をつなぐ、などができます。',
+        variables: '変わる値を1つずつ覚えておきます。得点や残り時間を数えるときに使います。',
+        lists: 'たくさんの値を順番に覚えておきます。持ち物や記録の一覧に使います。',
+        myBlocks: '自分のブロックを作ります。長い手順に名前を付けて、何度でも使えます。'
     }
 };
 type Text = typeof messages.en;
@@ -128,6 +183,11 @@ interface EditorState {
     dial: boolean;
     drag: DragState | null;
     mounts: Map<string, HTMLElement>;
+    /** The upper parts that are closed to their headings, in a panel. */
+    folded: {source: boolean; layouts: boolean};
+    /** The group of the source panel whose description is on show, and where. */
+    hint: {id: string; x: number; y: number} | null;
+    descriptions: Map<string, string>;
 }
 
 const groupColor = (group?: PaletteSourceGroup) => group?.color || '#9aa3b5';
@@ -139,13 +199,13 @@ function GroupIcon({group, size = 28}: {group?: PaletteSourceGroup; size?: numbe
             <img src={group.iconURI} alt="" draggable={false} />
         </span>;
     }
+    if (group?.glyph) {
+        return <span className="tw-bpe-icon" aria-hidden="true"
+            style={{...style, background: `${groupColor(group)} url("${group.glyph}") center / 80% no-repeat`}} />;
+    }
     return <span className="tw-bpe-icon" style={style} aria-hidden="true" />;
 }
 
-/**
- * A folder's icon, as iOS draws one: up to nine of what is in it, three by three, each group by its own icon or colour,
- * and a folder in it as a smaller icon of its own contents.
- */
 function FolderIcon({folder, groupOf, size = 32, depth = 0}: {
     folder: PaletteLayoutFolder;
     groupOf(ref: string): PaletteSourceGroup | undefined;
@@ -207,8 +267,10 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         const saved = withDefaultLayout(props.initial && structuredClone(props.initial),
             (isJapanese(props.locale) ? messages.ja : messages.en).defaultName);
         this.state = {
-            saved, sizes: [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
-            openFolders: new Set(), dial: false, drag: null, mounts: new Map()
+            saved, sizes: props.onChange ? [0.18, 0.26, 0.56] : [0.34, 0.4, 0.26], popover: null, menu: null, prompt: null,
+            openFolders: new Set(), dial: false, drag: null, mounts: new Map(),
+            folded: {source: props.editing === false, layouts: props.editing === false},
+            hint: null, descriptions: new Map()
         };
     }
 
@@ -245,7 +307,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     /* Changing the layouts. */
 
     setLayouts(change: (saved: SavedPaletteLayouts) => SavedPaletteLayouts) {
-        this.setState(state => ({saved: change(state.saved)}));
+        this.setState(state => ({saved: change(state.saved)}), () => this.props.onChange?.(this.result()));
     }
     updateLayout(layoutId: string, change: (layout: PaletteLayout) => PaletteLayout) {
         this.setLayouts(saved => ({...saved, layouts: saved.layouts.map(layout => layout.id === layoutId ? change(layout) : layout)}));
@@ -372,10 +434,22 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         host.ownerDocument.addEventListener('keydown', keys, true);
         this.disposers.push(() => host.ownerDocument.removeEventListener('keydown', keys, true));
     }
-    componentDidUpdate() {
+    componentDidUpdate(previous: BlockPaletteEditorProps) {
+        if (this.props.editing && !previous.editing && this.state.folded.source && this.state.folded.layouts) {
+            this.setState({folded: {source: false, layouts: false}});
+        }
+        // In a panel the layouts also change elsewhere, such as by choosing another code tab or opening a project.
+        if (this.props.onChange && this.props.initial !== previous.initial) {
+            const saved = withDefaultLayout(this.props.initial && structuredClone(this.props.initial), this.text.defaultName);
+            if (JSON.stringify(saved) !== JSON.stringify(this.state.saved)) {
+                this.setState({saved, menu: null, popover: null, drag: null});
+                return;
+            }
+        }
         this.syncDockview();
     }
     componentWillUnmount() {
+        clearTimeout(this.hintTimer);
         for (const dispose of this.disposers.splice(0)) dispose();
         this.syncing = true;
         this.dockview?.dispose();
@@ -586,16 +660,75 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         doc.addEventListener('pointerup', up);
     }
 
+    /* What a group is for. */
+
+    describe(group: PaletteSourceGroup): string {
+        const known = groupDescriptions[isJapanese(this.props.locale) ? 'ja' : 'en'][group.id];
+        if (known) return known;
+        const own = this.state.descriptions.get(group.extensionId ?? group.id);
+        if (own) return own;
+        const nested = this.props.groups.filter(item => item.parent === group.id);
+        const blocks = [group, ...nested].flatMap(item => item.blocks);
+        return this.text.describe(group.name, blocks.slice(0, 3));
+    }
+    private hintTimer?: ReturnType<typeof setTimeout>;
+    showHint(group: PaletteSourceGroup, tile: HTMLElement, delay: number) {
+        clearTimeout(this.hintTimer);
+        const {left, bottom} = tile.getBoundingClientRect();
+        this.hintTimer = setTimeout(() => this.setState({hint: {id: group.id, x: left, y: bottom + 6}}), delay);
+        const id = group.extensionId;
+        if (!id || this.state.descriptions.has(id)) return;
+        this.props.describeExtension?.(id).then(text => {
+            if (text && this.root.current) this.setState(({descriptions}) => ({descriptions: new Map(descriptions).set(id, text)}));
+        }).catch(() => {});
+    }
+    hideHint() {
+        clearTimeout(this.hintTimer);
+        if (this.state.hint) this.setState({hint: null});
+    }
+    /** The left edge of something `width` wide that opens at `x`. The page can be wider than a phone's screen. */
+    onScreen(x: number, width: number) {
+        const screen = this.root.current?.ownerDocument.documentElement.clientWidth || Infinity;
+        return Math.max(8, Math.min(x, screen - width - 8));
+    }
+    renderHint() {
+        const {hint, drag, popover} = this.state;
+        const group = hint && this.group(hint.id);
+        if (!hint || !group || drag || popover) return null;
+        const width = 260;
+        const left = this.onScreen(hint.x, width);
+        return <div className="tw-bpe-hint" role="tooltip" style={{left, top: hint.y, maxWidth: width}}>
+            <strong>{group.name}</strong>
+            {this.describe(group)}
+        </div>;
+    }
+
     /* Rendering. */
+
+    toggle(part: 'source' | 'layouts') {
+        const folded = {...this.state.folded, [part]: !this.state.folded[part]};
+        this.setState({folded, menu: null, popover: null, dial: false});
+        this.props.onEditing?.(!(folded.source && folded.layouts));
+    }
+    /** The heading of an upper part, which opens and closes it in a panel. */
+    heading(part: 'source' | 'layouts', name: string) {
+        if (!this.props.onChange) return name;
+        const open = !this.state.folded[part];
+        return <button type="button" className="tw-bpe-part-toggle" aria-expanded={open} onClick={() => this.toggle(part)}>
+            <span aria-hidden="true">{open ? '▼' : '▶'}</span>{name}</button>;
+    }
 
     renderSource() {
         const text = this.text;
         const usage = layoutUsage(this.view(this.active));
         const drag = this.state.drag;
+        const panel = Boolean(this.props.onChange);
         return (
             <section className="tw-bpe-panel tw-bpe-source" aria-label={text.source} data-bpe-drop="source"
                 data-trash={drag?.hint?.kind === 'trash' ? 'true' : undefined}>
-                <h3 className="tw-bpe-panel-title">{text.source}</h3>
+                <h3 className="tw-bpe-panel-title">{this.heading('source', text.source)}
+                    {this.props.onUndo !== undefined && <button type="button" className="tw-bpe-panel-button tw-bpe-undo" title={text.undo}
+                        aria-label={text.undo} disabled={!this.props.onUndo} onClick={this.props.onUndo ?? undefined}>↶</button>}</h3>
                 <div className="tw-bpe-grid tw-bpe-source-grid" role="list">
                     {this.sourceGroups().map(group => {
                         const count = usage.get(group.id) ?? 0;
@@ -603,9 +736,17 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                         const parent = group.parent && this.group(group.parent);
                         return (
                             <div key={group.id} role="listitem" className="tw-bpe-tile tw-bpe-source-tile" data-bpe-drop="source-tile"
-                                data-group-id={group.id} data-drop-hint={hint} tabIndex={0} title={group.name}
+                                data-group-id={group.id} data-drop-hint={hint} tabIndex={0} title={panel ? undefined : group.name}
+                                aria-description={panel ? this.describe(group) : undefined}
+                                onPointerEnter={event => panel && event.pointerType === 'mouse' && this.showHint(group, event.currentTarget, 250)}
+                                onPointerLeave={() => this.hideHint()}
+                                onFocus={event => panel && event.currentTarget.matches(':focus-visible') && this.showHint(group, event.currentTarget, 0)}
+                                onBlur={() => this.hideHint()}
                                 data-dragging={drag?.payload.kind === 'source' && drag.payload.id === group.id ? 'true' : undefined}
-                                onPointerDown={event => this.press(event, {kind: 'source', id: group.id}, group.name, groupColor(group))}
+                                onPointerDown={event => {
+                                    this.hideHint();
+                                    this.press(event, {kind: 'source', id: group.id}, group.name, groupColor(group));
+                                }}
                                 onClick={event => {
                                     if (this.suppressClick) return;
                                     const rect = event.currentTarget.getBoundingClientRect();
@@ -618,7 +759,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                                         this.addItem({kind: 'group', key: newLayoutKey(), ref: group.id, mode: 'auto'});
                                     }
                                 }}>
-                                <GroupIcon group={group} />
+                                <GroupIcon group={group} size={panel ? 20 : 28} />
                                 <span className="tw-bpe-tile-label">{group.name}</span>
                                 {parent && <span className="tw-bpe-tile-caption">{parent.name}</span>}
                                 {count > 0 && <span className="tw-bpe-badge" title={text.used(count)} aria-label={text.used(count)}>{count}</span>}
@@ -714,7 +855,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
             // The default palette follows the first panel and is not edited; its copies are.
             return (
                 <div className="tw-bpe-layout" data-layout-id={layout.id} data-builtin-layout="">
-                    <p className="tw-bpe-layout-note">{text.defaultNote}</p>
+                    <p className="tw-bpe-layout-note">{this.props.onChange ? text.defaultNoteShort : text.defaultNote}</p>
                     <div className="tw-bpe-grid" role="list" aria-label={layout.name}>
                         {this.view(layout)!.items.map(item => {
                             const group = item.kind === 'group' ? this.group(item.ref) : undefined;
@@ -805,16 +946,23 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     renderPreview() {
         const text = this.text;
         const layout = this.view(this.active);
+        const panel = Boolean(this.props.onChange);
         return (
-            <section className="tw-bpe-panel tw-bpe-preview" aria-label={text.preview}>
-                <h3 className="tw-bpe-panel-title">{text.preview}{layout ? ` — ${layout.name}` : ''}
-                    <span className="tw-bpe-panel-note">{text.savedAs}</span></h3>
+            <section className="tw-bpe-panel tw-bpe-preview" aria-label={panel ? text.result : text.preview}>
+                <h3 className="tw-bpe-panel-title">{panel ? text.result : text.preview}{layout && !panel ? ` — ${layout.name}` : ''}
+                    {panel && <select aria-label={text.layouts} value={layout?.id} onChange={event => {
+                        const {value} = event.currentTarget;
+                        this.setLayouts(saved => ({...saved, active: value}));
+                    }}>{this.layouts.map(({id, name}) => <option key={id} value={id}>{name}</option>)}</select>}
+                    <span className="tw-bpe-panel-note">{panel ? text.resultNote : text.savedAs}</span>
+                    </h3>
+                {this.props.renderResult ? <div className="tw-bpe-result">{this.props.renderResult()}</div> :
                 <div className="tw-bpe-preview-canvas">
                     <PalettePreview layout={layout} groups={this.props.groups} horizontal={this.props.horizontal}
-                        text={text} label={item => this.itemLabel(item)}
+                        text={text} label={item => this.itemLabel(item)} renderBlocks={this.props.renderBlocks}
                         onWindow={(key, change) => layout && this.updateLayout(layout.id, current => setLayoutWindow(current, key, change))}
                         onMode={layout && !layout.builtin ? (key, mode) => this.changeItem(layout.id, key, {mode}) : undefined} />
-                </div>
+                </div>}
             </section>
         );
     }
@@ -827,13 +975,14 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
         const nested = this.props.groups.filter(item => item.parent === group.id);
         return (
             <div className="tw-bpe-popover" role="dialog" aria-label={group.name}
-                style={{left: Math.max(8, popover.x), top: popover.y}}>
+                style={{left: this.onScreen(popover.x, 300), top: popover.y}}>
                 <div className="tw-bpe-popover-header">
                     <GroupIcon group={group} size={22} />
                     <strong>{group.name}</strong>
                     <button type="button" className="tw-bpe-close" aria-label={text.close} title={text.close}
                         ref={appendCloseIcon} onClick={() => this.setState({popover: null})} />
                 </div>
+                {this.props.onChange && <p className="tw-bpe-popover-description">{this.describe(group)}</p>}
                 {group.extensionName && <p className="tw-bpe-popover-meta">{text.extension}: {group.extensionName}</p>}
                 {nested.length > 0 && (
                     <>
@@ -956,14 +1105,27 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
 
     render() {
         const text = this.text;
-        const {horizontal, onCancel, onApply} = this.props;
-        const {sizes, drag} = this.state;
+        const {horizontal, onCancel, onApply, onChange} = this.props;
+        const {sizes, drag, folded} = this.state;
         const splitter = (index: 0 | 1) => (
             <div className="tw-bpe-splitter" role="separator" aria-orientation={horizontal ? 'horizontal' : 'vertical'}
                 onPointerDown={event => this.startSplit(event, index)} />
         );
+        // A tab of the workspace is the origin of what is fixed inside it, so a panel draws these in the page itself.
+        const layer = <>
+            {this.renderPopover()}
+            {this.renderHint()}
+            {this.renderMenu()}
+            {this.renderPrompt()}
+            {drag && (
+                <div className="tw-bpe-ghost" style={{left: drag.x, top: drag.y}} aria-hidden="true">
+                    <span className="tw-bpe-icon" style={{background: drag.color ?? '#9aa3b5', borderColor: drag.color ?? '#9aa3b5'}} />
+                    <span>{drag.label}</span>
+                </div>
+            )}
+        </>;
         return (
-            <div className="tw-bpe" ref={this.root} data-orientation={horizontal ? 'horizontal' : 'vertical'}
+            <div className="tw-bpe" ref={this.root} data-panel={onChange ? '' : undefined} data-orientation={horizontal ? 'horizontal' : 'vertical'}
                 data-dragging={drag ? 'true' : undefined}
                 onPointerDown={event => {
                     const target = event.target as HTMLElement;
@@ -972,25 +1134,22 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                     if (this.state.dial && !target.closest('.tw-bpe-dial')) this.setState({dial: false});
                 }}>
                 <div className="tw-bpe-panels">
-                    <div className="tw-bpe-pane" style={{flex: `${sizes[0]} 1 0`}}>{this.renderSource()}</div>
-                    {splitter(0)}
-                    <div className="tw-bpe-pane" style={{flex: `${sizes[1]} 1 0`}}>{this.renderLayouts()}</div>
-                    {splitter(1)}
-                    <div className="tw-bpe-pane" style={{flex: `${sizes[2]} 1 0`}}>{this.renderPreview()}</div>
+                    <div className="tw-bpe-pane" data-folded={folded.source || undefined}
+                        style={{flex: folded.source ? 'none' : `${sizes[0] * 100} 1 0`}}>{this.renderSource()}</div>
+                    {!folded.source && !folded.layouts && splitter(0)}
+                    <div className="tw-bpe-pane" data-folded={folded.layouts || undefined}
+                        style={{flex: folded.layouts ? 'none' : `${sizes[1] * 100} 1 0`}}>
+                        {onChange && <h3 className="tw-bpe-panel-title">{this.heading('layouts', text.layouts)}</h3>}
+                        {this.renderLayouts()}</div>
+                    {!folded.layouts && splitter(1)}
+                    <div className="tw-bpe-pane" style={{flex: `${sizes[2] * 100} 1 0`}}>{this.renderPreview()}</div>
                 </div>
-                <PlusDialogActions>
+                {!onChange && <PlusDialogActions>
                     <button type="button" data-dialog-action="cancel" onClick={onCancel}>{text.cancel}</button>
-                    <button type="button" data-dialog-action="confirm" onClick={() => onApply(this.result())}>{text.apply}</button>
-                </PlusDialogActions>
-                {this.renderPopover()}
-                {this.renderMenu()}
-                {this.renderPrompt()}
-                {drag && (
-                    <div className="tw-bpe-ghost" style={{left: drag.x, top: drag.y}} aria-hidden="true">
-                        <span className="tw-bpe-icon" style={{background: drag.color ?? '#9aa3b5', borderColor: drag.color ?? '#9aa3b5'}} />
-                        <span>{drag.label}</span>
-                    </div>
-                )}
+                    <button type="button" data-dialog-action="confirm" onClick={() => onApply?.(this.result())}>{text.apply}</button>
+                </PlusDialogActions>}
+                {onChange && this.root.current ? ReactDOM.createPortal(<div className="tw-bpe tw-bpe-layer">{layer}</div>,
+                    this.root.current.ownerDocument.body) : layer}
             </div>
         );
     }
@@ -1085,7 +1244,7 @@ function PreviewWindow({className, state, pinned, onPin, text, onChange, childre
  * folders. A window's 📌 makes its item always open, as the grid's “Display” menu does, and its corner resizes it.
  * The palette's frame can be resized to see how it wraps.
  */
-export function PalettePreview({layout, groups, horizontal, text, label, onWindow, onMode}: {
+export function PalettePreview({layout, groups, horizontal, text, label, onWindow, onMode, renderBlocks}: {
     layout?: PaletteLayout;
     groups: readonly PaletteSourceGroup[];
     horizontal: boolean;
@@ -1094,6 +1253,7 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
     onWindow?(key: string, change: Partial<Record<keyof PaletteWindowState, unknown>>): void;
     /** Sets an item's display; without it, as for the default palette, the 📌 is not offered. */
     onMode?(key: string, mode: PaletteLayoutMode): void;
+    renderBlocks?(id: string): React.ReactNode;
 }) {
     // The windows opened by a click, outermost first: a folder's, then a group's inside it.
     const [opened, setOpened] = React.useState<string[]>([]);
@@ -1127,7 +1287,7 @@ export function PalettePreview({layout, groups, horizontal, text, label, onWindo
             pinned={item.mode === 'open'} onPin={pin(item)} text={text}
             onChange={onWindow && (change => onWindow(item.key, change))}>{content}</PreviewWindow>
     );
-    const blockList = (group: PaletteSourceGroup | undefined) => (group?.blocks ?? []).map((block, index) => (
+    const blockList = (group: PaletteSourceGroup | undefined) => (group && renderBlocks?.(group.id)) || (group?.blocks ?? []).map((block, index) => (
         <span key={index} className="tw-bpe-preview-block" style={{background: groupColor(group)}}>{block}</span>
     ));
     /** An icon that opens a drop-down window, open while chosen or while the item is always open. */
@@ -1238,7 +1398,7 @@ export function openBlockPaletteEditor(document: Document, props: BlockPaletteEd
         title: text.title, closeLabel: text.close, size: 'large', className: 'tw-block-palette-editor-dialog',
         onRequestClose: () => {
             close();
-            props.onCancel();
+            props.onCancel?.();
         }
     });
     const maximize = document.createElement('button');
@@ -1260,11 +1420,11 @@ export function openBlockPaletteEditor(document: Document, props: BlockPaletteEd
         ...props,
         onApply: saved => {
             close();
-            props.onApply(saved);
+            props.onApply?.(saved);
         },
         onCancel: () => {
             close();
-            props.onCancel();
+            props.onCancel?.();
         },
         onManageExtensions: props.onManageExtensions && (saved => {
             close();

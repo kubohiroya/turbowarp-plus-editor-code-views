@@ -291,6 +291,217 @@
     padding: 12px;
 }
 
+/* The block palette editor inside a panel. */
+
+.tw-palette-editor-panel {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+    min-block-size: 0;
+    background: var(--ui-primary, #f5f6f8);
+    color: var(--text-primary, #243248);
+    font: 14px system-ui, sans-serif;
+}
+
+.tw-bpe[data-panel] {
+    block-size: 100%;
+    min-block-size: 0;
+}
+
+/* The buttons in the headings of the parts. */
+.tw-bpe[data-panel] .tw-bpe-panel-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 2rem;
+    opacity: 1;
+}
+
+.tw-bpe-panel-button {
+    flex: none;
+    padding: 0.2rem 0.7rem;
+    border: 1px solid var(--tw-bpe-line);
+    border-radius: 1rem;
+    color: inherit;
+    background: var(--ui-white, #fff);
+    font: inherit;
+    cursor: pointer;
+}
+
+.tw-bpe-panel-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* The block groups in a panel: a small icon with the name beside it. */
+.tw-bpe[data-panel] .tw-bpe-source-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0.15rem 0.3rem;
+    padding: 0.1rem 0.75rem 0.4rem;
+}
+
+.tw-bpe[data-panel] .tw-bpe-source-tile {
+    flex-direction: row;
+    gap: 0.3rem;
+    padding: 0.2rem 0.45rem 0.2rem 0.25rem;
+    border-radius: 1rem;
+}
+
+.tw-bpe[data-panel] .tw-bpe-source-tile .tw-bpe-tile-label {
+    display: block;
+    white-space: nowrap;
+}
+
+.tw-bpe[data-panel] .tw-bpe-source-tile .tw-bpe-badge {
+    position: static;
+}
+
+.tw-bpe-hint {
+    position: fixed;
+    box-sizing: border-box;
+    padding: 0.5rem 0.7rem;
+    border-radius: 0.4rem;
+    color: #fff;
+    background: #263850;
+    box-shadow: 0 2px 8px #0004;
+    font: 13px/1.55 system-ui, sans-serif;
+    pointer-events: none;
+}
+
+.tw-bpe-hint strong {
+    display: block;
+}
+
+.tw-bpe-popover-description {
+    margin: 0.35rem 0 0;
+    font-size: 0.8rem;
+}
+
+.tw-bpe[data-panel] .tw-bpe-panel-title {
+    white-space: nowrap;
+}
+
+.tw-bpe[data-panel] .tw-bpe-panel-note {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tw-bpe-part-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.3rem;
+    border: 0;
+    border-radius: 0.3rem;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.tw-bpe-part-toggle:hover {
+    background: var(--ui-black-transparent, #dce1ea);
+}
+
+.tw-bpe-part-toggle > span {
+    inline-size: 0.9rem;
+    font-size: 0.7rem;
+}
+
+.tw-bpe[data-panel] .tw-bpe-pane {
+    flex-direction: column;
+    border-block-end: 1px solid var(--tw-bpe-line);
+}
+
+.tw-bpe-pane[data-folded] :is(.tw-bpe-grid, .tw-bpe-source-end, .tw-bpe-undo, .tw-bpe-layouts) {
+    display: none;
+}
+
+.tw-bpe-pane[data-folded] .tw-bpe-source {
+    flex: none;
+}
+
+.tw-bpe-panel-title select {
+    min-inline-size: 0;
+    max-inline-size: 14rem;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--tw-bpe-line);
+    border-radius: 0.3rem;
+    color: inherit;
+    background: var(--ui-white, #fff);
+    font: inherit;
+}
+
+.tw-bpe-result {
+    flex: 1;
+    min-block-size: 0;
+}
+
+.tw-palette-editor-panel[data-short] .tw-bpe-panel-note {
+    display: none;
+}
+
+/* What opens over a panel, drawn in the page itself. */
+.tw-bpe.tw-bpe-layer {
+    display: contents;
+}
+
+.tw-bpe.tw-bpe-layer > * {
+    z-index: 1000;
+}
+
+/* The three parts are lower in a panel than in the dialog. */
+.tw-bpe[data-panel] .tw-bpe-source {
+    position: relative;
+}
+
+.tw-bpe[data-panel] .tw-bpe-source-end {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    margin: 0;
+    padding: 0.25rem 0.75rem;
+}
+
+.tw-bpe[data-panel] .tw-bpe-preview-palette {
+    inline-size: auto;
+    block-size: auto;
+    min-block-size: 100%;
+    resize: none;
+}
+
+.tw-live-blocks {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.tw-live-blocks > button {
+    flex: none;
+    padding: 3px 4px;
+    border: 0;
+    border-radius: 5px;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    cursor: grab;
+}
+
+.tw-live-blocks > button:hover {
+    background: var(--ui-black-transparent, #dce1ea);
+}
+
+.tw-live-blocks svg {
+    display: block;
+}
+
 /* Reordering palette categories. */
 
 .tw-palette-category-reordering,

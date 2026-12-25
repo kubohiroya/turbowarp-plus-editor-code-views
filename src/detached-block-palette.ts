@@ -1,6 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import Palette from './detached-block-palette-view.tsx';
+import PaletteEditorPanel from './palette-editor-panel.tsx';
+import type {PaletteSourceGroup} from './block-palette-editor.tsx';
+import type {SavedPaletteLayouts} from './palette-layout.ts';
 import type {PaletteGroups, PaletteGroupsOrder} from './palette-category-groups.ts';
 
 type Point = {x: number; y: number};
@@ -20,6 +23,16 @@ export type PaletteItem = {
 /** The groups of the editor's palette, which the detached one shows the same way, and the order and pins they share. */
 export type PaletteGrouping = {groups: PaletteGroups; order: PaletteGroupsOrder};
 
+export type PaletteEditorPort = {
+    /** Every block group that the project has, those of its extensions included. */
+    groups(): PaletteSourceGroup[];
+    /** The palettes of the project, with the one that this code shows as the active one. */
+    layouts(): SavedPaletteLayouts | undefined;
+    change(saved: SavedPaletteLayouts): void;
+    manageExtensions?(): void;
+    describeExtension?(id: string): Promise<string | undefined>;
+};
+
 export type PaletteSource = {
     surface: SVGSVGElement;
     categories(): PaletteCategory[];
@@ -27,8 +40,8 @@ export type PaletteSource = {
     read(id: string): PaletteItem[];
     subscribe(refresh: () => void): () => void;
     setDetached(detached: boolean): void;
-    /** Opens the dialog that arranges the categories and adds extensions. */
-    customize?(): void;
+    /** What the block palette editor needs to arrange the palettes of this code. */
+    editor?: PaletteEditorPort;
     /** While set, a block of the code dropped on this element is deleted, as on the palette in the code. */
     setDropArea?(area: HTMLElement | undefined): void;
 };
@@ -109,15 +122,17 @@ let mounted: MountedPalette | undefined;
 export type BlockPaletteOptions = Pick<PaletteWindowOptions, 'locale' | 'categoryIcons'> & {
     /** The code in use, whose blocks are listed. */
     getWorkspace(): object | undefined;
-    /** Whether the palettes in the code areas of this window are hidden while this one is on screen. */
-    hidesCodePalettes?(): boolean;
+    /** Whether the palettes can be arranged at first, or only used, and what is told when that changes. */
+    editing?: boolean;
+    onEditing?(editing: boolean): void;
 };
 
 /**
- * Show the palette of the code in use inside `mount`, besides the palettes in the code areas. The page has one: a
- * second call takes the place of the first. Call `update` when `hidesCodePalettes` gives another answer.
+ * Show the block palette editor inside `mount`: every block group of the project, the palettes made of them, and the
+ * chosen palette with blocks that can be dragged into the code in use. The palettes in the code areas stay. The page has
+ * one: a second call takes the place of the first.
  */
-export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, getWorkspace, hidesCodePalettes}: BlockPaletteOptions) {
+export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, getWorkspace, editing = true, onEditing}: BlockPaletteOptions) {
     const doc = mount.ownerDocument;
     let shown: PaletteSource | undefined;
     let latest: PaletteSource | undefined;
@@ -134,9 +149,13 @@ export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, ge
     const draw = () => {
         shown = pick();
         latest = shown ?? latest;
-        ReactDOM.render(React.createElement(Palette, {
-            key: shown ? [...sources.values()].indexOf(shown) : 'none',
-            source: shown, locale, categoryIcons, panel: true,
+        ReactDOM.render(React.createElement(PaletteEditorPanel, {
+            source: shown, locale, categoryIcons, editing,
+            onEditing(next) {
+                editing = next;
+                onEditing?.(next);
+                draw();
+            },
             startDrag(item, data) {
                 drag = item;
                 data.effectAllowed = 'copy';
@@ -188,40 +207,23 @@ export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, ge
                 drag = undefined;
             }, {signal: controller.signal});
         }
-        hideCodePalettes();
     }
-    // Code in a window of its own keeps its palette, and every code has it back while this palette is behind a tab.
-    const hidden = new Set<PaletteSource>();
-    function hideCodePalettes() {
-        const hide = Boolean(hidesCodePalettes?.() && mount.getClientRects().length);
-        for (const source of sources.values()) {
-            const wanted = hide && source.surface.ownerDocument === document;
-            if (wanted === hidden.has(source)) continue;
-            source.setDetached(wanted);
-            if (wanted) hidden.add(source);
-            else hidden.delete(source);
-        }
-    }
-    const Observer = doc.defaultView.ResizeObserver;
-    const size = Observer && new Observer(() => hideCodePalettes());
-    size?.observe(mount);
     const previous = mounted;
     const mine: MountedPalette = mounted = {mount, sourcesChanged: check};
     if (previous) ReactDOM.unmountComponentAtNode(previous.mount);
     watch(doc);
     sourcesChanged();
     draw();
-    return {update: hideCodePalettes, dispose() {
+    return {edit(next: boolean) {
+        editing = next;
+        draw();
+    }, dispose() {
         clearTimeout(timer);
-        size?.disconnect();
         for (const controller of [...events.values(), ...documents.values()]) controller.abort();
         ReactDOM.unmountComponentAtNode(mount);
         if (mounted !== mine) return;
         mounted = undefined;
-        for (const source of sources.values()) {
-            source.setDropArea?.(undefined);
-            if (hidden.has(source)) source.setDetached(false);
-        }
+        for (const source of sources.values()) source.setDropArea?.(undefined);
     }};
 }
 
@@ -235,7 +237,7 @@ function registerDetachedBlockPalette(workspace: object, source: PaletteSource) 
     };
 }
 
-export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, categories, grouping, show, setDetached, customize, borrow}: {
+export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, categories, grouping, show, setDetached, editor, borrow}: {
     blocks: any;
     workspace: any;
     flyout: any;
@@ -246,7 +248,7 @@ export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, ca
     grouping?(): PaletteGrouping | undefined;
     show(id: string): void;
     setDetached(detached: boolean): void;
-    customize?(): void;
+    editor?: PaletteEditorPort;
     /** Lets `read` use the flyout of the code's own palette, then puts back what it showed. */
     borrow?<T>(read: () => T): T;
 }) {
@@ -273,7 +275,7 @@ export function connectDetachedBlockPalette({blocks, workspace, flyout, menu, ca
     };
     const unmark = () => area?.removeAttribute('data-palette-deleting');
     const disconnect = registerDetachedBlockPalette(workspace, {
-        surface, categories, grouping, setDetached, customize,
+        surface, categories, grouping, setDetached, editor,
         setDropArea(element) {
             unmark();
             area = element;

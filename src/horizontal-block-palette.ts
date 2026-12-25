@@ -22,9 +22,13 @@ import {attachPaletteCategoryGroups, hasCategoryGroups} from
     './palette-category-groups.js';
 
 /** Each editor host has its own palette state and lifecycle. */
-export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, styles, showPaletteMenu = true}: {
+export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, openPaletteEditor, describeExtension, styles, showPaletteMenu = true}: {
     getScratchBlocks(): {getMainWorkspace?(): object} | undefined;
     openExtensionLibrary(document: Document): void;
+    /** Shows the block palette editor in a panel of the host. False when it cannot, and a dialog opens instead. */
+    openPaletteEditor?(document: Document): boolean;
+    /** What an extension says that it is for, such as in the host's catalog. */
+    describeExtension?(id: string, locale: string): Promise<string | undefined>;
     styles: Record<string, string>;
     /** Whether this host offers the palette settings and extension menu. */
     showPaletteMenu?: boolean;
@@ -311,7 +315,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         if (workspace) openPaletteWindow(workspace, options);
     };
 
-    /** Show the palette in a place of the host's choice besides the palettes in the code. */
+    /** Show the block palette editor in a place of the host's choice, with the blocks of the chosen palette to use. */
     const mountBlockPalette = (mount: HTMLElement, options: Omit<BlockPaletteOptions, 'getWorkspace'>) =>
         mountPalette(mount, {...options, getWorkspace: () => getScratchBlocks()?.getMainWorkspace()});
 
@@ -671,21 +675,21 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             const blockText = (type: string) => (texts.get(type) ?? messages[type.toUpperCase()] ?? type)
                 .replace(/%\d+/g, '( )').replace(/\[[A-Za-z0-9_]+\]/g, '( )');
             const result: PaletteSourceGroup[] = [];
-            const visit = (category: Element, parent?: string, extensionName?: string) => {
+            const visit = (category: Element, parent?: string, extensionName?: string, extensionId?: string) => {
                 const id = category.getAttribute('id');
                 if (!id) return;
                 const extension = extensions.get(id);
                 const ownExtension = extension ? extension.name || id : extensionName;
                 const children = Array.from(category.children);
                 result.push({
-                    id, parent, extensionName: ownExtension,
+                    id, parent, extensionName: ownExtension, extensionId: extension ? id : extensionId,
                     name: resolve(category.getAttribute('name')) || id,
                     color: resolve(category.getAttribute('colour')) || undefined,
                     iconURI: category.getAttribute('iconURI') || undefined,
                     blocks: children.filter(child => child.tagName.toLowerCase() === 'block')
                         .map(child => blockText(child.getAttribute('type') ?? ''))
                 });
-                for (const child of children) if (child.tagName.toLowerCase() === 'category') visit(child, id, ownExtension);
+                for (const child of children) if (child.tagName.toLowerCase() === 'category') visit(child, id, ownExtension, extension ? id : extensionId);
             };
             for (const category of Array.from(tree.children)) if (category.tagName.toLowerCase() === 'category') visit(category);
             return result;
@@ -710,7 +714,10 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 openExtensionLibrary();
             }
         });
-        const paletteMenu = showPaletteMenu ? attachPaletteMenuButton(menu, getLocale, () => [], openEditor) : undefined;
+        const paletteMenu = showPaletteMenu ? attachPaletteMenuButton(menu, getLocale, () => [], () => {
+            // The host shows the editor in a panel, unless it has none for this window.
+            if (!openPaletteEditor?.(doc)) openEditor();
+        }) : undefined;
 
         // The GUI selects an extension by its ID once it is added; one shown as a group selects its first shown group.
         const selectCategoryById = toolbox.setSelectedCategoryById;
@@ -953,7 +960,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 const category = categoryById(id);
                 if (category) showCategory(category, 0);
             },
-            customize: paletteMenu && openEditor,
+            editor: paletteMenu && {
+                groups: sourceGroups,
+                layouts: () => shownLayouts(inCodeArea()),
+                change: keepLayouts,
+                manageExtensions: openExtensionLibrary,
+                describeExtension: describeExtension && (id => describeExtension(id, getLocale()))
+            },
             borrow(read) {
                 if (detached) return read();
                 const scroll = flyout.getScrollPos();
