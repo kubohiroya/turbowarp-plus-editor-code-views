@@ -658,7 +658,7 @@ export interface PaletteMenuItem {
     onSelect?(): void;
     /** Whether the item is the one in use, for items that are choices of one setting. */
     checked?: boolean;
-    /** A menu that opens under the item in place of what it does. */
+    /** A menu that opens beside the item in place of what it does. */
     items?: readonly PaletteMenuItem[];
     /** Draws a separator above the item. */
     separated?: boolean;
@@ -710,16 +710,46 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
     };
     const keys = (event: KeyboardEvent) => {
         if (!popup) return;
-        const items = Array.from(popup.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')).filter(item => !item.closest('[hidden]'));
-        const index = items.indexOf(doc.activeElement as HTMLButtonElement);
+        // The arrow keys move within the list of the focused item, and between a submenu and the item that opens it.
+        const focused = popup.contains(doc.activeElement) ? doc.activeElement as HTMLButtonElement : null;
+        const list = focused?.parentElement ?? popup;
+        const items = Array.from(list.querySelectorAll<HTMLButtonElement>(':scope > [role^="menuitem"]'));
         if (event.key === 'Escape') {
             event.preventDefault();
             closeMenu(true);
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             const step = event.key === 'ArrowDown' ? 1 : -1;
-            items[(index + step + items.length) % items.length]?.focus();
+            items[(items.indexOf(focused!) + step + items.length) % items.length]?.focus();
+        } else if (event.key === 'ArrowRight' && focused?.hasAttribute('aria-expanded')) {
+            event.preventDefault();
+            if (focused.getAttribute('aria-expanded') !== 'true') focused.click();
+            focused.nextElementSibling!.querySelector<HTMLButtonElement>('button')?.focus();
+        } else if (event.key === 'ArrowLeft' && list !== popup) {
+            event.preventDefault();
+            const opener = list.previousElementSibling as HTMLButtonElement;
+            closeSubmenus(opener.parentElement!);
+            opener.focus();
         }
+    };
+    const closeSubmenus = (list: HTMLElement) => {
+        for (const submenu of Array.from(list.querySelectorAll<HTMLElement>('.tw-palette-submenu'))) {
+            submenu.hidden = true;
+            submenu.previousElementSibling!.setAttribute('aria-expanded', 'false');
+        }
+    };
+    /** Beside the item that opens it: on the right, on the left where there is no room, or under it on a phone. */
+    const placeSubmenu = (submenu: HTMLElement, entry: HTMLElement) => {
+        const {clientWidth, clientHeight} = doc.documentElement;
+        const list = entry.parentElement!.getBoundingClientRect();
+        const item = entry.getBoundingClientRect();
+        const {offsetWidth, offsetHeight} = submenu;
+        const right = list.right - 2;
+        const left = list.left - offsetWidth + 2;
+        const fits = right + offsetWidth <= clientWidth - 4 || left >= 4;
+        submenu.style.left = `${right + offsetWidth <= clientWidth - 4 ? right : left >= 4 ? left :
+            Math.max(4, Math.min(item.left + 16, clientWidth - offsetWidth - 4))}px`;
+        submenu.style.top = `${Math.max(4, Math.min(fits ? item.top - 4 : item.bottom, clientHeight - offsetHeight - 4))}px`;
     };
     /** Below the button, or above it where there is no room, as at the end of a vertical palette. */
     const place = () => {
@@ -754,6 +784,7 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
                 entry.textContent = item.label;
                 list.append(entry);
                 if (!item.items) {
+                    entry.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') closeSubmenus(list); });
                     entry.addEventListener('click', event => {
                         event.stopPropagation();
                         closeMenu();
@@ -761,25 +792,28 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
                     });
                     continue;
                 }
-                // The submenu opens in the list itself, which also fits a phone. One is open at a time.
                 const submenu = doc.createElement('div');
-                submenu.className = 'tw-palette-submenu';
-                submenu.setAttribute('role', 'group');
+                submenu.className = 'tw-palette-menu tw-palette-submenu';
+                submenu.setAttribute('role', 'menu');
                 submenu.setAttribute('aria-label', item.label);
                 submenu.hidden = true;
                 fill(submenu, item.items);
+                entry.setAttribute('aria-haspopup', 'menu');
                 entry.setAttribute('aria-expanded', 'false');
+                const open = () => {
+                    if (!submenu.hidden) return;
+                    closeSubmenus(list);
+                    submenu.hidden = false;
+                    entry.setAttribute('aria-expanded', 'true');
+                    placeSubmenu(submenu, entry);
+                };
                 entry.addEventListener('click', event => {
                     event.stopPropagation();
-                    const open = submenu.hidden;
-                    for (const other of Array.from(list.querySelectorAll<HTMLElement>(':scope > .tw-palette-submenu'))) {
-                        other.hidden = true;
-                        other.previousElementSibling!.setAttribute('aria-expanded', 'false');
-                    }
-                    submenu.hidden = !open;
-                    entry.setAttribute('aria-expanded', String(open));
-                    place();
+                    // Without a mouse, whose pointer opens it, a second press closes what may cover other items.
+                    if (submenu.hidden || (event as PointerEvent).pointerType === 'mouse') open();
+                    else closeSubmenus(list);
                 });
+                entry.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') open(); });
                 list.append(submenu);
             }
         };
