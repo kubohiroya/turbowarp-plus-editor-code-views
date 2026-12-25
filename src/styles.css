@@ -416,7 +416,7 @@
     border-block-end: 1px solid var(--tw-bpe-line);
 }
 
-.tw-bpe-pane[data-folded] :is(.tw-bpe-grid, .tw-bpe-source-end, .tw-bpe-undo, .tw-bpe-layouts) {
+.tw-bpe-pane[data-folded] :is(.tw-bpe-panel > :not(.tw-bpe-panel-title), .tw-bpe-source-tools, .tw-bpe-undo, .tw-bpe-layouts) {
     display: none;
 }
 
@@ -457,11 +457,6 @@
 .tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane[data-folded] .tw-bpe-panel-title {
     padding: 0.5rem 0.2rem;
     writing-mode: vertical-rl;
-}
-
-.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-source-end {
-    position: static;
-    padding: 0 0.75rem 0.4rem;
 }
 
 .tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-panel-title {
@@ -557,12 +552,198 @@
     position: relative;
 }
 
-.tw-bpe[data-panel] .tw-bpe-source-end {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-end: 0;
-    margin: 0;
-    padding: 0.25rem 0.75rem;
+.tw-bpe-source-tools {
+    display: flex;
+    flex: none;
+    gap: 0.4rem;
+    margin-inline-start: auto;
+}
+
+.tw-bpe-source-tools .tw-bpe-direction > button:not(:first-child) {
+    border-inline-start: 0;
+}
+
+.tw-bpe-source-filter {
+    display: flex;
+    flex: none;
+    gap: 0.4rem;
+    padding: 0 0.75rem 0.3rem;
+}
+
+.tw-bpe-source-filter > * {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--tw-bpe-line);
+    border-radius: 0.35rem;
+    color: inherit;
+    background: var(--ui-white, #fff);
+    font: inherit;
+    font-size: 0.8rem;
+}
+
+.tw-bpe-source-filter > input {
+    flex: 0 1 14rem;
+}
+
+/* The available groups in a hierarchy. */
+.tw-bpe-source-folders,
+.tw-bpe-source-tree,
+.tw-bpe-source-columns {
+    flex: 1;
+    min-block-size: 0;
+}
+
+.tw-bpe-source-folders {
+    display: flex;
+    flex-direction: column;
+}
+
+.tw-bpe-crumbs {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 0 0.6rem 0.2rem;
+    font-size: 0.8rem;
+}
+
+.tw-bpe-crumbs > button,
+.tw-bpe-enter {
+    padding: 0.1rem 0.35rem;
+    border: 0;
+    border-radius: 0.3rem;
+    color: var(--tw-bpe-accent);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+
+.tw-bpe-crumbs > button[aria-current] {
+    color: inherit;
+    font-weight: 600;
+}
+
+.tw-bpe-source-entry {
+    display: flex;
+}
+
+.tw-bpe-kind {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+    padding: 0.2rem 0.5rem 0.2rem 0.3rem;
+    border: 0;
+    border-radius: 0.4rem;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.tw-bpe-kind > .tw-bpe-tile-label {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.tw-bpe-kind-icon {
+    flex: none;
+    color: #6ba4e8;
+}
+
+.tw-bpe-kind-count {
+    font-size: 0.7rem;
+    opacity: 0.6;
+}
+
+:is(.tw-bpe-kind, .tw-bpe-crumbs > button, .tw-bpe-enter):is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.tw-bpe-source-tree {
+    overflow: auto;
+    padding: 0 0.75rem 0.4rem;
+}
+
+.tw-bpe-tree-row,
+.tw-bpe-column-row {
+    display: flex;
+    align-items: center;
+}
+
+.tw-bpe-tree-row > :not(.tw-bpe-twist) {
+    flex: none;
+}
+
+.tw-bpe-twist {
+    flex: none;
+    inline-size: 1.1rem;
+    font-size: 0.6rem;
+    text-align: center;
+    cursor: pointer;
+}
+
+.tw-bpe-source-columns {
+    display: flex;
+    overflow: auto hidden;
+    border-block-start: 1px solid var(--tw-bpe-line);
+    background: var(--ui-white, #fff);
+}
+
+.tw-bpe-column {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    inline-size: 11rem;
+    overflow: hidden auto;
+    padding: 0.2rem;
+    border-inline-end: 1px solid var(--tw-bpe-line);
+}
+
+.tw-bpe-column-row > :first-child {
+    flex: 1;
+}
+
+.tw-bpe-column-row:has([data-chosen]) {
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--tw-bpe-accent) 16%, transparent);
+}
+
+.tw-bpe-column-row .tw-bpe-tile-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tw-bpe-column-more {
+    flex: none;
+    padding-inline: 0.2rem 0.35rem;
+    opacity: 0.5;
+}
+
+.tw-bpe-column-blocks {
+    flex: 1 0 8rem;
+    padding: 0.4rem 0.6rem;
+    border: 0;
+    font-size: 0.78rem;
+}
+
+.tw-bpe-column-blocks > :is(p, ul) {
+    font-size: 0.78rem;
+    line-height: 1.5;
+    font-size: 0.78rem;
+    margin: 0 0 0.4rem;
+    padding: 0;
+}
+
+.tw-bpe-column-blocks li {
+    inline-size: fit-content;
+    margin-block-end: 0.2rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.3rem;
+    color: #fff;
+    list-style: none;
 }
 
 .tw-bpe[data-panel] .tw-bpe-preview-palette {
@@ -608,6 +789,33 @@
 .tw-palette-mirror__menu .scratchCategoryMenuItem {
     padding-inline: 0.65rem;
     white-space: nowrap;
+}
+
+.tw-palette-mirror[data-vertical] > .tw-palette-mirror__menu {
+    inset-block: 0;
+    inset-inline: 0 auto;
+    align-items: flex-start;
+    overflow: hidden auto;
+    touch-action: pan-y;
+    scrollbar-width: none;
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--ui-black-transparent, #d9d9d9);
+}
+
+.tw-palette-mirror[data-vertical] > .tw-palette-mirror__menu > .scratchCategoryMenu {
+    flex: none;
+    flex-direction: column;
+    inline-size: 4rem;
+}
+
+.tw-palette-mirror[data-vertical] .tw-palette-mirror__menu .scratchCategoryMenuItem {
+    padding-inline: 0.15rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tw-palette-mirror[data-vertical] > .tw-palette-mirror__list {
+    filter: none;
 }
 
 .tw-palette-mirror__list.blocklyFlyout {
@@ -1291,7 +1499,7 @@
     box-shadow: 0 4px 12px #0000002e;
 }
 
-.tw-palette-menu [role="menuitem"] {
+.tw-palette-menu [role^="menuitem"] {
     padding: 0.4rem 0.6rem;
     border: none;
     border-radius: 0.35rem;
@@ -1302,8 +1510,8 @@
     cursor: pointer;
 }
 
-.tw-palette-menu [role="menuitem"]:hover,
-.tw-palette-menu [role="menuitem"]:focus-visible {
+.tw-palette-menu [role^="menuitem"]:hover,
+.tw-palette-menu [role^="menuitem"]:focus-visible {
     background: color-mix(in srgb, currentColor 10%, transparent);
     outline: none;
 }
@@ -1312,6 +1520,92 @@
     height: 1px;
     margin: 0.25rem 0;
     background: var(--ui-black-transparent, #80808040);
+}
+
+.tw-palette-menu [aria-expanded]::after {
+    float: inline-end;
+    font-size: 0.7rem;
+    line-height: 1.7;
+    content: "▶";
+}
+
+.tw-palette-menu [aria-expanded="true"]::after {
+    content: "▼";
+}
+
+.tw-palette-submenu {
+    display: flex;
+    flex-direction: column;
+    max-block-size: 40vh;
+    overflow: auto;
+    margin-inline-start: 0.6rem;
+    border-inline-start: 2px solid var(--ui-black-transparent, #80808040);
+}
+
+.tw-palette-submenu[hidden] {
+    display: none;
+}
+
+.tw-palette-submenu > button::before {
+    display: inline-block;
+    inline-size: 1.2rem;
+    content: "";
+}
+
+.tw-palette-submenu > [aria-checked="true"]::before {
+    content: "✓";
+}
+
+/* The block palette editor over the palette in the code, with some of the code beside it. */
+.tw-palette-in-place {
+    position: absolute;
+    z-index: 60;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    inline-size: clamp(min(var(--code-width), 20rem), calc(var(--code-width) * 0.7), 36rem);
+    block-size: var(--code-height);
+    border: 2px solid var(--looks-secondary, #855cd6);
+    background: var(--ui-primary, #fff);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+}
+
+.tw-palette-in-place[data-horizontal] {
+    inline-size: var(--code-width);
+    block-size: calc(var(--code-height) * 0.7);
+}
+
+.tw-palette-in-place[data-narrow] {
+    position: fixed;
+    z-index: 500;
+    inline-size: var(--code-width);
+    block-size: calc(var(--code-height) * 0.85);
+}
+
+.tw-palette-in-place > header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem 0.4rem 0.25rem 0.75rem;
+    color: #fff;
+    background: var(--looks-secondary, #855cd6);
+    font: 600 0.8rem/1.4 system-ui, sans-serif;
+}
+
+.tw-palette-in-place > header > button {
+    padding: 0.15rem 0.8rem;
+    border: 0;
+    border-radius: 0.3rem;
+    color: var(--looks-secondary, #855cd6);
+    background: #fff;
+    font: inherit;
+    cursor: pointer;
+}
+
+.tw-palette-in-place > div {
+    flex: 1;
+    min-block-size: 0;
 }
 
 /* The notice after a script dropped on the sprite list was copied into a sprite or the stage. */
@@ -1531,7 +1825,7 @@
     pointer-events: none;
 }
 
-[data-horizontal-block-palette] .tw-palette-layout-separator {
+:is([data-horizontal-block-palette], .tw-palette-mirror:not([data-vertical])) .tw-palette-layout-separator {
     width: 1px;
     height: auto;
     margin: 0.35rem 0.2rem;
@@ -1711,20 +2005,18 @@
 
 .tw-bpe-manage-extensions {
     display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.4rem 0.95rem;
-    border: none;
-    border-radius: 1rem;
-    background: var(--tw-bpe-accent);
-    box-shadow: 0 1px 3px #0003;
-    color: #fff;
-    font-weight: 600;
+    flex: none;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid var(--tw-bpe-line);
+    border-radius: 0.35rem;
+    background: var(--ui-white, #fff);
+    font-size: 1rem;
+    line-height: 1.2;
     cursor: pointer;
 }
 
 .tw-bpe-manage-extensions:hover {
-    background: color-mix(in srgb, var(--tw-bpe-accent) 85%, #000);
+    border-color: var(--tw-bpe-accent);
 }
 
 .tw-bpe-manage-extensions:focus-visible {
@@ -2050,6 +2342,28 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 0.5rem;
+}
+
+/* Over the icons of the palette that cannot be changed. */
+.tw-bpe-locked {
+    position: absolute;
+    inset-block-start: 1.35rem;
+    inset-inline-start: calc(50% + 0.35rem);
+    display: grid;
+    place-items: center;
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+    border-radius: 50%;
+    color: #fff;
+    background: #56607a;
+    box-shadow: 0 0 0 1.5px #fff;
+}
+
+.tw-bpe-tab-lock {
+    display: inline-flex;
+    align-self: center;
+    margin-inline: -0.2rem 0.5rem;
+    color: #6b7587;
 }
 
 .tw-bpe-dial-button {

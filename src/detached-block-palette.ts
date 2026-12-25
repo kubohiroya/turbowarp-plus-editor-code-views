@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import Palette from './detached-block-palette-view.tsx';
 import PaletteEditorPanel from './palette-editor-panel.tsx';
+import type {PaletteExtensionCategory} from './palette-source-tree.ts';
 import type {PaletteSourceGroup} from './block-palette-editor.tsx';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
 import type {PaletteMirrorPort} from './palette-mirror.ts';
@@ -32,6 +33,7 @@ export type PaletteEditorPort = {
     change(saved: SavedPaletteLayouts): void;
     manageExtensions?(): void;
     describeExtension?(id: string): Promise<string | undefined>;
+    extensionCategories?(): Promise<readonly PaletteExtensionCategory[]>;
 };
 
 export type PaletteSource = {
@@ -228,6 +230,26 @@ export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, ge
         mounted = undefined;
         for (const source of sources.values()) source.setDropArea?.(undefined);
     }};
+}
+
+/**
+ * Shows the block palette editor for one code in `mount`, beside a panel that {@link mountBlockPalette} may show.
+ * Returns the function that removes it.
+ */
+export function editBlockPalette(workspace: object, mount: HTMLElement, options: Omit<BlockPaletteOptions, 'getWorkspace' | 'editing'> &
+    {horizontal: boolean; onHorizontal(horizontal: boolean): void}): () => void {
+    const source = sources.get(workspace);
+    if (!source) return () => {};
+    source.setDropArea?.(mount);
+    ReactDOM.render(React.createElement(PaletteEditorPanel, {
+        ...options, source, editing: true, onEditing: editing => options.onEditing?.(editing),
+        // In the window of the code its blocks are dragged by Scratch Blocks itself.
+        startDrag() {}, endDrag() {}
+    }), mount);
+    return () => {
+        ReactDOM.unmountComponentAtNode(mount);
+        source.setDropArea?.(mounted?.mount);
+    };
 }
 
 function registerDetachedBlockPalette(workspace: object, source: PaletteSource) {

@@ -34,10 +34,17 @@
     width: max-content;
 }
 
+/* Opaque over the categories it covers, also while it is pressed. */
+.horizontal > :global(.tw-palette-menu-button):is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: color-mix(in srgb, currentColor 12%, var(--ui-primary, white));
+}
+
 /* The ▼ menu at the end of the categories: the right end of a horizontal palette, the bottom of a vertical one. */
 .horizontal > :global(.tw-palette-menu-button) {
     position: sticky;
     right: 0;
+    z-index: 1;
+    opacity: 1;
     background: var(--ui-primary, white);
 }
 

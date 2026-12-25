@@ -655,7 +655,11 @@ export const blockPaletteEditorLabel = (locale: string) => japanese(locale) ? 'ã
 
 export interface PaletteMenuItem {
     label: string;
-    onSelect(): void;
+    onSelect?(): void;
+    /** Whether the item is the one in use, for items that are choices of one setting. */
+    checked?: boolean;
+    /** A menu that opens under the item in place of what it does. */
+    items?: readonly PaletteMenuItem[];
     /** Draws a separator above the item. */
     separated?: boolean;
 }
@@ -683,6 +687,14 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
         button.title = text;
     };
     label();
+    /** The page can be wider than a phone's screen. Keep the button, which sticks to the end of the menu, in sight. */
+    const reach = () => {
+        const beyond = menu.getBoundingClientRect().right - doc.documentElement.clientWidth;
+        button.style.insetInlineEnd = beyond > 0 && doc.documentElement.clientWidth ? `${beyond}px` : '';
+    };
+    const Observer = doc.defaultView?.ResizeObserver;
+    const observer = Observer && new Observer(reach);
+    observer?.observe(menu);
     let popup: HTMLElement | null = null;
     const closeMenu = (focusButton = false) => {
         if (!popup) return;
@@ -698,7 +710,7 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
     };
     const keys = (event: KeyboardEvent) => {
         if (!popup) return;
-        const items = Array.from(popup.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+        const items = Array.from(popup.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')).filter(item => !item.closest('[hidden]'));
         const index = items.indexOf(doc.activeElement as HTMLButtonElement);
         if (event.key === 'Escape') {
             event.preventDefault();
@@ -709,6 +721,17 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
             items[(index + step + items.length) % items.length]?.focus();
         }
     };
+    /** Below the button, or above it where there is no room, as at the end of a vertical palette. */
+    const place = () => {
+        if (!popup) return;
+        const rect = button.getBoundingClientRect();
+        const {clientWidth, clientHeight} = doc.documentElement;
+        const {offsetWidth, offsetHeight} = popup;
+        const below = rect.bottom + 4;
+        const top = below + offsetHeight <= clientHeight - 4 ? below : Math.max(4, Math.min(rect.top - 4, clientHeight - 4) - offsetHeight);
+        popup.style.top = `${top}px`;
+        popup.style.left = `${Math.max(4, Math.min(rect.right - offsetWidth < 4 ? rect.left : rect.right - offsetWidth, clientWidth - offsetWidth - 4))}px`;
+    };
     const openMenu = () => {
         const locale = getLocale();
         const items = getItems(locale);
@@ -717,29 +740,53 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
         popup.className = 'tw-palette-menu';
         popup.setAttribute('role', 'menu');
         popup.setAttribute('aria-label', menuButtonLabel(locale));
-        for (const item of items) {
-            if (item.separated && popup.childElementCount) {
-                const separator = doc.createElement('div');
-                separator.setAttribute('role', 'separator');
-                popup.append(separator);
+        const fill = (list: HTMLElement, items: readonly PaletteMenuItem[]) => {
+            for (const item of items) {
+                if (item.separated && list.childElementCount) {
+                    const separator = doc.createElement('div');
+                    separator.setAttribute('role', 'separator');
+                    list.append(separator);
+                }
+                const entry = doc.createElement('button');
+                entry.type = 'button';
+                entry.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio');
+                if (item.checked !== undefined) entry.setAttribute('aria-checked', String(item.checked));
+                entry.textContent = item.label;
+                list.append(entry);
+                if (!item.items) {
+                    entry.addEventListener('click', event => {
+                        event.stopPropagation();
+                        closeMenu();
+                        item.onSelect?.();
+                    });
+                    continue;
+                }
+                // The submenu opens in the list itself, which also fits a phone. One is open at a time.
+                const submenu = doc.createElement('div');
+                submenu.className = 'tw-palette-submenu';
+                submenu.setAttribute('role', 'group');
+                submenu.setAttribute('aria-label', item.label);
+                submenu.hidden = true;
+                fill(submenu, item.items);
+                entry.setAttribute('aria-expanded', 'false');
+                entry.addEventListener('click', event => {
+                    event.stopPropagation();
+                    const open = submenu.hidden;
+                    for (const other of Array.from(list.querySelectorAll<HTMLElement>(':scope > .tw-palette-submenu'))) {
+                        other.hidden = true;
+                        other.previousElementSibling!.setAttribute('aria-expanded', 'false');
+                    }
+                    submenu.hidden = !open;
+                    entry.setAttribute('aria-expanded', String(open));
+                    place();
+                });
+                list.append(submenu);
             }
-            const entry = doc.createElement('button');
-            entry.type = 'button';
-            entry.setAttribute('role', 'menuitem');
-            entry.textContent = item.label;
-            entry.addEventListener('click', event => {
-                event.stopPropagation();
-                closeMenu();
-                item.onSelect();
-            });
-            popup.append(entry);
-        }
-        const rect = button.getBoundingClientRect();
-        const view = doc.defaultView;
+        };
+        fill(popup, items);
         popup.style.position = 'fixed';
-        popup.style.top = `${rect.bottom + 4}px`;
-        popup.style.right = `${Math.max(4, (view?.innerWidth ?? rect.right) - rect.right)}px`;
         doc.body.append(popup);
+        place();
         button.setAttribute('aria-expanded', 'true');
         doc.addEventListener('pointerdown', outside, true);
         doc.addEventListener('keydown', keys, true);
@@ -761,11 +808,13 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
         /** Puts the button back at the end after the host rebuilds the menu, and follows the locale. */
         update() {
             label();
+            reach();
             if (button.parentElement !== menu || menu.lastElementChild !== button) menu.append(button);
         },
         close: () => closeMenu(),
         dispose() {
             closeMenu();
+            observer?.disconnect();
             button.remove();
         }
     };

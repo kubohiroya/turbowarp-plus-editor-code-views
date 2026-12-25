@@ -4,31 +4,35 @@ import {attachPaletteCategorySearch, matchPaletteBlocks, paletteSearchHeight} fr
     './palette-category-search.js';
 import {attachPaletteDropdownResize} from './palette-dropdown-resize.js';
 import {attachKeptOpenFlyouts} from './kept-open-flyouts.js';
+import type {PaletteExtensionCategory} from './palette-source-tree.ts';
 import type {BlockPaletteOptions} from './detached-block-palette.js';
-import {connectDetachedBlockPalette, mountBlockPalette as mountPalette, openDetachedBlockPalette as openPaletteWindow, installGestureOwnerDocument, moveBlockWidgets} from
+import {connectDetachedBlockPalette, editBlockPalette, mountBlockPalette as mountPalette, openDetachedBlockPalette as openPaletteWindow, installGestureOwnerDocument, moveBlockWidgets} from
     './detached-block-palette.js';
 import {attachPaletteMenuButton, createPaletteOrder, createPaletteVisibilityStore, extensionPaletteCatalog, groupOfOpcode,
     installExtensionPaletteGroups, paletteGroupLineage, paletteReplacementGroups, paletteScreenStateKey, splitExtensionCategories,
     standardGroups} from './palette-category-visibility.js';
 import type {PaletteCategoryInfo, PaletteTarget, PaletteVisibilityStore} from './palette-category-visibility.js';
 import {openPaletteReplacementDialog} from './palette-visibility-dialog.js';
-import {openBlockPaletteEditor} from './block-palette-editor.js';
 import type {PaletteSourceGroup} from './block-palette-editor.js';
 import {activePaletteLayout, appendLayoutItem, applyPaletteLayoutToTree, layoutPaletteOrder, layoutReferences, newLayoutKey,
-    layoutMembers, pathOfKey, removeLayoutItem} from './palette-layout.js';
+    layoutMembers, pathOfKey, removeLayoutItem, withDefaultLayout} from './palette-layout.js';
 import type {AppliedPaletteLayout, PaletteLayout, SavedPaletteLayouts} from './palette-layout.js';
 import {getPalettePaneChoice} from './palette-pane-choice.js';
 import {attachPaletteCategoryGroups, hasCategoryGroups} from
     './palette-category-groups.js';
 
+const isJapaneseLocale = (locale: string) => /^ja(?:-|$)/i.test(locale);
+
 /** Each editor host has its own palette state and lifecycle. */
-export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, openPaletteEditor, describeExtension, styles, showPaletteMenu = true}: {
+export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, categoryIcons = {}, describeExtension, extensionCategories, styles, showPaletteMenu = true}: {
     getScratchBlocks(): {getMainWorkspace?(): object} | undefined;
     openExtensionLibrary(document: Document): void;
-    /** Shows the block palette editor in a panel of the host. False when it cannot, and a dialog opens instead. */
-    openPaletteEditor?(document: Document): boolean;
+    /** White pictures of the standard groups, by category ID, for the block palette editor. */
+    categoryIcons?: Readonly<Record<string, string>>;
     /** What an extension says that it is for, such as in the host's catalog. */
     describeExtension?(id: string, locale: string): Promise<string | undefined>;
+    /** The kinds of extensions, which the block palette editor in a panel sorts the block groups into. */
+    extensionCategories?(locale: string): Promise<readonly PaletteExtensionCategory[]>;
     styles: Record<string, string>;
     /** Whether this host offers the palette settings and extension menu. */
     showPaletteMenu?: boolean;
@@ -37,6 +41,25 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     const closeOnDragExit = new WeakMap();
     const palettes = new Set<(horizontal: boolean) => void>();
     let horizontalLayout = false;
+    // The direction chosen in the palette's menu stays in the browser, and comes before the host's.
+    const directionKey = 'tw-plus-palette-direction';
+    const chosenDirection = () => {
+        try {
+            const saved = localStorage.getItem(directionKey);
+            return saved === 'horizontal' ? true : saved === 'vertical' ? false : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const chooseDirection = (horizontal: boolean) => {
+        try {
+            if (horizontal === horizontalLayout) localStorage.removeItem(directionKey);
+            else localStorage.setItem(directionKey, horizontal ? 'horizontal' : 'vertical');
+        } catch {
+            // It lasts while the page does.
+        }
+        for (const setMode of palettes) setMode(horizontal);
+    };
 
     type ImportedBlock = {opcode?: string; shadow?: boolean};
     type Share = (payload: unknown, targetId: string, fromTargetId?: string) => Promise<unknown>;
@@ -307,7 +330,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
 
     const setHorizontalBlockPalette = (horizontal: boolean) => {
         horizontalLayout = horizontal;
-        for (const setMode of palettes) setMode(horizontal);
+        for (const setMode of palettes) setMode(chosenDirection() ?? horizontal);
     };
 
     const openDetachedBlockPalette = options => {
@@ -705,21 +728,74 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             paletteVM?.runtime.emitProjectChanged();
             refreshPalettes();
         };
-        const openEditor = () => openBlockPaletteEditor(doc, {
-            locale: getLocale(),
-            horizontal,
-            groups: sourceGroups(),
-            initial: shownLayouts(inCodeArea()),
-            onApply: keepLayouts,
-            onCancel() {},
-            onManageExtensions(saved) {
-                keepLayouts(saved);
-                openExtensionLibrary();
+        let finishEditing: (() => void) | undefined;
+        /** Opens the block palette editor over the palette, for this palette. The code beside it stays in reach. */
+        const editInPlace = () => {
+            finishEditing?.();
+            const area = surface.parentElement!;
+            const japanese = isJapaneseLocale(getLocale());
+            const frame = doc.createElement('section');
+            frame.className = 'tw-palette-in-place';
+            const title = japanese ? 'ブロックパレットを編集' : 'Edit the block palette';
+            frame.setAttribute('aria-label', title);
+            const heading = doc.createElement('header');
+            heading.textContent = title;
+            const done = doc.createElement('button');
+            done.type = 'button';
+            done.textContent = japanese ? '完了' : 'Done';
+            heading.append(done);
+            const body = doc.createElement('div');
+            frame.append(heading, body);
+            // What is done here is not a press on the code under it.
+            for (const type of ['mousedown', 'touchstart', 'contextmenu', 'wheel']) {
+                frame.addEventListener(type, event => event.stopPropagation(), {passive: true});
             }
-        });
-        const paletteMenu = showPaletteMenu ? attachPaletteMenuButton(menu, getLocale, () => [], () => {
-            // The host shows the editor in a panel, unless it has none for this window.
-            if (!openPaletteEditor?.(doc)) openEditor();
+            const follow = () => frame.toggleAttribute('data-horizontal', horizontal);
+            follow();
+            // A phone shows a part of the code area. The editor takes the whole width of the screen there.
+            const screen = doc.documentElement.clientWidth;
+            const {left, right} = area.getBoundingClientRect();
+            const narrow = Math.min(right, screen) - left < 480;
+            frame.toggleAttribute('data-narrow', narrow);
+            (narrow ? doc.body : area.parentElement!).append(frame);
+            const place = () => {
+                frame.style.left = narrow ? '0' : `${area.offsetLeft}px`;
+                frame.style.top = `${narrow ? area.getBoundingClientRect().top : area.offsetTop}px`;
+                frame.style.setProperty('--code-width', `${narrow ? screen : area.offsetWidth}px`);
+                frame.style.setProperty('--code-height', `${area.offsetHeight}px`);
+            };
+            place();
+            const observer = new win.ResizeObserver(place);
+            observer.observe(area);
+            const stop = editBlockPalette(workspace, body, {
+                locale: getLocale(), categoryIcons, horizontal,
+                onEditing: editing => { if (!editing) finishEditing?.(); },
+                onHorizontal(next) {
+                    if (next !== horizontal) chooseDirection(next);
+                    follow();
+                }
+            });
+            finishEditing = () => {
+                finishEditing = undefined;
+                observer.disconnect();
+                stop();
+                frame.remove();
+            };
+            done.addEventListener('click', () => finishEditing?.());
+        };
+        const paletteMenu = showPaletteMenu ? attachPaletteMenuButton(menu, getLocale, locale => {
+            const japanese = isJapaneseLocale(locale);
+            const saved = withDefaultLayout(shownLayouts(inCodeArea()), japanese ? '標準' : 'Standard');
+            return [
+                {label: japanese ? 'ブロックパレットを選ぶ' : 'Choose a block palette', items: saved.layouts.map(({id, name}) => ({
+                    label: name, checked: id === saved.active, onSelect: () => keepLayouts({...saved, active: id})
+                }))},
+                {label: japanese ? 'レイアウト' : 'Layout', items: [false, true].map(next => ({
+                    label: next ? japanese ? '水平レイアウト' : 'Horizontal layout' : japanese ? '垂直レイアウト' : 'Vertical layout',
+                    checked: horizontal === next, onSelect: () => chooseDirection(next)
+                }))},
+                {label: japanese ? '編集' : 'Edit', separated: true, onSelect: editInPlace}
+            ];
         }) : undefined;
 
         // The GUI selects an extension by its ID once it is added; one shown as a group selects its first shown group.
@@ -1011,7 +1087,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 layouts: () => shownLayouts(inCodeArea()),
                 change: keepLayouts,
                 manageExtensions: openExtensionLibrary,
-                describeExtension: describeExtension && (id => describeExtension(id, getLocale()))
+                describeExtension: describeExtension && (id => describeExtension(id, getLocale())),
+                extensionCategories: extensionCategories && (() => extensionCategories(getLocale()))
             },
             borrow(read) {
                 if (detached) return read();
@@ -1052,6 +1129,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             paletteRefreshers.delete(redraw);
             replacementHosts.delete(workspace);
             if (replacementDialog?.host === replacementHost) replacementDialog.close();
+            finishEditing?.();
             paletteMenu?.dispose();
             groups.dispose();
             kept.dispose();
@@ -1071,7 +1149,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const firstTree = workspace.options.languageTree;
         if (hasCategoryGroups(firstTree)) toolbox.populate_(firstTree.cloneNode(true));
         palettes.add(setMode);
-        setMode(horizontalLayout);
+        setMode(chosenDirection() ?? horizontalLayout);
     };
 
     const installHorizontalBlockPalette = (ScratchBlocks,

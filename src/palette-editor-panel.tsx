@@ -6,10 +6,13 @@ import {attachPaletteZoom, paletteZoom} from './palette-zoom.ts';
 import type {PaletteMirrorPort} from './palette-mirror.ts';
 import Palette, {EmptyPalette, panelScale} from './detached-block-palette-view.tsx';
 import type {PaletteItem, PaletteSource} from './detached-block-palette.ts';
+import {paletteSourceModes, paletteSourceSorts} from './palette-source-tree.ts';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
 
 /** Shorter than this, as on a phone, the finished palette is one row of blocks. */
 const editorHeight = 400;
+/** Narrower than this, the parts of the editor do not stand side by side. */
+const columnsWidth = 480;
 
 interface PanelProps {
     source?: PaletteSource;
@@ -20,6 +23,9 @@ interface PanelProps {
     onEditing(editing: boolean): void;
     startDrag(item: PaletteItem, data: DataTransfer): void;
     endDrag(): void;
+    /** Where the editor is for the palette in the code: whether that is horizontal, and what changes it. */
+    horizontal?: boolean;
+    onHorizontal?(horizontal: boolean): void;
 }
 
 const storageKey = 'tw-plus-palette-editor-arrangement';
@@ -30,9 +36,12 @@ function readArrangement(): PaletteEditorArrangement {
         const share = (value: unknown): value is [number, number, number] => Array.isArray(value) && value.length === 3 &&
             value.every(size => typeof size === 'number' && size > 0 && size < 1);
         const {stack, columns} = saved.sizes ?? {};
+        const {mode, sort} = saved.source ?? {};
         return {direction: saved.direction === 'columns' ? 'columns' : 'stack', sizes: {
             stack: share(stack) ? stack : defaultArrangement.sizes.stack,
             columns: share(columns) ? columns : defaultArrangement.sizes.columns
+        }, source: {
+            mode: paletteSourceModes.includes(mode) ? mode : 'flat', sort: paletteSourceSorts.includes(sort) ? sort : 'palette'
         }};
     } catch {
         return defaultArrangement;
@@ -82,18 +91,18 @@ function Zoomed({workspace, children}: {workspace?: {cancelCurrentGesture(): voi
 }
 
 /** The palette of the code once more, made of the same parts. */
-function Mirror({port, zoom, onSize}: {port: PaletteMirrorPort; zoom: number; onSize(id: string, size: {width: number; height: number}): void}) {
+function Mirror({port, zoom, vertical, onSize}: {port: PaletteMirrorPort; zoom: number; vertical: boolean; onSize(id: string, size: {width: number; height: number}): void}) {
     const ref = React.useRef<HTMLDivElement>(null);
     const sized = React.useRef(onSize);
     sized.current = onSize;
     const mirror = React.useRef<ReturnType<typeof attachPaletteMirror>>();
     React.useLayoutEffect(() => {
-        const attached = mirror.current = attachPaletteMirror(ref.current!, port, {zoom, onSize: (id, size) => sized.current(id, size)});
+        const attached = mirror.current = attachPaletteMirror(ref.current!, port, {zoom, vertical, onSize: (id, size) => sized.current(id, size)});
         return () => {
             mirror.current = undefined;
             attached.dispose();
         };
-    }, [port]);
+    }, [port, vertical]);
     React.useLayoutEffect(() => mirror.current?.zoom(zoom), [zoom]);
     return <div ref={ref} className="tw-palette-mirror" />;
 }
@@ -107,18 +116,20 @@ export default function PaletteEditorPanel({source, ...props}: PanelProps) {
     return source?.editor ? <Panel key={key.current.serial} source={source} {...props} /> : <EmptyPalette locale={locale} />;
 }
 
-function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, endDrag}: PanelProps & {source: PaletteSource}) {
+function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, endDrag, horizontal, onHorizontal}: PanelProps & {source: PaletteSource}) {
     const editor = source.editor!;
     const [, refresh] = React.useReducer((value: number) => value + 1, 0);
     React.useLayoutEffect(() => source.subscribe(refresh), [source]);
     const root = React.useRef<HTMLDivElement>(null);
     const [short, setShort] = React.useState(false);
+    const [narrow, setNarrow] = React.useState(false);
     React.useLayoutEffect(() => {
         const element = root.current;
         const view = element?.ownerDocument.defaultView;
         if (!element || !view?.ResizeObserver) return;
         const observer = new view.ResizeObserver(() => {
             if (element.clientHeight) setShort(element.clientHeight < editorHeight);
+            if (element.clientWidth) setNarrow(element.clientWidth < columnsWidth);
         });
         observer.observe(element);
         return () => observer.disconnect();
@@ -155,7 +166,10 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
         refresh();
     };
 
-    const [arranged] = React.useState(readArrangement);
+    const [arranged] = React.useState(() => {
+        const saved = readArrangement();
+        return horizontal === undefined ? saved : {...saved, direction: horizontal ? 'columns' as const : 'stack' as const};
+    });
     // Scratch Blocks drags a block only within a window. In another one the blocks are pictures the browser drags.
     const [sameWindow, setSameWindow] = React.useState(true);
     React.useLayoutEffect(() => {
@@ -163,11 +177,16 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
     }, [source]);
     const groups = editor.groups().map(group => ({...group, ...(!group.iconURI && {glyph: categoryIcons[group.id]})}));
     return <div ref={root} className="tw-palette-editor-panel" data-short={short || undefined}>
-        <BlockPaletteEditor locale={locale} horizontal groups={groups} describeExtension={editor.describeExtension} initial={saved} editing={editing} onEditing={onEditing}
+        <BlockPaletteEditor locale={locale} horizontal narrow={narrow} groups={groups} describeExtension={editor.describeExtension}
+            extensionCategories={editor.extensionCategories} initial={saved} editing={editing} onEditing={onEditing}
             onChange={change} onUndo={undo.current.length ? back : null}
-            arrangement={arranged} onArrangement={keepArrangement}
-            renderResult={onSize => <Zoomed workspace={source.mirror?.workspace}>{zoom =>
-                source.mirror && sameWindow && !short ? <Mirror port={source.mirror} zoom={zoom} onSize={onSize} /> :
+            arrangement={arranged} onArrangement={next => {
+                // The direction is that of the palette in the code then, and not of the panel.
+                keepArrangement(onHorizontal ? {...next, direction: readArrangement().direction} : next);
+                onHorizontal?.(next.direction === 'columns');
+            }}
+            renderResult={(onSize, direction) => <Zoomed workspace={source.mirror?.workspace}>{zoom =>
+                source.mirror && sameWindow && !short ? <Mirror port={source.mirror} zoom={zoom} vertical={direction === 'stack'} onSize={onSize} /> :
                     <Palette source={source} locale={locale} categoryIcons={categoryIcons} panel scale={panelScale * zoom}
                         startDrag={startDrag} endDrag={endDrag} />}</Zoomed>}
             onManageExtensions={editor.manageExtensions && (() => {

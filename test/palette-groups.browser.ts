@@ -202,6 +202,33 @@ test('the block palette editor in a panel makes a palette, whose blocks are drag
     await panel.locator('[data-group-id="motion"]').focus();
     await page.keyboard.press('Enter');
 
+    // The groups are also shown in folders, as a tree and in columns.
+    const kinds = panel.locator('.tw-bpe-kind');
+    await panel.getByRole('searchbox', {name: 'Filter'}).fill('no such group');
+    await panel.getByText('No group matches.').waitFor();
+    await panel.getByRole('searchbox', {name: 'Filter'}).fill('');
+    await panel.getByRole('button', {name: 'As folders'}).click();
+    assert.equal(await panel.locator('[data-group-id="motion"]').count(), 0);
+    await kinds.filter({hasText: 'Standard blocks'}).click();
+    await panel.locator('.tw-bpe-source-folders [data-group-id="motion"]').waitFor();
+    await panel.getByRole('button', {name: 'As a tree'}).click();
+    await kinds.first().focus();
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await panel.locator('[data-group-id="motion"]').count(), 0);
+    await panel.getByRole('button', {name: 'As columns'}).click();
+    await panel.locator('.tw-bpe-column [data-group-id="motion"]').click();
+    await panel.locator('.tw-bpe-column-blocks li').first().waitFor();
+    await panel.getByRole('button', {name: 'As a list'}).click();
+
+    // The standard palette is locked: nothing is added to it.
+    const add = panel.getByRole('button', {name: 'Add', exact: true});
+    await add.waitFor();
+    await panel.locator('.dv-tab').nth(0).locator('.dv-default-tab-content').click();
+    await panel.locator('.tw-bpe-locked').first().waitFor();
+    assert.equal(await add.count(), 0);
+    await panel.locator('.dv-tab').nth(1).locator('.dv-default-tab-content').click();
+    await add.waitFor();
+
     // The parts for editing close to their headings one by one, and both go away while the switch is off.
     const available = panel.getByRole('button', {name: 'Available groups'});
     const used = panel.getByRole('button', {name: 'Groups to use'});
@@ -211,6 +238,15 @@ test('the block palette editor in a panel makes a palette, whose blocks are drag
     await panel.getByRole('switch', {name: 'Edit'}).click();
     await used.waitFor({state: 'hidden'});
     assert.ok(await available.isHidden());
+
+    // The layout also arranges the palette: a column of categories with the chosen one's blocks beside it, or a row.
+    const column = await box(panel.locator('.tw-palette-mirror__menu'));
+    assert.ok(column.height > column.width * 2);
+    const beside = await box(panel.locator('.tw-palette-mirror__list .blocklyBlockCanvas > .blocklyDraggable').first());
+    assert.ok(beside.x >= column.x + column.width);
+    await panel.getByRole('button', {name: 'Horizontal layout'}).click();
+    const row = await box(panel.locator('.tw-palette-mirror__menu'));
+    assert.ok(row.width > row.height * 2);
 
     // The palette is drawn as the one in the code, also while that one is hidden.
     await page.evaluate(() => { document.getElementById('workspace')!.style.visibility = 'hidden'; });
