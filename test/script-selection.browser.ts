@@ -357,6 +357,13 @@ test('deleting a used function definition with other scripts is rolled back as a
     try {
         await toggle(page, 'a');
         await toggle(page, 'definition');
+        await page.evaluate(() => {
+            const f = (globalThis as any).fixture;
+            const pane = f.workspace.getInjectionDiv();
+            pane.setAttribute('data-tw-layout-practice', 'deleteBlocked-1');
+            f.actions = [];
+            pane.addEventListener('tw-plus-layout-action', (event: CustomEvent) => f.actions.push(event.detail));
+        });
         await page.keyboard.press('Delete');
         await settle(page);
         await page.waitForFunction(() => (globalThis as any).fixture.exists('definition'));
@@ -365,8 +372,10 @@ test('deleting a used function definition with other scripts is rolled back as a
         // The notice is the common dialog frame, not the browser's alert.
         const notice = page.getByRole('dialog', {name: 'The deletion was undone'});
         await expect(notice).toBeVisible();
+        assert.deepEqual(await fixture(page, 'fixture.actions'), []);
         await notice.getByRole('button', {name: 'OK', exact: true}).click();
         await expect(notice).toHaveCount(0);
+        assert.deepEqual(await fixture(page, 'fixture.actions'), [{action: 'deleteBlocked', ids: ['a', 'definition']}]);
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
