@@ -177,3 +177,32 @@ test('the detached palette opens groups in child palettes, below a column of cat
     assert.deepEqual(errors, []);
     await page.close();
 });
+
+test('a block dragged from a palette in a panel goes under the pointer, and back over the panel it is deleted', async () => {
+    const {page, errors} = await open();
+    await page.evaluate(() => { (globalThis as any).palette.mount(); });
+    const preview = page.locator('#palette-panel .tw-detached-palette__blocks button svg').first();
+    const blocks = () => page.evaluate(() => (globalThis as any).palette.blocks() as string[]);
+    const drag = async (from: {x: number; y: number}, to: {x: number; y: number}) => {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x - 8, from.y + 2);
+        await page.mouse.move(to.x, to.y, {steps: 5});
+        await page.mouse.up();
+        await page.waitForTimeout(100);
+    };
+    const source = await box(preview);
+    const start = {x: source.x + 6, y: source.y + 8};
+    await drag(start, {x: 420, y: 300});
+    assert.equal((await blocks()).length, 1);
+    const placed = await box(page.locator('.blocklyBlockCanvas .blocklyDraggable:visible').last());
+    assert.ok(placed.x <= 420 && placed.x + placed.width >= 420 && placed.y <= 300 && placed.y + placed.height >= 300,
+        'the block is under the pointer');
+    await page.evaluate(() => (globalThis as any).palette.undo());
+    assert.deepEqual(await blocks(), [], 'one undo takes it away');
+    await drag(start, {x: 420, y: 300});
+    await drag({x: 420, y: 300}, {x: source.x + 20, y: source.y + 60});
+    assert.deepEqual(await blocks(), [], 'dropped on the palette');
+    assert.deepEqual(errors, []);
+    await page.close();
+});

@@ -3,7 +3,7 @@
 import styles from '../../src/styles.css';
 import {attachPaletteCategoryGroups} from '../../dist/palette-category-groups.js';
 import {createPaletteOrder} from '../../dist/palette-category-visibility.js';
-import {connectDetachedBlockPalette, openDetachedBlockPalette} from '../../dist/detached-block-palette.js';
+import {connectDetachedBlockPalette, mountBlockPalette, openDetachedBlockPalette} from '../../dist/detached-block-palette.js';
 
 declare const EditorRuntime: any;
 declare const Blockly: any;
@@ -66,6 +66,16 @@ const addStyles = (doc: Document) => {
         reorders: () => reorders,
         ids: () => categories().map((category: any) => category.id_),
         selected: () => toolbox.getSelectedItem()?.id_,
+        blocks: () => workspace.getTopBlocks().map((block: any) => block.type),
+        undo: () => workspace.undo(false),
+        mount() {
+            const host = document.createElement('div');
+            host.id = 'palette-panel';
+            host.style.cssText = 'position:fixed;inset:0 0 0 auto;width:300px;z-index:200;background:white';
+            document.body.append(host);
+            addStyles(document);
+            return mountBlockPalette(host, {locale: 'en', categoryIcons: {}, getWorkspace: () => workspace});
+        },
         openDetached: () => openDetachedBlockPalette(workspace, {locale: 'en', categoryIcons: {}, decorate: addStyles})
     };
 };

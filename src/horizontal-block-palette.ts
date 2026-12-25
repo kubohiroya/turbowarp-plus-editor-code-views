@@ -4,7 +4,8 @@ import {attachPaletteCategorySearch, matchPaletteBlocks, paletteSearchHeight} fr
     './palette-category-search.js';
 import {attachPaletteDropdownResize} from './palette-dropdown-resize.js';
 import {attachKeptOpenFlyouts} from './kept-open-flyouts.js';
-import {connectDetachedBlockPalette, openDetachedBlockPalette as openPaletteWindow, installGestureOwnerDocument, moveBlockWidgets} from
+import type {BlockPaletteOptions} from './detached-block-palette.js';
+import {connectDetachedBlockPalette, mountBlockPalette as mountPalette, openDetachedBlockPalette as openPaletteWindow, installGestureOwnerDocument, moveBlockWidgets} from
     './detached-block-palette.js';
 import {attachPaletteMenuButton, createPaletteOrder, createPaletteVisibilityStore, extensionPaletteCatalog, groupOfOpcode,
     installExtensionPaletteGroups, paletteGroupLineage, paletteReplacementGroups, paletteScreenStateKey, splitExtensionCategories,
@@ -310,6 +311,10 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         if (workspace) openPaletteWindow(workspace, options);
     };
 
+    /** Show the palette in a place of the host's choice besides the palettes in the code. */
+    const mountBlockPalette = (mount: HTMLElement, options: Omit<BlockPaletteOptions, 'getWorkspace'>) =>
+        mountPalette(mount, {...options, getWorkspace: () => getScratchBlocks()?.getMainWorkspace()});
+
     const attach = (ScratchBlocks, toolbox, {allowManualToggle, allowCategoryReorder}) => {
         const workspace = toolbox.workspace_;
         const flyout = toolbox.flyout_;
@@ -537,7 +542,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             groups.syncButtons(openId);
         };
 
-        toolbox.getWidth = () => horizontal ? 0 : original.getWidth.call(toolbox);
+        toolbox.getWidth = () => horizontal || detached ? 0 : original.getWidth.call(toolbox);
         toolbox.getHeight = () => {
             if (!horizontal) return original.getHeight.call(toolbox);
             if (detached) return 0;
@@ -547,6 +552,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
         // The menu stays a drop-to-delete target even when the popover is closed.
         toolbox.getClientRect = () => {
+            if (detached) return null;
             if (!horizontal) return original.getClientRect.call(toolbox);
             const {left, top, right, bottom, width, height} = menu.getBoundingClientRect();
             return {left, top, width, height, contains: ({x, y}) => x >= left && x <= right && y >= top && y <= bottom};
@@ -947,12 +953,37 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 const category = categoryById(id);
                 if (category) showCategory(category, 0);
             },
+            customize: paletteMenu && openEditor,
+            borrow(read) {
+                if (detached) return read();
+                const scroll = flyout.getScrollPos();
+                const selected = toolbox.getSelectedItem();
+                const category = horizontal ? categoryById(openId) : selected;
+                try {
+                    return read();
+                } finally {
+                    flyout.scrollTarget = null;
+                    if (horizontal && !category) flyout.hide();
+                    else if (horizontal && search.query) {
+                        showAllCategories();
+                        flyout.setScrollPos(scroll);
+                    } else if (horizontal) showCategory(category, scroll);
+                    else {
+                        toolbox.refreshSelection();
+                        flyout.setScrollPos(scroll);
+                    }
+                }
+            },
             setDetached(value) {
                 close();
                 detached = value;
                 menuHeight = undefined;
                 for (const element of [menu, panel, scrollbar]) element.toggleAttribute('data-detached-palette-source', value);
-                if (!value) flyout.hide();
+                if (!value) {
+                    flyout.hide();
+                    // The palette at the side always shows its blocks.
+                    if (!horizontal) toolbox.refreshSelection();
+                }
                 kept.sync();
                 workspace.resize();
             }
@@ -1009,5 +1040,5 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
     };
 
-    return {connectPaletteVisibility, suggestPaletteReplacements, setHorizontalBlockPalette, openDetachedBlockPalette, installHorizontalBlockPalette};
+    return {connectPaletteVisibility, suggestPaletteReplacements, setHorizontalBlockPalette, openDetachedBlockPalette, mountBlockPalette, installHorizontalBlockPalette};
 }

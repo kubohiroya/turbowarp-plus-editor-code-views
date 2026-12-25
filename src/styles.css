@@ -245,6 +245,52 @@
     right: 0;
 }
 
+/* The palette inside a panel of the editor. */
+
+.tw-detached-palette--panel {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    inset: auto;
+    block-size: 100%;
+}
+
+.tw-detached-palette--panel .tw-detached-palette__blocks {
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.tw-detached-palette--panel:not([data-palette-orientation="vertical"]) .tw-detached-palette__blocks > span {
+    flex: 0 0 100%;
+}
+
+.tw-detached-palette--panel[data-palette-orientation="vertical"] .tw-detached-palette__categories {
+    margin-right: 0;
+}
+
+.tw-detached-palette--panel .tw-detached-palette__blocks > span {
+    white-space: nowrap;
+}
+
+.tw-detached-palette--panel[data-palette-orientation="vertical"] .tw-detached-palette__blocks {
+    flex-flow: row nowrap;
+    align-items: center;
+    touch-action: pan-x;
+}
+
+[data-palette-deleting] .tw-detached-palette--panel {
+    box-shadow: inset 0 0 0 3px var(--looks-secondary, #ff4c4c);
+}
+
+[data-palette-deleting] .tw-detached-palette--panel .tw-detached-palette__content {
+    opacity: 0.5;
+}
+
+.tw-detached-palette__empty {
+    margin: 0;
+    padding: 12px;
+}
+
 /* Reordering palette categories. */
 
 .tw-palette-category-reordering,
