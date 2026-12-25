@@ -67,6 +67,40 @@ function positionIn(destination: Destination, {x, y}: Point) {
     }
 }
 
+/**
+ * A translucent picture of the script that a drop would copy, drawn in the view under the
+ * pointer. The dragged block itself is clipped by the pane or window that it started in.
+ */
+function createGhost(root: SVGElement) {
+    const picture = root.cloneNode(true) as SVGElement;
+    // The copy must not be found as a block, and filters belong to the source document.
+    for (const element of [picture, ...picture.querySelectorAll('*')]) {
+        for (const name of ['id', 'data-id', 'filter', 'tabindex']) element.removeAttribute(name);
+    }
+    picture.removeAttribute('transform');
+    picture.classList.remove('blocklySelected', 'blocklyDragging');
+    picture.dataset.blockDragGhost = '';
+    picture.setAttribute('aria-hidden', 'true');
+    picture.style.opacity = '0.6';
+    picture.style.pointerEvents = 'none';
+    let shown = picture;
+    return {
+        show({workspace}: Destination, {x, y}: Point) {
+            const canvas = workspace.getCanvas() as SVGElement;
+            const layer = canvas.parentNode!;
+            if (shown.parentNode !== layer) {
+                shown.remove();
+                shown = canvas.ownerDocument.importNode(picture, true);
+                // Outside the canvas, whose bounds decide how far the view scrolls.
+                layer.insertBefore(shown, canvas.nextSibling);
+            }
+            shown.setAttribute('transform',
+                `${canvas.getAttribute('transform') ?? ''} translate(${workspace.RTL ? -x : x},${y})`);
+        },
+        hide() { shown.remove(); }
+    };
+}
+
 export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, prepareImport}: {
     vm: VMPort; workspace; ScratchBlocks; onError(error: unknown): void;
     prepareImport(target: TargetPort): (receipt: BlockImportReceipt) => void;
@@ -94,6 +128,18 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
     const current = (destination: Destination) => !disposed && destinations.has(destination) &&
         destination.element.isConnected && vm.runtime.getTargetById(destination.target.id) === destination.target;
 
+    /** The view under the pointer, and where a script dropped there goes. */
+    function dropAt(event: MouseEvent, document: Document) {
+        for (const destination of destinations) {
+            const element = destination.element;
+            const point = windowPoint(event, document, element.ownerDocument);
+            if (!point || !current(destination) ||
+                !element.contains(element.ownerDocument.elementFromPoint(point.x, point.y))) continue;
+            const position = positionIn(destination, point);
+            if (position) return {destination, position};
+        }
+    }
+
     installDragStart(blocks);
     sources.set(workspace, dragger => {
         clearDrag?.();
@@ -106,11 +152,15 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
         const source = workspace.getInjectionDiv().ownerDocument as Document;
         const stage = vm.runtime.getTargetForStage();
         blocks.Events.fireNow_();
-        const root = block.getRootBlock().id;
+        const rootBlock = block.getRootBlock();
+        const root = rootBlock.id;
+        // A drop copies the whole script, so draw it before this drag takes a part out.
+        const ghost = createGhost(rootBlock.getSvgRoot());
 
         const listeners = new AbortController();
         clearDrag = () => {
             listeners.abort();
+            ghost.hide();
             onDragDisposed.delete(dragger);
             clearDrag = undefined;
         };
@@ -124,6 +174,9 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                 if (host && clientX >= 0 && clientY >= 0 && clientX < host.innerWidth && clientY < host.innerHeight) {
                     windowOffsets.set(host, {x: screenX - clientX - host.screenX, y: screenY - clientY - host.screenY});
                 }
+                const drop = dropAt(event, document);
+                if (drop) ghost.show(drop.destination, drop.position);
+                else ghost.hide();
             }, capture);
             document.addEventListener('keydown', event => {
                 if (event.key !== 'Escape') return;
@@ -139,13 +192,9 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                         vm.editingTarget !== target || vm.runtime.getTargetById(target.id) !== target ||
                         vm.runtime.getTargetForStage() !== stage) return;
 
-                for (const destination of destinations) {
-                    const element = destination.element;
-                    const point = windowPoint(event, document, element.ownerDocument);
-                    if (!point || !current(destination) ||
-                        !element.contains(element.ownerDocument.elementFromPoint(point.x, point.y))) continue;
-                    const position = positionIn(destination, point);
-                    if (!position) continue;
+                const drop = dropAt(event, document);
+                if (drop) {
+                    const {destination, position} = drop;
                     event.preventDefault();
                     event.stopImmediatePropagation();
                     finishAtSource(blocks, workspace, gesture, blocks.Events.getGroup());
