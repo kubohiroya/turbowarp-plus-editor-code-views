@@ -656,6 +656,8 @@ export const blockPaletteEditorLabel = (locale: string) => japanese(locale) ? 'ã
 export interface PaletteMenuItem {
     label: string;
     onSelect?(): void;
+    /** The lines of a picture before the label, as an SVG path in a square of 16. */
+    icon?: string;
     /** Whether the item is the one in use, for items that are choices of one setting. */
     checked?: boolean;
     /** A menu that opens beside the item in place of what it does. */
@@ -738,8 +740,12 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
             submenu.previousElementSibling!.setAttribute('aria-expanded', 'false');
         }
     };
-    /** Beside the item that opens it: on the right, on the left where there is no room, or under it on a phone. */
+    /** Beside the item that opens it: on the right, or on the left where there is no room. On a phone it opens in the list. */
     const placeSubmenu = (submenu: HTMLElement, entry: HTMLElement) => {
+        if (popup!.hasAttribute('data-narrow')) {
+            place();
+            return;
+        }
         const {clientWidth, clientHeight} = doc.documentElement;
         const list = entry.parentElement!.getBoundingClientRect();
         const item = entry.getBoundingClientRect();
@@ -768,6 +774,8 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
         if (!items.length) return;
         popup = doc.createElement('div');
         popup.className = 'tw-palette-menu';
+        const {clientWidth} = doc.documentElement;
+        popup.toggleAttribute('data-narrow', clientWidth > 0 && clientWidth < 600);
         popup.setAttribute('role', 'menu');
         popup.setAttribute('aria-label', menuButtonLabel(locale));
         const fill = (list: HTMLElement, items: readonly PaletteMenuItem[]) => {
@@ -782,6 +790,16 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
                 entry.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio');
                 if (item.checked !== undefined) entry.setAttribute('aria-checked', String(item.checked));
                 entry.textContent = item.label;
+                if (items.some(({icon}) => icon)) {
+                    // The labels of a list stay in line where only some items have a picture.
+                    const picture = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    picture.setAttribute('viewBox', '0 0 16 16');
+                    picture.setAttribute('aria-hidden', 'true');
+                    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', item.icon ?? '');
+                    picture.append(path);
+                    entry.prepend(picture);
+                }
                 list.append(entry);
                 if (!item.items) {
                     entry.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') closeSubmenus(list); });
@@ -811,7 +829,10 @@ export function attachPaletteMenuButton(menu: HTMLElement, getLocale: () => stri
                     event.stopPropagation();
                     // Without a mouse, whose pointer opens it, a second press closes what may cover other items.
                     if (submenu.hidden || (event as PointerEvent).pointerType === 'mouse') open();
-                    else closeSubmenus(list);
+                    else {
+                        closeSubmenus(list);
+                        place();
+                    }
                 });
                 entry.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') open(); });
                 list.append(submenu);

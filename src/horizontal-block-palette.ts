@@ -17,6 +17,7 @@ import type {PaletteSourceGroup} from './block-palette-editor.js';
 import {activePaletteLayout, appendLayoutItem, applyPaletteLayoutToTree, layoutPaletteOrder, layoutReferences, newLayoutKey,
     layoutMembers, pathOfKey, removeLayoutItem, withDefaultLayout} from './palette-layout.js';
 import type {AppliedPaletteLayout, PaletteLayout, SavedPaletteLayouts} from './palette-layout.js';
+import {paletteIcons} from './palette-icons.js';
 import {getPalettePaneChoice} from './palette-pane-choice.js';
 import {attachPaletteCategoryGroups, hasCategoryGroups} from
     './palette-category-groups.js';
@@ -792,9 +793,9 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 }))},
                 {label: japanese ? 'レイアウト' : 'Layout', items: [false, true].map(next => ({
                     label: next ? japanese ? '水平レイアウト' : 'Horizontal layout' : japanese ? '垂直レイアウト' : 'Vertical layout',
-                    checked: horizontal === next, onSelect: () => chooseDirection(next)
+                    icon: next ? paletteIcons.horizontal : paletteIcons.vertical, checked: horizontal === next, onSelect: () => chooseDirection(next)
                 }))},
-                {label: japanese ? '編集' : 'Edit', separated: true, onSelect: editInPlace}
+                {label: japanese ? '編集' : 'Edit', icon: paletteIcons.edit, separated: true, onSelect: editInPlace}
             ];
         }) : undefined;
 

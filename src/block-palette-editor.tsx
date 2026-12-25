@@ -10,6 +10,7 @@ import {appendLayoutItem, duplicatePaletteLayout, insertLayoutItem, itemAt, layo
 import type {PaletteLayout, PaletteLayoutDrop, PaletteLayoutFolder, PaletteLayoutGroup, PaletteLayoutItem, PaletteLayoutMember,
     PaletteLayoutMode, PaletteLayoutOmission, PaletteWindowState, SavedPaletteLayouts} from './palette-layout.ts';
 
+import {paletteIcons} from './palette-icons.ts';
 import {SourceBrowser} from './palette-source-browser.tsx';
 import {listSourceGroups, paletteSourceModes, paletteSourceSorts, paletteSourceTree} from './palette-source-tree.ts';
 import type {PaletteExtensionCategory, PaletteSourceMode, PaletteSourceNode, PaletteSourceSort, PaletteSourceView} from './palette-source-tree.ts';
@@ -1106,15 +1107,14 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                             title={text[direction]} aria-label={text[direction]} aria-pressed={this.direction === direction}
                             onClick={() => this.arrange({direction})}>
                             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
-                                strokeWidth="1.4"><path d={direction === 'stack' ? 'M2 2.5h12v11H2zM2 6h12M2 9.7h12' :
-                                    'M2 2.5h12v11H2zM6 2.5v11M10 2.5v11'} /></svg>
+                                strokeWidth="1.4"><path d={direction === 'stack' ? paletteIcons.vertical : paletteIcons.horizontal} /></svg>
                         </button>)}
                     </span>
                     <button type="button" role="switch" className="tw-bpe-edit" title={text.edit} aria-label={text.edit}
                         aria-checked={this.props.editing !== false}
                         onClick={() => this.props.onEditing?.(this.props.editing === false)}>
                         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
-                            strokeWidth="1.4" strokeLinejoin="round"><path d="M2.5 13.5l.8-3.4 7.6-7.6 2.6 2.6-7.6 7.6zM9.3 4.1l2.6 2.6" /></svg>
+                            strokeWidth="1.4" strokeLinejoin="round"><path d={paletteIcons.edit} /></svg>
                     </button></> : <span className="tw-bpe-panel-note">{text.savedAs}</span>}
                 </h3>
                 {this.props.renderResult ? <div className="tw-bpe-result">{this.props.renderResult((id, size) => {
