@@ -348,10 +348,10 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
     }
 
     /** Undo an edit that left calls to a function without its definition, as Scratch does for one script. */
-    function rollBackOrphans(before: Set<string>) {
+    function rollBackOrphans(before: Set<string>, accepted?: () => void) {
         window.setTimeout(() => {
             const after = orphanCalls(workspace);
-            if (![...after].some(code => !before.has(code))) return;
+            if (![...after].some(code => !before.has(code))) return accepted?.();
             workspace.undo(false);
             const text = labels(getLocale(), 0);
             const frame = createPlusDialog(document, {title: text.inUse, closeLabel: text.close, size: 'small',
@@ -375,6 +375,8 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         const targets = deletable();
         if (!targets.length || readOnly()) return;
         const before = orphanCalls(workspace);
+        const token = injection.getAttribute('data-tw-layout-practice');
+        const ids = token?.startsWith('delete-') ? targets.map(block => block.id) : null;
         blocks.hideChaff?.();
         blocks.Events.setGroup(true);
         try {
@@ -383,7 +385,9 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
             blocks.Events.setGroup(false);
         }
         set([]);
-        rollBackOrphans(before);
+        rollBackOrphans(before, () => {
+            if (ids && injection.getAttribute('data-tw-layout-practice') === token) layoutAction(injection, 'delete', ids);
+        });
     }
 
     function startMarquee(event: MouseEvent) {
