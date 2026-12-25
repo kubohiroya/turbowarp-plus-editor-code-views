@@ -1535,6 +1535,7 @@
 
 .tw-palette-menu [aria-expanded]::after {
     float: inline-end;
+    margin-inline-start: 0.7rem;
     font-size: 0.7rem;
     line-height: 1.7;
     content: "▶";
