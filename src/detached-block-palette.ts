@@ -219,10 +219,7 @@ export function mountBlockPalette(mount: HTMLElement, {locale, categoryIcons, ge
     watch(doc);
     sourcesChanged();
     draw();
-    return {edit(next: boolean) {
-        editing = next;
-        draw();
-    }, dispose() {
+    return {dispose() {
         clearTimeout(timer);
         for (const controller of [...events.values(), ...documents.values()]) controller.abort();
         ReactDOM.unmountComponentAtNode(mount);

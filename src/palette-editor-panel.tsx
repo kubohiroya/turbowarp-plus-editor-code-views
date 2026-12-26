@@ -177,7 +177,7 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
     }, [source]);
     const groups = editor.groups().map(group => ({...group, ...(!group.iconURI && {glyph: categoryIcons[group.id]})}));
     return <div ref={root} className="tw-palette-editor-panel" data-short={short || undefined}>
-        <BlockPaletteEditor locale={locale} horizontal narrow={narrow} groups={groups} describeExtension={editor.describeExtension}
+        <BlockPaletteEditor locale={locale} narrow={narrow} groups={groups} describeExtension={editor.describeExtension}
             extensionCategories={editor.extensionCategories} initial={saved} editing={editing} onEditing={onEditing}
             onChange={change} onUndo={undo.current.length ? back : null}
             arrangement={arranged} onArrangement={next => {
