@@ -62,9 +62,12 @@ export interface BlockPaletteEditorProps {
     editing?: boolean;
     /** The switch for `editing` was pressed. */
     onEditing?(editing: boolean): void;
-    /** Draws the palette to use. `onSize` keeps the size of a list that is always open. */
-    renderResult(onSize: (id: string, size: {width: number; height: number}) => void,
-        direction: PaletteEditorArrangement['direction']): React.ReactNode;
+    /**
+     * Draws the palette to use. `onSize` keeps the size of an item's window, and `onPin` whether it stays open, which
+     * the locked palette does not offer.
+     */
+    renderResult(onSize: (key: string, size: {width: number; height: number}) => void,
+        direction: PaletteEditorArrangement['direction'], onPin?: (key: string, pinned: boolean) => void): React.ReactNode;
     /** Whether the panel is too narrow for parts side by side. */
     narrow?: boolean;
     /** How the parts of a panel are laid out at first, and what is told when that changes. */
@@ -1093,18 +1096,10 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                             strokeWidth="1.4" strokeLinejoin="round"><path d={paletteIcons.edit} /></svg>
                     </button>
                 </h3>
-                <div className="tw-bpe-result">{this.props.renderResult((id, size) => {
-                    const find = (items: readonly PaletteLayoutItem[]): string | undefined => {
-                        for (const item of items) {
-                            if ('ref' in item && item.ref === id) return item.key;
-                            const inner = 'items' in item ? find(item.items) : undefined;
-                            if (inner) return inner;
-                        }
-                        return undefined;
-                    };
-                    const key = layout && find(layout.items);
-                    if (key) this.updateLayout(layout.id, current => setLayoutWindow(current, key, size));
-                }, this.direction)}</div>
+                <div className="tw-bpe-result">{this.props.renderResult((key, size) => {
+                    if (layout) this.updateLayout(layout.id, current => setLayoutWindow(current, key, size));
+                }, this.direction, layout && !layout.builtin ? (key, pinned) =>
+                    this.changeItem(layout.id, key, {mode: pinned ? 'open' : 'auto'}) : undefined)}</div>
             </section>
         );
     }

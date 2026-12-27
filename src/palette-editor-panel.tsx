@@ -9,7 +9,7 @@ import type {PaletteItem, PaletteSource} from './detached-block-palette.ts';
 import {paletteSourceModes, paletteSourceSorts} from './palette-source-tree.ts';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
 
-/** Shorter than this, as on a phone, the finished palette is one row of blocks. */
+/** Shorter than this, as on a phone, the categories are in a row, whose windows drop down. */
 const editorHeight = 400;
 /** Narrower than this, the parts of the editor do not stand side by side. */
 const columnsWidth = 480;
@@ -91,18 +91,28 @@ function Zoomed({workspace, children}: {workspace?: {cancelCurrentGesture(): voi
 }
 
 /** The palette of the code once more, made of the same parts. */
-function Mirror({port, zoom, vertical, onSize}: {port: PaletteMirrorPort; zoom: number; vertical: boolean; onSize(id: string, size: {width: number; height: number}): void}) {
+function Mirror({port, zoom, vertical, onSize, onPin}: {
+    port: PaletteMirrorPort;
+    zoom: number;
+    vertical: boolean;
+    onSize(key: string, size: {width: number; height: number}): void;
+    onPin?(key: string, pinned: boolean): void;
+}) {
     const ref = React.useRef<HTMLDivElement>(null);
-    const sized = React.useRef(onSize);
-    sized.current = onSize;
+    const keep = React.useRef({onSize, onPin});
+    keep.current = {onSize, onPin};
+    const pins = Boolean(onPin);
     const mirror = React.useRef<ReturnType<typeof attachPaletteMirror>>();
     React.useLayoutEffect(() => {
-        const attached = mirror.current = attachPaletteMirror(ref.current!, port, {zoom, vertical, onSize: (id, size) => sized.current(id, size)});
+        const attached = mirror.current = attachPaletteMirror(ref.current!, port, {
+            zoom, vertical, onSize: (key, size) => keep.current.onSize(key, size),
+            onPin: pins ? (key, pinned) => keep.current.onPin?.(key, pinned) : undefined
+        });
         return () => {
             mirror.current = undefined;
             attached.dispose();
         };
-    }, [port, vertical]);
+    }, [port, vertical, pins]);
     React.useLayoutEffect(() => mirror.current?.zoom(zoom), [zoom]);
     return <div ref={ref} className="tw-palette-mirror" />;
 }
@@ -185,9 +195,11 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
                 keepArrangement(onHorizontal ? {...next, direction: readArrangement().direction} : next);
                 onHorizontal?.(next.direction === 'columns');
             }}
-            renderResult={(onSize, direction) => <Zoomed workspace={source.mirror?.workspace}>{zoom =>
-                source.mirror && sameWindow && !short ? <Mirror port={source.mirror} zoom={zoom} vertical={direction === 'stack'} onSize={onSize} /> :
+            renderResult={(onSize, direction, onPin) => <Zoomed workspace={source.mirror?.workspace}>{zoom =>
+                source.mirror && sameWindow ? <Mirror port={source.mirror} zoom={zoom} vertical={direction === 'stack' && !short}
+                    onSize={onSize} onPin={onPin} /> :
                     <Palette source={source} locale={locale} categoryIcons={categoryIcons} panel scale={panelScale * zoom}
+                        onSize={onSize} onPin={onPin}
                         startDrag={startDrag} endDrag={endDrag} />}</Zoomed>}
             onManageExtensions={editor.manageExtensions && (() => {
                 // The library belongs to the code, which can be in another window.

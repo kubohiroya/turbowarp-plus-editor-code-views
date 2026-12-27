@@ -83,20 +83,24 @@ type PaletteProps = {
     panel?: boolean;
     /** The size of the blocks in a panel. */
     scale?: number;
+    /** Keeps the size of the window of a layout's item, and whether it stays open. */
+    onSize?(key: string, size: {width: number; height: number}): void;
+    onPin?(key: string, pinned: boolean): void;
     close?(): void;
     startDrag(item: PaletteItem, data: DataTransfer): void;
     endDrag(): void;
 };
 
-export default function Palette({source, locale, categoryIcons, panel = false, scale = panelScale, close, startDrag, endDrag}: PaletteProps) {
+export default function Palette({source, locale, categoryIcons, panel = false, scale = panelScale, onSize, onPin, close, startDrag, endDrag}: PaletteProps) {
     const ja = /^ja(?:-|$)/i.test(locale);
     const [vertical, setVertical] = React.useState(false);
     const [categoryId, setCategory] = React.useState('');
     const [revision, refresh] = React.useReducer(value => value + 1, 0);
-    const [items, setItems] = React.useState<PaletteItem[]>([]);
+    // The blocks of each group shown: in a panel, of the one chosen and of those kept open, each in a window of its own.
+    const [shown, setShown] = React.useState<{id: string; items: PaletteItem[]}[]>([]);
     const [tooltip, setTooltip] = React.useState<{label: string; position: React.CSSProperties} | null>(null);
     const categories = source.categories();
-    const selected = categories.find(category => category.id === categoryId) ?? categories[0];
+    const selected = categories.find(category => category.id === categoryId) ?? (panel ? undefined : categories[0]);
     const selectedId = selected?.id;
     React.useLayoutEffect(() => source.subscribe(refresh), [source]);
 
@@ -104,8 +108,8 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
     const blockList = React.useRef<HTMLDivElement>(null);
     const shownScale = React.useRef(scale);
     shownScale.current = scale;
-    const shownItems = React.useRef(items);
-    shownItems.current = items;
+    const shownItems = React.useRef(shown);
+    shownItems.current = shown;
     // A low panel, such as the sheet at the bottom of a phone, has the categories above one row of blocks.
     React.useLayoutEffect(() => {
         const element = root.current;
@@ -121,7 +125,9 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
         const same = panel && blocks?.ownerDocument === source.surface.ownerDocument;
         setSameDocument(same);
         if (!same) return;
-        return attachBlockDrag(blocks, button => shownItems.current[Number(button.getAttribute('data-item'))],
+        return attachBlockDrag(blocks, button => shownItems.current
+            .find(({id}) => id === button.closest('[data-category-window]')?.getAttribute('data-category-window'))
+            ?.items[Number(button.getAttribute('data-item'))],
             () => layout.current, () => shownScale.current);
     }, [source, panel]);
 
@@ -164,9 +170,20 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
     // A group stands for the selected category while its child palette holds it.
     const pressed = (id: string) => id === selectedId ||
         (!!selectedId && groupsControl.current?.isGroup(id) && groupsControl.current.shownAs(selectedId) === id);
+    const applied = panel ? source.mirror?.applied() : undefined;
+    const isKept = (id: string) => Boolean(applied?.pinned.has(id) && !applied.folders.has(id)) &&
+        !(grouping?.groups.members.has(id) && !grouping.groups.withOwnContents.has(id));
+    const parents = new Map([...grouping?.groups.members ?? []].flatMap(([group, members]) => members.map(id => [id, group] as const)));
+    // A group in a folder that is closed is not in the palette.
+    const inPalette = (id: string): boolean => {
+        const parent = parents.get(id);
+        return parent === undefined || Boolean(grouping?.order.isPinned(parent)) && inPalette(parent);
+    };
+    const wanted = categories.map(({id}) => id).filter(id => id === selectedId || isKept(id) && inPalette(id));
+    const wantedKey = wanted.join('\n');
     React.useLayoutEffect(() => {
-        setItems(selectedId ? source.read(selectedId) : []);
-    }, [source, selectedId, revision]);
+        setShown(wanted.map(id => ({id, items: source.read(id)})));
+    }, [source, wantedKey, revision]);
 
     function showLabel(button: HTMLButtonElement, label: string) {
         const {left, right, top, bottom, height} = button.getBoundingClientRect();
@@ -177,6 +194,17 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
             : {top: top + height / 2, ...(positionOnLeft ? {left: right + 8} : {right: viewportWidth - left + 8})};
         setTooltip({label, position});
     }
+
+    const pressedSize = React.useRef<{width: number; height: number}>();
+    /** The list's own heading is left out where the window has it. */
+    const blocksOf = (items: readonly PaletteItem[], heading?: string) => items.map((item, index) =>
+        index === 0 && !item.insert && item.label === heading ? null : item.insert ?
+        <button key={index} type="button" data-item={index} aria-label={item.label}
+            title={item.label} disabled={item.disabled} draggable={Boolean(item.preview && !item.disabled && !sameDocument)}
+            onDragStart={event => startDrag(item, event.dataTransfer)} onDragEnd={endDrag}
+            onClick={() => item.insert()}>
+            {item.preview ? <BlockPreview svg={item.preview} scale={panel ? scale : 1} /> : item.label}
+        </button> : <span key={index}>{item.label}</span>);
 
     return <main ref={root} className={'tw-detached-palette' + (panel ? ' tw-detached-palette--panel' : '')} data-palette-orientation={vertical ? 'vertical' : 'horizontal'}>
         <div className="tw-detached-palette__content">
@@ -194,7 +222,8 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
                         onBlur={() => setTooltip(null)}
                         onKeyDown={event => { if (event.key === 'Escape') setTooltip(null); }}
                         onClick={() => {
-                            setCategory(id);
+                            // In a panel, its window closes on another press, unless it is kept open.
+                            setCategory(current => panel && current === id ? '' : id);
                             setTooltip(null);
                         }}>
                         <span aria-hidden="true" className="tw-detached-palette__category-icon" style={{backgroundColor: color, backgroundImage}}>
@@ -203,13 +232,35 @@ export default function Palette({source, locale, categoryIcons, panel = false, s
                     </button></span>;
                 })}
             </div>
-            <div ref={blockList} className="tw-detached-palette__blocks" role="group" aria-label={selected?.label}>
-                {items.map((item, index) => item.insert ? <button key={index} type="button" data-item={index} aria-label={item.label}
-                    title={item.label} disabled={item.disabled} draggable={Boolean(item.preview && !item.disabled && !sameDocument)}
-                    onDragStart={event => startDrag(item, event.dataTransfer)} onDragEnd={endDrag}
-                    onClick={() => item.insert()}>
-                    {item.preview ? <BlockPreview svg={item.preview} scale={panel ? scale : 1} /> : item.label}
-                </button> : <span key={index}>{item.label}</span>)}
+            <div ref={blockList} className={panel ? 'tw-detached-palette__windows' : 'tw-detached-palette__blocks'} role="group"
+                aria-label={panel ? undefined : selected?.label} data-category-window={panel ? undefined : selectedId}>
+                {panel ? shown.map(({id, items}) => {
+                    const label = categories.find(category => category.id === id)?.label ?? id;
+                    const key = applied?.placed?.get(id);
+                    const size = applied?.sizes.get(id);
+                    const kept = isKept(id);
+                    const pin = kept ? ja ? 'この小窓を閉じられるようにする' : 'Let this window close' :
+                        ja ? 'この小窓を開いたままにする' : 'Keep this window open';
+                    return <section key={id} className="tw-detached-palette__window" aria-label={label} data-category-window={id}
+                        style={{inlineSize: size?.width, blockSize: size?.height}}
+                        onPointerDown={event => {
+                            const {offsetWidth, offsetHeight} = event.currentTarget;
+                            pressedSize.current = {width: offsetWidth, height: offsetHeight};
+                        }}
+                        onPointerUp={event => {
+                            // Its corner is the browser's own, which only changes the element.
+                            const {offsetWidth: width, offsetHeight: height} = event.currentTarget;
+                            const before = pressedSize.current;
+                            if (key !== undefined && before && (before.width !== width || before.height !== height)) onSize?.(key, {width, height});
+                        }}>
+                        <header><span>{label}</span>{onPin && key !== undefined && <button type="button" className="tw-palette-window-pin"
+                            aria-pressed={kept} aria-label={pin} title={pin} onClick={() => {
+                                if (kept && categoryId === id) setCategory('');
+                                onPin(key, !kept);
+                            }} />}</header>
+                        <div className="tw-detached-palette__blocks">{blocksOf(items, label)}</div>
+                    </section>;
+                }) : blocksOf(shown[0]?.items ?? [])}
             </div>
         </div>
         {tooltip && <div className="tw-detached-palette__tooltip" role="tooltip" style={tooltip.position}>{tooltip.label}</div>}
