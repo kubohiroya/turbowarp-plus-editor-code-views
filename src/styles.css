@@ -2285,6 +2285,11 @@
     background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
+/* The strip of tabs can be light in a dark editor, so the button takes the color of the tabs beside it. */
+.tw-bpe-tab-actions .tw-bpe-add-tab {
+    color: var(--dv-activegroup-visiblepanel-tab-color);
+}
+
 .tw-bpe-dial {
     position: absolute;
     right: 1rem;
