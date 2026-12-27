@@ -668,3 +668,39 @@ test('in another browser window each group has a window of its own, which its pi
     assert.deepEqual(errors, []);
     await page.close();
 });
+
+test('the layout buttons turn the whole editor, in a narrow panel as well', async () => {
+    for (const width of [700, 360]) {
+        const {page, errors} = await open(false);
+        await page.evaluate(width => (globalThis as any).palette.mount(700, undefined, width), width);
+        const panel = page.locator('#palette-panel');
+        const parts = async () => {
+            const boxes = [];
+            for (const name of ['source', 'layouts', 'preview']) boxes.push((await panel.locator(`.tw-bpe-${name}`).boundingBox())!);
+            return boxes;
+        };
+        const menu = async () => (await panel.locator('.tw-palette-mirror__menu').boundingBox())!;
+        const stacked = async () => {
+            const [source, layouts, preview] = await parts();
+            assert.ok(layouts.y >= source.y + source.height - 1 && preview.y >= layouts.y + layouts.height - 1, 'one under the other');
+            const {width, height} = await menu();
+            assert.ok(height > width, 'the palette is a column');
+        };
+        await stacked();
+        await panel.getByRole('button', {name: 'Horizontal layout'}).click();
+        const [source, layouts, preview] = await parts();
+        assert.ok(layouts.x >= source.x + source.width - 1 && preview.x >= layouts.x + layouts.width - 1, 'side by side');
+        assert.ok([source, layouts, preview].every(part => part.width >= 200), 'each part is wide enough to use');
+        // The part with the buttons stays in view.
+        const frame = (await panel.boundingBox())!;
+        await expect.poll(async () => (await parts())[2].x + (await parts())[2].width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+        const row = await menu();
+        assert.ok(row.width > row.height, 'the palette is a row');
+        await shot(page, `21-side-by-side-${width}`);
+        // The button stays in reach, scrolled to if needed, and turns all of it back.
+        await panel.getByRole('button', {name: 'Vertical layout'}).click();
+        await stacked();
+        assert.deepEqual(errors, []);
+        await page.close();
+    }
+});

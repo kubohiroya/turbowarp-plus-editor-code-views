@@ -485,6 +485,15 @@
     border-block-end: 0;
 }
 
+/* In a narrow panel the parts keep a usable width side by side, and the editor scrolls across them. */
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-panels {
+    overflow: auto hidden;
+}
+
+.tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane:not([data-folded], [hidden]) {
+    min-inline-size: min(13rem, 80%);
+}
+
 .tw-bpe[data-panel][data-orientation="vertical"] .tw-bpe-pane[data-folded] {
     inline-size: 2.2rem;
     border-inline-end: 1px solid var(--tw-bpe-line);

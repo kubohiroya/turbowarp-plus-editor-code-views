@@ -68,8 +68,6 @@ export interface BlockPaletteEditorProps {
      */
     renderResult(onSize: (key: string, size: {width: number; height: number}) => void,
         direction: PaletteEditorArrangement['direction'], onPin?: (key: string, pinned: boolean) => void): React.ReactNode;
-    /** Whether the panel is too narrow for parts side by side. */
-    narrow?: boolean;
     /** How the parts of a panel are laid out at first, and what is told when that changes. */
     arrangement?: PaletteEditorArrangement;
     onArrangement?(arrangement: PaletteEditorArrangement): void;
@@ -686,9 +684,9 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
 
     /* The arrangement of the parts. */
 
-    /** The parts stand side by side only where there is room for them. */
+    /** The direction is that of the whole editor, its parts and the palette alike, however narrow it is. */
     get stacked() {
-        return this.direction === 'stack' || Boolean(this.props.narrow);
+        return this.direction === 'stack';
     }
     get direction() {
         return this.state.direction;
@@ -1084,7 +1082,12 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
                     <span className="tw-bpe-direction" role="group">
                         {(['stack', 'columns'] as const).map(direction => <button key={direction} type="button"
                             title={text[direction]} aria-label={text[direction]} aria-pressed={this.direction === direction}
-                            onClick={() => this.arrange({direction})}>
+                            onClick={event => {
+                                const pane = event.currentTarget.closest('.tw-bpe-pane');
+                                this.arrange({direction});
+                                // Side by side in a narrow panel, this part would be out of view with its button.
+                                requestAnimationFrame(() => pane?.scrollIntoView({block: 'nearest', inline: 'nearest'}));
+                            }}>
                             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
                                 strokeWidth="1.4"><path d={direction === 'stack' ? paletteIcons.vertical : paletteIcons.horizontal} /></svg>
                         </button>)}

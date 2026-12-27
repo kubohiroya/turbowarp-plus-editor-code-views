@@ -29,12 +29,12 @@ declare const Blockly: any;
         host,
         libraryOpened: () => libraryOpened,
         /** Puts the palette in a panel of the given height, in this window or in another. */
-        mount(height: number, view: Window = window) {
+        mount(height: number, view: Window = window, width = 500) {
             const doc = view.document;
             if (view !== window) doc.head.append(doc.importNode(style, true));
             const panel = doc.createElement('div');
             panel.id = 'palette-panel';
-            panel.style.cssText = `position:fixed;inset:auto 0 0 auto;width:500px;height:${height}px;z-index:200;background:white`;
+            panel.style.cssText = `position:fixed;inset:auto 0 0 auto;width:${width}px;height:${height}px;z-index:200;background:white`;
             doc.body.append(panel);
             mountBlockPalette(panel, {locale, categoryIcons: {}, getWorkspace: () => host.workspace});
         },
