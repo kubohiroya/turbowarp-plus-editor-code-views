@@ -11,8 +11,6 @@ import type {SavedPaletteLayouts} from './palette-layout.ts';
 
 /** Shorter than this, as on a phone, the categories are in a row, whose windows drop down. */
 const editorHeight = 400;
-/** Narrower than this, the parts of the editor do not stand side by side. */
-const columnsWidth = 480;
 
 interface PanelProps {
     source?: PaletteSource;
@@ -132,14 +130,12 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
     React.useLayoutEffect(() => source.subscribe(refresh), [source]);
     const root = React.useRef<HTMLDivElement>(null);
     const [short, setShort] = React.useState(false);
-    const [narrow, setNarrow] = React.useState(false);
     React.useLayoutEffect(() => {
         const element = root.current;
         const view = element?.ownerDocument.defaultView;
         if (!element || !view?.ResizeObserver) return;
         const observer = new view.ResizeObserver(() => {
             if (element.clientHeight) setShort(element.clientHeight < editorHeight);
-            if (element.clientWidth) setNarrow(element.clientWidth < columnsWidth);
         });
         observer.observe(element);
         return () => observer.disconnect();
@@ -187,7 +183,7 @@ function Panel({source, locale, categoryIcons, editing, onEditing, startDrag, en
     }, [source]);
     const groups = editor.groups().map(group => ({...group, ...(!group.iconURI && {glyph: categoryIcons[group.id]})}));
     return <div ref={root} className="tw-palette-editor-panel" data-short={short || undefined}>
-        <BlockPaletteEditor locale={locale} narrow={narrow} groups={groups} describeExtension={editor.describeExtension}
+        <BlockPaletteEditor locale={locale} groups={groups} describeExtension={editor.describeExtension}
             extensionCategories={editor.extensionCategories} initial={saved} editing={editing} onEditing={onEditing}
             onChange={change} onUndo={undo.current.length ? back : null}
             arrangement={arranged} onArrangement={next => {
