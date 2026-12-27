@@ -93,6 +93,10 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     };
     let paletteVM: PaletteVM | null = null;
     let paletteStore: PaletteVisibilityStore | null = null;
+    /** Ends once the settings saved in the project opened last are in the store. */
+    let settingsRead: Promise<void> = Promise.resolve();
+    /** The layout that was shown when a project being opened loaded an extension, by extension ID. */
+    const shownAtLoad = new Map<string, string | undefined>();
     const paletteRefreshers = new Set<() => void>();
     // The layouts of a palette without a project to keep them in.
     let ownLayouts: SavedPaletteLayouts | undefined;
@@ -119,8 +123,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         refreshPalettes();
     };
     /** Adds references to the groups the shown layout does not reference yet, so they stay in the palette. */
-    const referenceInActiveLayout = (ids: readonly string[]) => {
-        let layout = activeLayout();
+    const referenceInActiveLayout = (ids: readonly string[], layout = activeLayout()) => {
         if (!layout) return false;
         const before = layout;
         for (const ref of ids) {
@@ -150,21 +153,34 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         }
         return undefined;
     };
-    /** Called only after an explicit extension activation in the editor UI. */
+    /**
+     * Called only after an explicit extension activation in the editor UI. The extensions join the shown layout, and
+     * the standard groups they replace are offered to be hidden.
+     */
     const suggestPaletteReplacements = (owner: object, enabled: readonly string[]) => {
         const vm = paletteVM;
         const store = paletteStore;
-        const target = vm?.editingTarget;
-        if (!showPaletteMenu || !vm || vm !== owner || !store || !target || !enabled.length) return;
-        const current = () => paletteStore === store && vm.editingTarget === target && vm.runtime.targets?.includes(target);
+        if (!vm || vm !== owner || !store || !enabled.length) return;
         // Let the library or palette settings close before presenting a modal over the active workspace.
-        setTimeout(() => {
-            if (!current()) return;
+        setTimeout(async () => {
+            // Adding an extension can open the project again, which brings back the settings saved before it was added.
+            const read = settingsRead;
+            await read;
+            if (paletteStore !== store || settingsRead !== read) return;
+            // The code tab takes its own choice of a layout back only later, so look for the one shown before.
+            const shownId = enabled.map(id => shownAtLoad.get(id)).find(id => id !== undefined);
+            const shown = () => activePaletteLayout(currentLayouts()?.layouts.some(item => item.id === shownId) ?
+                {...currentLayouts()!, active: shownId} : shownLayouts());
+            // Without a layout, every group is shown: there is nothing to add to, or to hide.
+            if (!shown()) return;
+            referenceInActiveLayout(enabled, shown());
+            const target = vm.editingTarget;
+            if (!showPaletteMenu || !target) return;
+            const current = () => paletteStore === store && vm.editingTarget === target && vm.runtime.targets?.includes(target);
             const workspace = getScratchBlocks()?.getMainWorkspace?.();
             const host = (workspace && replacementHosts.get(workspace)) ?? Array.from(replacementHosts.values()).at(-1);
             if (!host) return;
-            // Without a layout, every group is shown and there is nothing to hide.
-            const layout = activeLayout();
+            const layout = shown();
             if (!layout) return;
             const visible = new Set(standardGroups.filter(group => layoutReferences(layout, group)));
             const alternatives = (vm.runtime._blockInfo ?? []).filter(extension => enabled.includes(extension.id) &&
@@ -178,7 +194,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 extensions: alternatives.map(extension => extension.name || extension.id),
                 onClose: () => { replacementDialog = undefined; },
                 onHide() {
-                    let latest = activeLayout();
+                    let latest = shown();
                     if (!current() || !latest) return;
                     const before = latest;
                     for (const group of groups) {
@@ -220,7 +236,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             register();
             store.reset();
             refreshPalettes();
-            getScreenState()?.whenLoaded().then(state => {
+            settingsRead = (getScreenState()?.whenLoaded() ?? Promise.resolve(undefined)).then(state => {
                 if (paletteStore !== store) return;
                 const saved = state?.slices?.[paletteScreenStateKey];
                 if (saved === undefined) return;
@@ -236,7 +252,15 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const unsubscribeChoice = getPalettePaneChoice(vm).subscribe(refreshPalettes);
         // An extension added from the library joins the layout the palette shows, so its blocks are offered.
         const added = (info: {id?: string}) => {
-            if (info?.id && paletteStore === store) referenceInActiveLayout([info.id]);
+            if (!info?.id || paletteStore !== store) return;
+            if (vm.runtime.targets?.length) {
+                shownAtLoad.delete(info.id);
+                referenceInActiveLayout([info.id]);
+            } else {
+                // A project being opened has no targets yet. Its saved layouts say which extensions they show, and
+                // reporting a change would look like another project had been opened over it.
+                shownAtLoad.set(info.id, shownLayouts()?.active);
+            }
         };
         const targetById = (id: string): PaletteTarget | undefined =>
             vm.runtime.targets?.find(target => target.id === id);
@@ -747,8 +771,9 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             heading.append(done);
             const body = doc.createElement('div');
             frame.append(heading, body);
-            // What is done here is not a press on the code under it.
-            for (const type of ['mousedown', 'touchstart', 'contextmenu', 'wheel']) {
+            // What is done here is not a press on the code under it. React 16 takes a right-click only at the document,
+            // so that one goes on.
+            for (const type of ['mousedown', 'touchstart', 'wheel']) {
                 frame.addEventListener(type, event => event.stopPropagation(), {passive: true});
             }
             const follow = () => frame.toggleAttribute('data-horizontal', horizontal);
