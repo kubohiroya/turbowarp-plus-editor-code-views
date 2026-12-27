@@ -31,6 +31,34 @@ export function prepareAssetHistoryMove<T>(from: T[], to: T[], getCurrent: () =>
     };
 }
 
+interface SoundHistoryItem {
+    samples?: Float32Array;
+    sampleRate: number;
+    trimStart: number | null;
+    trimEnd: number | null;
+}
+
+/** The part of the GUI's sound editor an undo or redo works with. */
+export interface SoundHistoryEditor {
+    undoStack: SoundHistoryItem[];
+    redoStack: SoundHistoryItem[];
+    getUndoItem(): SoundHistoryItem;
+    handlePlay(): void;
+    setState(state: {trimStart: number | null; trimEnd: number | null}, callback: () => void): void;
+    /** Encode and store the samples. `updateHistory` runs once they are accepted. */
+    submitNewSamples(samples: Float32Array, sampleRate: number, updateHistory: () => void): Promise<boolean>;
+}
+
+/** Undo or redo a sound edit, moving the history only when the restored sound is accepted. */
+export async function moveSoundHistory(editor: SoundHistoryEditor, direction: 'undo' | 'redo') {
+    const [from, to] = direction === 'undo' ? [editor.undoStack, editor.redoStack] : [editor.redoStack, editor.undoStack];
+    const {item, commit} = prepareAssetHistoryMove(from, to, () => editor.getUndoItem());
+    if (!item?.samples) return;
+    if (await editor.submitNewSamples(item.samples, item.sampleRate, commit)) {
+        editor.setState({trimStart: item.trimStart, trimEnd: item.trimEnd}, () => editor.handlePlay());
+    }
+}
+
 export function captureRecordingTarget(vm: AssetVM) {
     const target = vm.editingTarget;
     return (currentVm: AssetVM) =>
