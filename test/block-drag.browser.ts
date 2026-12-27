@@ -118,3 +118,29 @@ test('a view in its own window draws the picture too', async () => {
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
+
+test('a drop copies the whole script even when undo puts the grabbed part back only later', async () => {
+    const {page, errors} = await open();
+    try {
+        await beside(page);
+        const mine = await scripts(page, 'Sprite'), theirs = await scripts(page, 'Other');
+        // While a project is shared between tabs, Workspace Hub answers an undo after a round trip.
+        await page.evaluate(() => {
+            const {workspace} = (globalThis as any).fixture, undo = workspace.undo;
+            workspace.undo = (redo: boolean) => new Promise(resolve => setTimeout(() => {
+                undo.call(workspace, redo);
+                resolve(true);
+            }, 200));
+        });
+        await grab(page, 'a-body');
+        await page.mouse.move(1100, 500, {steps: 4});
+        await page.mouse.move(1150, 520, {steps: 4});
+        await page.mouse.up();
+        await page.waitForFunction(() => (globalThis as any).fixture.scriptsOf('Other').length === 2);
+        const copy = (await scripts(page, 'Other')).find(({x, y}) => !theirs.some(old => old.x === x && old.y === y))!;
+        assert.deepEqual([copy.opcode, copy.below], ['event_whenkeypressed', ['looks_show']]);
+        await page.waitForFunction(count => (globalThis as any).fixture.scriptsOf('Sprite').length === count, mine.length);
+        assert.deepEqual(await scripts(page, 'Sprite'), mine, 'the source is whole again');
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
