@@ -119,3 +119,33 @@ test('without Space a drag still moves the block, and Space away from the code a
         await page.close();
     }
 });
+
+test('Space reaches the project after the code area was moved from under the pointer', async () => {
+    const {page, errors} = await open();
+    try {
+        const point = await hat(page, 'a');
+        await page.mouse.move(point.x, point.y);
+        // Docking a panel takes the code area out of the page and puts it back smaller, and the browser
+        // sends no mouseleave for that.
+        await page.evaluate(() => {
+            const own = document.getElementById('workspace')!, parent = own.parentNode!;
+            own.remove();
+            own.style.left = '700px';
+            parent.append(own);
+        });
+        await page.mouse.move(100, 400);
+        await page.keyboard.press('Space');
+        assert.deepEqual(await projectKeys(page), [' ']);
+        assert.equal(await panState(page), null);
+
+        // Over the code area Space is still the hand.
+        await page.mouse.move(1000, 400);
+        await page.keyboard.down('Space');
+        assert.equal(await panState(page), 'ready');
+        await page.keyboard.up('Space');
+        assert.deepEqual(await projectKeys(page), [' ']);
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});

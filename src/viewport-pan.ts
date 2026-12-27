@@ -40,7 +40,6 @@ export function attachViewportPan({workspace, ScratchBlocks: blocks}: {workspace
     const injection = workspace.getInjectionDiv();
     const document = injection.ownerDocument;
     const view = document.defaultView!;
-    let hovered = false;
     let spaceHeld = false;
     let pan: {abort: AbortController} | undefined;
 
@@ -50,6 +49,9 @@ export function attachViewportPan({workspace, ScratchBlocks: blocks}: {workspace
         else injection.removeAttribute('data-tw-plus-pan');
     };
     const shown = () => injection.isConnected && injection.getClientRects().length > 0;
+    // Asked at each press: moving the code area to another pane from under the pointer sends no mouseleave,
+    // so a remembered hover would keep taking Space from the project.
+    const hovered = () => injection.matches(':hover');
 
     function startPan(event: MouseEvent, metrics: Metrics) {
         const abort = new view.AbortController();
@@ -114,7 +116,7 @@ export function attachViewportPan({workspace, ScratchBlocks: blocks}: {workspace
             event.stopImmediatePropagation();
             return;
         }
-        if (!hovered || !shown() || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+        if (!hovered() || !shown() || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
         if ((event.target as Element | null)?.closest?.(editable) || workspace.isDragging?.()) return;
         // The GUI sends keys that reach the document to the project, and the page would scroll.
         event.preventDefault();
@@ -144,8 +146,6 @@ export function attachViewportPan({workspace, ScratchBlocks: blocks}: {workspace
     const options = {capture: true, signal: abort.signal};
     // Capture on the injection div runs before the listeners Blockly and script-selection.ts put on its SVG.
     injection.addEventListener('mousedown', onMouseDown, options);
-    injection.addEventListener('mouseenter', () => {hovered = true;}, options);
-    injection.addEventListener('mouseleave', () => {hovered = false;}, options);
     view.addEventListener('keydown', onKeyDown, options);
     view.addEventListener('keyup', onKeyUp, options);
     view.addEventListener('blur', onBlur, options);

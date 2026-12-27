@@ -32,7 +32,8 @@ function finishAtSource(blocks, workspace, gesture, group: string) {
     const {scheduleSnapAndBump} = block;
     const redo = workspace.redoStack_.slice();
     // Finish the native gesture at its origin. A detached stack is reconnected by undoing
-    // just the drag's event group, before releasing the workspace to another tab.
+    // just the drag's event group, before releasing the workspace to another tab. The undo may
+    // finish later, when an undo provider runs it.
     workspace.isDeleteArea = () => blocks.DELETE_AREA_NONE;
     workspace.isInsideBlocksArea = () => true;
     connections.wouldConnectBlock = () => false;
@@ -156,6 +157,16 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
         const root = rootBlock.id;
         // A drop copies the whole script, so draw it before this drag takes a part out.
         const ghost = createGhost(rootBlock.getSvgRoot());
+        // Read the script now too: an undo that a provider runs puts the part back only after the drop.
+        const readScript = () => {
+            try {
+                const script = exportScript(vm, target, root);
+                return () => script;
+            } catch (error) {
+                return () => { throw error; };
+            }
+        };
+        const whole = block === rootBlock ? undefined : readScript();
 
         const listeners = new AbortController();
         clearDrag = () => {
@@ -199,7 +210,7 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                     event.stopImmediatePropagation();
                     finishAtSource(blocks, workspace, gesture, blocks.Events.getGroup());
                     try {
-                        const script = exportScript(vm, target, root);
+                        const script = whole ? whole() : exportScript(vm, target, root);
                         let record: ReturnType<typeof prepareImport>;
                         void importScriptWithReceipt(vm, destination.target, script, {
                             position,
