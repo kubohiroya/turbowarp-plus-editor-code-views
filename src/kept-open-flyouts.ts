@@ -52,6 +52,8 @@ export interface KeptOpenFlyoutsOptions {
     placed?(id: string, rect: {left: number; top: number; width: number; height: number} | null): void;
     /** How much larger the lists' blocks are than usual, which widens a measured list as well. */
     zoom?(): number;
+    /** Whether the icons are in a column. Each list is then beside its icon, with the space made below the icon. */
+    vertical?: boolean;
     /** The narrowest and widest a list may be when it is measured. */
     minWidth?: number;
     maxWidth?: number;
@@ -64,9 +66,12 @@ interface Entry {
     flyout: any;
     svg: SVGSVGElement;
     width: number;
+    height: number;
 }
 
 const gap = 8;
+/** The tallest a list beside its icon is when it is measured. */
+const maxHeight = 360;
 
 let clips = 0;
 /**
@@ -82,7 +87,7 @@ export function ownClipPath(svg: SVGSVGElement) {
 }
 
 export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categories, contents, isDragTowardWorkspace, size,
-    arrange, prepare, release, placed, zoom, minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
+    arrange, prepare, release, placed, zoom, vertical = false, minWidth = 140, maxWidth = 360}: KeptOpenFlyoutsOptions) {
     const entries = new Map<string, Entry>();
     let laying = false;
 
@@ -110,10 +115,11 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         const bounds = container.getBoundingClientRect();
         const item = anchor.getBoundingClientRect();
         const menuRect = (entry.below ?? menu).getBoundingClientRect();
-        const left = item.left - bounds.left;
-        const top = menuRect.bottom - bounds.top;
-        const wanted = size?.(category)?.height ?? contentHeight(flyout);
-        const height = Math.max(40, Math.min(wanted, bounds.bottom - menuRect.bottom - gap));
+        const left = vertical ? (workspace.RTL ? menuRect.left - entry.width : menuRect.right) - bounds.left :
+            item.left - bounds.left;
+        const top = (vertical ? item.top : menuRect.bottom) - bounds.top;
+        const height = vertical ? entry.height : Math.max(40, Math.min(size?.(category)?.height ?? contentHeight(flyout),
+            bounds.bottom - menuRect.bottom - gap));
         flyout.width_ = entry.width;
         flyout.height_ = height;
         flyout.setBackgroundPath_(entry.width, height);
@@ -138,6 +144,17 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
                 // offsetWidth leaves the margin out, so the margin is not taken away to measure: the menu would narrow
                 // for a moment, and the browser would pull a menu scrolled to its end back by that much.
                 const item = entry.anchor;
+                if (vertical) {
+                    const bounds = entry.svg.parentElement?.getBoundingClientRect();
+                    const menuRect = (entry.below ?? menu).getBoundingClientRect();
+                    const room = bounds ? workspace.RTL ? menuRect.left - bounds.left : bounds.right - menuRect.right : 0;
+                    entry.width = Math.max(80, Math.min(entry.width, room - gap));
+                    entry.height = Math.max(40, size?.(entry.category)?.height ??
+                        Math.min(maxHeight * times, contentHeight(entry.flyout)));
+                    const space = `${Math.max(0, entry.height + gap - item.offsetHeight)}px`;
+                    if (item.style.marginBlockEnd !== space) item.style.marginBlockEnd = space;
+                    continue;
+                }
                 const margin = `${Math.max(0, entry.width + gap - item.offsetWidth)}px`;
                 if (item.style.marginInlineEnd !== margin) item.style.marginInlineEnd = margin;
             }
@@ -151,11 +168,12 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         entry.flyout.show(contents(entry.category));
         entry.flyout.scrollToStart?.();
     };
+    const clearSpace = (anchor: HTMLElement) => anchor.style.removeProperty(vertical ? 'margin-block-end' : 'margin-inline-end');
     const remove = (id: string) => {
         const entry = entries.get(id);
         if (!entry) return;
         entries.delete(id);
-        entry.anchor.style.removeProperty('margin-inline-end');
+        clearSpace(entry.anchor);
         release?.(entry.flyout);
         placed?.(id, null);
         entry.flyout.dispose();
@@ -174,7 +192,7 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
         flyout.init(workspace);
         prepare?.(flyout);
         flyout.isDragTowardWorkspace = isDragTowardWorkspace;
-        const entry: Entry = {category, anchor, below, flyout, svg, width: minWidth};
+        const entry: Entry = {category, anchor, below, flyout, svg, width: minWidth, height: 200};
         // Its scrollbar goes at the edge of its own width, not of the palette's flyout.
         flyout.getWidth = () => entry.width;
         // The flyout lays itself out when it is shown or its blocks change; place it under its icon instead.
@@ -203,7 +221,7 @@ export function attachKeptOpenFlyouts({blocks, workspace, panel, menu, categorie
                 const place = byId.get(id);
                 if (!place || place.category !== entry.category) remove(id);
                 else if (place.anchor !== entry.anchor) {
-                    entry.anchor.style.removeProperty('margin-inline-end');
+                    clearSpace(entry.anchor);
                     entry.anchor = place.anchor;
                 }
                 if (place && entries.has(id)) entry.below = place.below;

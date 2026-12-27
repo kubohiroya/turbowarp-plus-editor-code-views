@@ -23,7 +23,8 @@ export interface PaletteMirrorPort {
     order(): PaletteGroupsOrder;
     /** How the shown layout is applied: what is always open, the folders, the set sizes and the separators. */
     applied(): {pinned: ReadonlySet<string>; folders: ReadonlySet<string>; sizes: ReadonlyMap<string, Partial<Size>>;
-        separatorsBefore: Iterable<string | null>} | undefined;
+        /** The layout's item each category stands for. */
+        placed?: ReadonlyMap<string, string>; separatorsBefore: Iterable<string | null>} | undefined;
     contents(category: ToolboxCategory): unknown[];
     /** Lays out only what matches the search. */
     layoutMatches(flyout: any, contents: any[], gaps: number[], query: string, emptyLabel: string, layout: Function): void;
@@ -37,15 +38,17 @@ export interface PaletteMirrorPort {
 }
 
 export interface PaletteMirrorOptions {
-    /** Keeps the size of a list that is always open, dragged by its corner. */
-    onSize?(id: string, size: Size): void;
+    /** Keeps the size of the window of a layout's item that is always open, dragged by its corner. */
+    onSize?(key: string, size: Size): void;
+    /** Keeps the window of a layout's item open, or lets it close. Without it, as for the locked palette, there is no 📌. */
+    onPin?(key: string, pinned: boolean): void;
     /** How much larger the blocks are than in the code's palette. */
     zoom?: number;
-    /** Puts the categories in a column with the chosen one's blocks beside it, rather than in a row with lists that drop down. */
+    /** Puts the categories in a column whose windows open beside them, rather than in a row whose windows drop down. */
     vertical?: boolean;
 }
 
-export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorPort, {onSize, zoom = 1, vertical = false}: PaletteMirrorOptions = {}) {
+export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorPort, {onSize, onPin, zoom = 1, vertical = false}: PaletteMirrorOptions = {}) {
     const {blocks, workspace} = port;
     const doc = container.ownerDocument;
     const win = doc.defaultView!;
@@ -117,7 +120,8 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
     container.append(panel);
     const measuredWidth = flyout.getWidth.bind(flyout);
     const resizer = attachPaletteDropdownResize(panel, () => flyout.position());
-    const width = () => vertical ? Math.max(1, container.clientWidth - menu.offsetWidth) : Math.max(1, Math.min(resizer.size?.width ?? measuredWidth() * Math.max(1, zoom), container.clientWidth - 8));
+    const width = () => Math.max(1, Math.min(resizer.size?.width ?? measuredWidth() * Math.max(1, zoom),
+        container.clientWidth - (vertical ? menu.offsetWidth : 0) - 8));
     flyout.getWidth = () => openId === null ? measuredWidth() : width();
     flyout.isDragTowardWorkspace = isDragTowardWorkspace;
     flyout.position = () => {
@@ -125,17 +129,25 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         if (!category || !flyout.isVisible()) return;
         const bounds = container.getBoundingClientRect();
         const anchor = groups.anchorOf(category).getBoundingClientRect();
-        const top = vertical ? 0 : menu.offsetHeight;
         const listWidth = width();
-        const height = vertical ? container.clientHeight : Math.max(0, Math.min(resizer.size?.height ?? 360, container.clientHeight - top - 4));
+        let top = menu.offsetHeight;
+        let height = Math.max(0, Math.min(resizer.size?.height ?? 360, container.clientHeight - top - 4));
+        if (vertical) {
+            // Beside its icon, moved up as far as it needs to fit. Its corner stays under the pointer while it is resized.
+            const held = resizer.left === undefined ? undefined : placed?.top;
+            height = Math.max(0, Math.min(resizer.size?.height ?? 360, container.clientHeight - (held ?? 0) - 4));
+            top = held ?? Math.max(0, Math.min(anchor.top - bounds.top, container.clientHeight - height - 4));
+        }
         const preferred = resizer.left ?? (workspace.RTL ? anchor.right - listWidth : anchor.left) - bounds.left;
-        const left = vertical ? workspace.RTL ? 0 : menu.offsetWidth : Math.min(Math.max(0, preferred), Math.max(0, container.clientWidth - listWidth));
+        const left = vertical ? workspace.RTL ? container.clientWidth - menu.offsetWidth - listWidth : menu.offsetWidth : Math.min(Math.max(0, preferred), Math.max(0, container.clientWidth - listWidth));
         const visible = listWidth > flyout.SCROLLBAR_PADDING && height > paletteSearchHeight + 2 * flyout.SCROLLBAR_PADDING;
         const scrollbar: SVGElement = flyout.scrollbar_.outerSvg_;
         panel.style.visibility = scrollbar.style.visibility = visible ? '' : 'hidden';
         placed = visible ? {left, top, width: listWidth, height} : null;
-        resizer.place(vertical ? null : placed);
-        search.place(placed);
+        resizer.place(placed);
+        const pinned = placed && openId !== null && canPin(openId);
+        search.place(placed && pinned ? {...placed, width: listWidth - pinRoom} : placed);
+        placePin(openId ?? '', pinned ? placed : null, false);
         if (!visible) return;
         flyout.width_ = listWidth;
         flyout.height_ = height - paletteSearchHeight;
@@ -166,6 +178,42 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         flyout.setScrollPos(scroll);
     }
 
+    // The 📌 at the corner of each window: whether the window stays open is kept with the layout.
+    const pinRoom = 22;
+    const pins = new Map<boolean, Map<string, HTMLElement>>([[false, new Map()], [true, new Map()]]);
+    const keyOf = (id: string) => port.applied()?.placed?.get(id);
+    const canPin = (id: string) => Boolean(onPin) && keyOf(id) !== undefined;
+    const placePin = (id: string, rect: (Size & {left: number; top: number}) | null, pinned: boolean) => {
+        const shown = pins.get(pinned)!;
+        // Only one window opens by itself.
+        for (const [other, button] of shown) if (other === id ? !rect : !pinned) {
+            button.remove();
+            shown.delete(other);
+        }
+        if (!rect || !canPin(id)) return;
+        let button = shown.get(id);
+        if (!button) {
+            const japanese = /^ja(?:-|$)/i.test(port.locale());
+            const label = pinned ? japanese ? 'この小窓を閉じられるようにする' : 'Let this window close' :
+                japanese ? 'この小窓を開いたままにする' : 'Keep this window open';
+            button = doc.createElement('button');
+            button.setAttribute('type', 'button');
+            button.className = 'tw-palette-window-pin';
+            button.setAttribute('aria-pressed', String(pinned));
+            button.setAttribute('aria-label', label);
+            button.title = label;
+            button.addEventListener('click', () => {
+                const key = keyOf(id);
+                if (key !== undefined) onPin!(key, !pinned);
+            }, {signal});
+            container.append(button);
+            shown.set(id, button);
+        }
+        const x = rect.left + (workspace.RTL ? 14 : rect.width - 14 - pinRoom);
+        button.style.transform = `translate(${x}px, ${rect.top + 5}px)`;
+    };
+    const isPin = (node: Node) => [...pins.values()].some(shown => [...shown.values()].some(button => button.contains(node)));
+
     const mark = () => {
         for (const {id_, item_} of categories) {
             if (groups.isGroup(id_)) continue;
@@ -183,10 +231,16 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         search.close();
         openId = null;
         placed = null;
+        placePin('', null, false);
         flyout.hide();
         mark();
     };
     const open = (category: PaletteCategory) => {
+        // Its window is open already, and stays so.
+        if (kept.has(category.id_)) {
+            close();
+            return;
+        }
         if (openId === category.id_) {
             flyout.position();
             return;
@@ -237,7 +291,7 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
             const end = (up: PointerEvent) => {
                 drag.abort();
                 const size = live.get(id);
-                if (up.type === 'pointerup' && size) onSize?.(id, size);
+                if (up.type === 'pointerup' && size && keyOf(id) !== undefined) onSize?.(keyOf(id)!, size);
                 live.delete(id);
                 kept.layout();
             };
@@ -248,10 +302,10 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         return handle;
     };
     const kept = attachKeptOpenFlyouts({
-        blocks, workspace, panel, menu,
+        blocks, workspace, panel, menu, vertical,
         categories: () => {
             const applied = port.applied();
-            if (vertical || !applied || !container.getClientRects().length) return [];
+            if (!applied || !container.getClientRects().length) return [];
             const keep = (category?: typeof categories[number]) => category && applied.pinned.has(category.id_) &&
                 !applied.folders.has(category.id_) && !groups.isGroup(category.id_);
             return [...categories.filter(category => keep(category) && groups.shownAs(category.id_) === category.id_),
@@ -268,6 +322,7 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
             listeners.delete(list);
         },
         placed(id, rect) {
+            placePin(id, rect, true);
             if (!rect) {
                 corners.get(id)?.remove();
                 corners.delete(id);
@@ -294,7 +349,6 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
     flyout.scrollbar_.outerSvg_.classList.add('tw-palette-mirror__scrollbar');
     port.onDragExit(flyout, ({clientX, clientY}) => {
         const {left, right, top, bottom} = panel.getBoundingClientRect();
-        if (vertical) return;
         if (clientX < left || clientX > right || clientY < top || clientY > bottom) close();
     });
 
@@ -329,11 +383,6 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         mark();
         const category = categoryById(reopen);
         if (category && groups.shownAs(category.id_) === category.id_) open(category);
-        else if (vertical) {
-            // Some category is always chosen, as in the palette of Scratch.
-            const first = categories.find(({id_}) => !groups.isGroup(id_) && groups.shownAs(id_) === id_);
-            if (first) open(first);
-        }
     };
 
     const choose = (target: EventTarget | null) => {
@@ -350,7 +399,7 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         if (!item) return;
         event.preventDefault();
         if (groups.isGroup(item.id_)) groups.toggle(item, true);
-        else if (openId === item.id_ && !vertical) close();
+        else if (openId === item.id_) close();
         else open(item);
     }, {signal});
     menu.addEventListener('scroll', () => {
@@ -366,13 +415,13 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
     doc.addEventListener('pointerdown', event => {
         const target = event.target as Node;
         const {DropDownDiv, WidgetDiv} = blocks;
-        if (vertical || openId === null || groups.contains(target) || resizer.contains(target) || search.contains(target) ||
+        if (openId === null || groups.contains(target) || isPin(target) || resizer.contains(target) || search.contains(target) ||
             [menu, panel, flyout.scrollbar_.outerSvg_, DropDownDiv.DIV_ ?? DropDownDiv.DIV, WidgetDiv.DIV]
                 .some(element => element?.contains(target))) return;
         close();
     }, {signal, capture: true});
     doc.addEventListener('keydown', event => {
-        if (vertical || event.key !== 'Escape' || event.isComposing || groups.isOpen() || !container.contains(event.target as Node)) return;
+        if (event.key !== 'Escape' || event.isComposing || groups.isOpen() || !container.contains(event.target as Node)) return;
         close();
     }, {signal, capture: true});
     const observer = new win.ResizeObserver(() => {
@@ -413,6 +462,7 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
             kept.dispose();
             for (const stop of listeners.values()) stop();
             for (const handle of corners.values()) handle.remove();
+            for (const shown of pins.values()) for (const button of shown.values()) button.remove();
             search.dispose();
             resizer.dispose();
             flyout.dispose();

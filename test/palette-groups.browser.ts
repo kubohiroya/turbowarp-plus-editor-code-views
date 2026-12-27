@@ -239,10 +239,10 @@ test('the block palette editor in a panel makes a palette, whose blocks are drag
     await used.waitFor({state: 'hidden'});
     assert.ok(await available.isHidden());
 
-    // The layout also arranges the palette: a column of categories with the chosen one's blocks beside it, or a row.
+    // The layout also arranges the palette: a column of categories with the windows beside it, or a row.
     const column = await box(panel.locator('.tw-palette-mirror__menu'));
     assert.ok(column.height > column.width * 2);
-    const beside = await box(panel.locator('.tw-palette-mirror__list .blocklyBlockCanvas > .blocklyDraggable').first());
+    const beside = await box(panel.locator('.tw-kept-open-flyout .blocklyBlockCanvas > .blocklyDraggable').first());
     assert.ok(beside.x >= column.x + column.width);
     await panel.getByRole('button', {name: 'Horizontal layout'}).click();
     const row = await box(panel.locator('.tw-palette-mirror__menu'));

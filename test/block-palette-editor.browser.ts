@@ -546,3 +546,125 @@ test('in a narrow vertical layout, a folder at the palette\'s bottom stays in re
     await shot(page, '17-vertical-folder-bottom');
     assert.deepEqual(errors, []);
 });
+
+for (const horizontal of [true, false]) {
+    test(`each group opens in a window of its own in a ${horizontal ? 'horizontal' : 'vertical'} palette, which its pin keeps open`, async () => {
+        const {page, errors} = await open(horizontal);
+        const editor = await openInPlace(page);
+        const mirror = editor.locator('.tw-palette-mirror');
+        const icon = (id: string) => mirror.locator(`.tw-palette-mirror__menu .scratchCategoryId-${id}`);
+        const window = mirror.locator('.tw-palette-mirror__list');
+        const kept = (id: string) => mirror.locator(`svg[data-kept-open-flyout="${id}"]`);
+        const pin = mirror.getByRole('button', {name: 'Keep this window open'});
+        const unpin = mirror.getByRole('button', {name: 'Let this window close'});
+        const box = async (locator: Locator) => (await locator.boundingBox())!;
+        // No window is open until its group is pressed. The locked palette has no pin.
+        await expect(icon('motion')).toBeVisible();
+        await expect(window).toBeHidden();
+        await icon('motion').click();
+        await expect(window).toContainText('move');
+        await expect(pin).toHaveCount(0);
+        await editor.locator('.tw-bpe-preview .tw-bpe-panel-title').click({position: {x: 4, y: 4}});
+        await expect(window).toBeHidden();
+
+        await editor.getByRole('button', {name: 'Add a palette'}).click();
+        for (const id of ['looks', 'control', 'operators']) await longDrag(page, sourceTile(editor, id), area(editor));
+        await icon('looks').click();
+        await expect(window).toContainText('show');
+        const [anchor, opened, all] = [await box(icon('looks')), await box(window), await box(mirror)];
+        if (horizontal) assert.ok(opened.y >= anchor.y + anchor.height - 2, 'under its icon');
+        else assert.ok(opened.x >= anchor.x + anchor.width - 2, 'beside its icon');
+        assert.ok(opened.width < all.width * 0.8, 'a window, not the whole panel');
+
+        // Two are kept open, without overlapping, while a third opens and closes.
+        await pin.click();
+        await expect(kept('looks')).toContainText('show');
+        await expect(tiles(editor).first()).toHaveAttribute('data-mode', 'open');
+        await icon('control').click();
+        await pin.click();
+        await expect(kept('control')).toBeVisible();
+        await expect(unpin).toHaveCount(2);
+        const [first, second] = [await box(kept('looks')), await box(kept('control'))];
+        if (horizontal) assert.ok(second.x >= first.x + first.width, 'one after the other');
+        else assert.ok(second.y >= first.y + first.height, 'one under the other');
+        await shot(page, `18-windows-${horizontal ? 'horizontal' : 'vertical'}`);
+        await icon('operators').click();
+        await expect(window).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(window).toBeHidden();
+        await expect(kept('looks')).toBeVisible();
+
+        // Its corner resizes it.
+        await resizeList(page, kept('looks'), {x: 30, y: 20});
+        await expect.poll(async () => Math.round((await box(kept('looks'))).width - first.width)).toBe(30);
+        assert.equal(Math.round((await box(kept('looks'))).height - first.height), 20);
+
+        // Taking the pin out folds it, which one undo takes back.
+        await unpin.first().click();
+        await expect(kept('looks')).toHaveCount(0);
+        await editor.getByRole('button', {name: 'Undo the last change'}).click();
+        await expect(kept('looks')).toBeVisible();
+        assert.deepEqual(errors, []);
+        await page.close();
+    });
+}
+
+test('a low panel has the groups\' windows as well', async () => {
+    const {page, errors} = await open(false);
+    await page.evaluate(() => (globalThis as any).palette.mount(260));
+    const mirror = page.locator('#palette-panel .tw-palette-mirror');
+    const window = mirror.locator('.tw-palette-mirror__list');
+    // The parts for editing leave no room for a window here, so it is used with them put away.
+    await page.locator('#palette-panel').getByRole('switch', {name: 'Edit'}).click();
+    await expect(window).toBeHidden();
+    await mirror.locator('.scratchCategoryId-looks').click();
+    await expect(window).toBeVisible();
+    await expect(window).toContainText('show');
+    assert.ok((await window.boundingBox())!.height > 100, 'tall enough for blocks');
+    await shot(page, '19-low-panel');
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
+test('in another browser window each group has a window of its own, which its pin keeps open', async () => {
+    const {page, errors} = await open(false);
+    const editor = await openInPlace(page);
+    await editor.getByRole('button', {name: 'Add a palette'}).click();
+    for (const id of ['looks', 'control', 'operators']) await longDrag(page, sourceTile(editor, id), area(editor));
+    await finish(editor);
+    const [other] = await Promise.all([page.waitForEvent('popup'),
+        page.evaluate(() => (globalThis as any).palette.mount(700, window.open('', '', 'width=640,height=760')))]);
+    other.on('pageerror', error => errors.push(error.message));
+    const palette = other.locator('.tw-detached-palette');
+    const icon = (id: string) => palette.locator(`button[data-category-id="${id}"]`);
+    const windows = palette.locator('[data-category-window]');
+    await expect(icon('looks')).toBeVisible();
+    await expect(windows).toHaveCount(0);
+    await icon('looks').click();
+    await expect(windows).toHaveCount(1);
+    await expect(windows.first().getByText('Looks', {exact: true})).toHaveCount(1);
+    await windows.first().getByRole('button', {name: 'Keep this window open'}).click();
+    await expect(windows.first().getByRole('button', {name: 'Let this window close'})).toBeVisible();
+    await icon('control').click();
+    await expect(windows).toHaveCount(2);
+    await icon('operators').click();
+    assert.deepEqual(await windows.evaluateAll(all => all.map(item => item.getAttribute('data-category-window'))), ['looks', 'operators']);
+    await shot(other, '20-another-window');
+    // A press on a block puts it in the code.
+    await windows.first().locator('button[data-item]').first().click();
+    await expect.poll(() => page.evaluate(() => (globalThis as any).palette.host.workspace.getTopBlocks()
+        .map((item: any) => item.type))).toEqual(['looks_show']);
+    // Its corner resizes it, and the size is kept.
+    const before = (await windows.first().boundingBox())!;
+    await other.mouse.move(before.x + before.width - 4, before.y + before.height - 4);
+    await other.mouse.down();
+    await other.mouse.move(before.x + before.width + 36, before.y + before.height + 26, {steps: 4});
+    await other.mouse.up();
+    await icon('operators').click();
+    await expect(windows).toHaveCount(1);
+    await expect.poll(async () => Math.round((await windows.first().boundingBox())!.width - before.width)).toBe(40);
+    await windows.first().getByRole('button', {name: 'Let this window close'}).click();
+    await expect(windows).toHaveCount(0);
+    assert.deepEqual(errors, []);
+    await page.close();
+});
