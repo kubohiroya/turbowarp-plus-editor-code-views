@@ -1605,14 +1605,31 @@
     font: 600 0.8rem/1.4 system-ui, sans-serif;
 }
 
+/* Dark text on white: the accent colour on white is too pale to read. */
 .tw-palette-in-place > header > button {
-    padding: 0.15rem 0.8rem;
+    min-block-size: 1.9rem;
+    padding: 0.2rem 1rem;
     border: 0;
-    border-radius: 0.3rem;
-    color: var(--looks-secondary, #855cd6);
+    border-radius: 0.95rem;
+    color: #2b2f3a;
     background: #fff;
-    font: inherit;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+    font: 700 0.875rem/1.4 system-ui, sans-serif;
     cursor: pointer;
+}
+
+.tw-palette-in-place > header > button::before {
+    margin-inline-end: 0.35rem;
+    content: "✓" / "";
+}
+
+.tw-palette-in-place > header > button:hover {
+    background: #e8ebf2;
+}
+
+.tw-palette-in-place > header > button:focus-visible {
+    outline: 3px solid #2b2f3a;
+    outline-offset: 2px;
 }
 
 .tw-palette-in-place > div {
