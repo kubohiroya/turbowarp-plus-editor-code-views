@@ -182,6 +182,16 @@ test('the ▼ menu opens the editor over the palette; groups dragged onto a tab 
     assert.deepEqual(errors, []);
 });
 
+test('the button that adds a palette has the color of the tabs beside it, not of the editor', async () => {
+    const {page, errors} = await open();
+    await page.evaluate(() => { document.body.style.setProperty('--text-primary', '#eee'); });
+    const editor = await openInPlace(page);
+    const colorOf = (item: Locator) => item.evaluate(element => getComputedStyle(element).color);
+    assert.equal(await colorOf(editor.locator('.tw-bpe-panel-title').first()), 'rgb(238, 238, 238)');
+    assert.equal(await colorOf(editor.getByRole('button', {name: 'Add a palette'})), await colorOf(editor.locator('.dv-active-tab')));
+    assert.deepEqual(errors, []);
+});
+
 test('over a vertical palette the parts of the editor are stacked, and an empty palette keeps every group', async () => {
     const {page, errors} = await open(false);
     const editor = await openInPlace(page);
