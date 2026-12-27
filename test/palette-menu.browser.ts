@@ -111,3 +111,19 @@ test('a host can hide the palette menu while categories and layout switching sti
     assert.deepEqual(errors, []);
     await page.close();
 });
+
+test('a right-click in the palette editor over the palette reaches the document, where React 16 listens', async () => {
+    const {page, errors} = await open();
+    await page.getByRole('button', {name: 'Palette menu'}).click();
+    await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+    const editor = page.getByRole('region', {name: 'Edit the block palette', exact: true});
+    await expect(editor).toBeVisible();
+    await page.evaluate(() => {
+        const seen: string[] = (globalThis as any).seen = [];
+        for (const type of ['contextmenu', 'mousedown']) document.addEventListener(type, () => seen.push(type));
+    });
+    await editor.locator('header').click({button: 'right', position: {x: 5, y: 5}});
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).seen), ['contextmenu']);
+    assert.deepEqual(errors, []);
+    await page.close();
+});

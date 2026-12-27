@@ -2,6 +2,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHorizontalBlockPalette} from '../dist/horizontal-block-palette.js';
+import {paletteScreenStateKey} from '../dist/palette-category-visibility.js';
+import {getPalettePaneChoice} from '../dist/palette-pane-choice.js';
 
 function fixture() {
     const runtimeListeners = new Map();
@@ -40,12 +42,13 @@ function fixture() {
     const original = {duplicate: vm.duplicateSprite, add: vm.addSprite, share: vm.shareBlocksToTarget,
         shareWithReceipt: vm.shareBlocksToTargetWithReceipt};
     let slice;
+    const saved: {read: Promise<unknown>} = {read: Promise.resolve(undefined)};
     const stop = api.connectPaletteVisibility(vm, () => ({register(_key, registered) {
         slice = registered;
         registrations++;
         return () => {registrations--;};
-    }, whenLoaded: async () => undefined}));
-    return {vm, original, stop, runtimeListeners, vmListeners, stage, sprite, changed, slice,
+    }, whenLoaded: () => saved.read as Promise<undefined>}));
+    return {vm, original, stop, runtimeListeners, vmListeners, stage, sprite, changed, slice, api, saved,
         registrations: () => registrations};
 }
 
@@ -113,6 +116,95 @@ test('an extension added from the library joins the shown layout, and nothing ch
     app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
     app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
     assert.deepEqual(refs(app), ['events', 'pen']);
+});
+
+test('an extension added by opening the project again joins the saved layout once the project is open', async t => {
+    const app = fixture();
+    t.after(app.stop);
+    seedLayout(app);
+    const targets = app.vm.runtime.targets;
+    const slices = {[paletteScreenStateKey]: structuredClone(app.slice.capture())};
+    // The project is cleared, and its extensions load before its targets are back.
+    app.vm.runtime.targets = [];
+    app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
+    assert.equal(app.changed.count, 0, 'opening a project does not report a change to it');
+    app.vm.runtime.targets = targets;
+    let finishReading;
+    app.saved.read = new Promise(resolve => {finishReading = () => resolve({slices});});
+    app.runtimeListeners.get('PROJECT_LOADED')();
+    app.api.suggestPaletteReplacements(app.vm, ['pen']);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(app.changed.count, 0, 'the saved settings are waited for');
+    finishReading();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(refs(app), ['events', 'pen']);
+    assert.deepEqual(refs(app, 'other'), ['looks']);
+    assert.equal(app.changed.count, 1);
+});
+
+test('an extension added by opening the project again joins the layout its code tab shows, not the choice of the project',
+    async t => {
+        const app = fixture();
+        t.after(app.stop);
+        seedLayout(app);
+        const choice = getPalettePaneChoice(app.vm);
+        choice.setCurrent('code');
+        choice.set('code', 'other');
+        const slices = {[paletteScreenStateKey]: structuredClone(app.slice.capture())};
+        const targets = app.vm.runtime.targets;
+        app.vm.runtime.targets = [];
+        app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
+        app.vm.runtime.targets = targets;
+        app.saved.read = Promise.resolve({slices});
+        // The tab forgets its choice while the project opens, and takes it back only later.
+        choice.set('code', undefined);
+        app.runtimeListeners.get('PROJECT_LOADED')();
+        app.api.suggestPaletteReplacements(app.vm, ['pen']);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        assert.deepEqual(refs(app), ['events']);
+        assert.deepEqual(refs(app, 'other'), ['looks', 'pen']);
+    });
+
+test('an extension added while a code tab shows the standard palette joins no other palette', async t => {
+    const app = fixture();
+    t.after(app.stop);
+    app.slice.applyFolderUpdate({version: 1, layouts: {active: 'story', layouts: [
+        {id: 'default', name: 'Standard', items: [], builtin: true},
+        {id: 'story', name: 'Story', items: [{kind: 'group', key: 'a', ref: 'events', mode: 'auto'}]}
+    ]}});
+    const choice = getPalettePaneChoice(app.vm);
+    choice.setCurrent('code');
+    choice.set('code', 'default');
+    const slices = {[paletteScreenStateKey]: structuredClone(app.slice.capture())};
+    const targets = app.vm.runtime.targets;
+    app.vm.runtime.targets = [];
+    app.runtimeListeners.get('EXTENSION_ADDED')({id: 'pen'});
+    app.vm.runtime.targets = targets;
+    app.saved.read = Promise.resolve({slices});
+    choice.set('code', undefined);
+    app.runtimeListeners.get('PROJECT_LOADED')();
+    app.api.suggestPaletteReplacements(app.vm, ['pen']);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(refs(app), ['events']);
+    assert.equal(app.changed.count, 0);
+});
+
+test('an extension added before another project is opened leaves the layout of that project alone', async t => {
+    const app = fixture();
+    t.after(app.stop);
+    seedLayout(app);
+    const slices = {[paletteScreenStateKey]: structuredClone(app.slice.capture())};
+    let finishReading;
+    app.saved.read = new Promise(resolve => {finishReading = () => resolve({slices});});
+    app.runtimeListeners.get('PROJECT_LOADED')();
+    app.api.suggestPaletteReplacements(app.vm, ['pen']);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    app.saved.read = Promise.resolve({slices});
+    app.runtimeListeners.get('PROJECT_LOADED')();
+    finishReading();
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(refs(app), ['events']);
+    assert.equal(app.changed.count, 0);
 });
 
 test('the drop-down windows resized in the editor are saved with the project, per palette and group', t => {
