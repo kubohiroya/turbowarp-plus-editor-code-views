@@ -54,6 +54,35 @@ export function scriptBounds(roots: readonly SVGElement[]): DOMRect[] {
 }
 
 const outlines = new Map<string, DOMRect>();
+let outlineLimit = 2000;
+
+const culledOutline = (element: SVGGraphicsElement) => {
+    const data = element.ownerSVGElement && element.getAttribute('d');
+    const script = data && element.closest<SVGElement>('.blocklyBlockCanvas > *');
+    return script && isCulled(script) ? data : undefined;
+};
+
+/**
+ * Measures together the outlines of shapes that are not drawn, so later `shapeBounds` calls only read. Measuring one
+ * at a time makes the browser lay out the whole workspace again for each block, which stops the editor for minutes
+ * when a sprite has thousands of them.
+ */
+export function measureOutlines(elements: Iterable<SVGGraphicsElement>) {
+    const wanted = new Map<string, SVGGraphicsElement>();
+    for (const element of elements) {
+        const data = culledOutline(element);
+        if (data && !wanted.has(data)) wanted.set(data, element);
+    }
+    let missing = [...wanted].filter(([data]) => !outlines.has(data));
+    if (!missing.length) return;
+    outlineLimit = Math.max(2000, 2 * wanted.size);
+    if (outlines.size + missing.length > outlineLimit) {
+        outlines.clear();
+        missing = [...wanted];
+    }
+    const boxes = measureCopies(missing.map(([, element]) => element));
+    for (const [index, [data]] of missing.entries()) outlines.set(data, boxes[index]);
+}
 
 /** The bounds of one shape or label of a script. An outline depends on its data alone, so it is measured once. */
 export function shapeBounds(element: SVGGraphicsElement): DOMRect {
@@ -66,7 +95,7 @@ export function shapeBounds(element: SVGGraphicsElement): DOMRect {
     if (kept) return kept;
     const [measured] = measureCopies([element]);
     if (data) {
-        if (outlines.size > 2000) outlines.clear();
+        if (outlines.size >= outlineLimit) outlines.clear();
         outlines.set(data, measured);
     }
     return measured;
