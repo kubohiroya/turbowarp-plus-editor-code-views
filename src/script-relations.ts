@@ -350,6 +350,13 @@ export function registerScriptRelationResolver(resolver: ScriptRelationResolver)
     };
 }
 
+/** What a `define` hat of named-functions that shows its arguments defines; null for any other block. */
+export function readNamedDefinition(block: {opcode?: string; mutation?: Record<string, unknown>}): {name: string; scope: 'sprite' | 'global'} | null {
+    if (block.opcode !== `${namedPrefix}defineFunctionWithArguments`) return null;
+    const saved = (block.mutation?.blockInfo as {namedDefinition?: {name?: unknown; scope?: unknown}} | undefined)?.namedDefinition;
+    return typeof saved?.name === 'string' ? {name: saved.name.trim(), scope: saved.scope === 'sprite' ? 'sprite' : 'global'} : null;
+}
+
 /**
  * Extract possible static calls without executing the project or modifying its blocks.
  * Broadcasts fan out; conflicting function definitions and computed names stay unresolved.
@@ -387,6 +394,10 @@ export function readScriptRelations(targets: readonly RelationTarget[],
                 if (name && (scope === undefined || scope === null || scope === 'global' || scope === 'sprite')) {
                     append(functions, name, {endpoint: destination, scope: scope === 'sprite' ? 'sprite' : 'global'});
                 }
+            } else if (block.opcode === `${namedPrefix}defineFunctionWithArguments`) {
+                // The hat that shows its arguments keeps its values in its mutation.
+                const own = readNamedDefinition(block);
+                if (own?.name) append(functions, own.name, {endpoint: destination, scope: own.scope});
             } else if (block.opcode === 'event_whenbroadcastreceived') {
                 const name = block.fields?.BROADCAST_OPTION?.value;
                 if (name !== undefined && name !== null) append(receivers, String(name).toUpperCase(), destination);

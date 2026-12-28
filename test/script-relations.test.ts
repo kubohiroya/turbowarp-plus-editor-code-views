@@ -118,6 +118,15 @@ test('a named definition with a reporter in NAME is not treated as a callable li
     assert.equal(relations[0].destination, undefined);
 });
 
+test('a hat that shows its arguments is a definition by the name and scope in its mutation', () => {
+    const shown = (id: string, name: string, scope: string) => block(id, 'kubohiroyanamedfunctions_defineFunctionWithArguments',
+        {topLevel: true, mutation: {blockInfo: {namedDefinition: {name, scope}}}});
+    const first = target('first', [shown('all', ' add ', 'global'), shown('own', 'mine', 'sprite'), ...namedCall('to-own', 'mine')]);
+    const second = target('second', [...namedCall('to-all', 'add'), ...namedCall('to-hidden', 'mine')]);
+    assert.deepEqual(readScriptRelations([first, second]).map(({source, destination, unresolved}) =>
+        [source.blockId, destination?.blockId ?? unresolved]), [['to-own', 'own'], ['to-all', 'all'], ['to-hidden', 'missing']]);
+});
+
 test('duplicate function definitions stay ambiguous rather than claiming a destination', () => {
     const sprite = target('sprite', [...definition('one', 'jump'), ...definition('two', 'jump'), call('call', 'jump'),
         ...named('local', 'shared', 'sprite'), ...namedCall('named-call', 'shared')]);

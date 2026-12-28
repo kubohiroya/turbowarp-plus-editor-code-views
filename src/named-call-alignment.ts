@@ -1,5 +1,6 @@
 import {isCodeWorkspace} from './code-workspace-registry.ts';
 import {refreshExternalBlockViews} from './index.ts';
+import {installNamedArgumentBlocks} from './named-argument-blocks.ts';
 import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type CallBlockInfo, type VmBlock} from './named-call-plan.ts';
 
 /**
@@ -418,7 +419,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
 }
 
 /**
- * Keep call blocks aligned once ScratchBlocks has loaded. This takes the context the GUI hands to the
+ * Keep call blocks aligned, and let arguments be dragged out of a definition, once ScratchBlocks has loaded. This takes the context the GUI hands to the
  * host's `attachToWorkspace`.
  * @returns Something to dispose.
  */
@@ -430,7 +431,15 @@ export function attachNamedCallAlignment({vm, getBlockly, onError = error => con
     let disposed = false;
     let installed: {dispose(): void} | undefined;
     const ready = Promise.resolve().then(getBlockly).then(blocks => {
-        if (!disposed) installed = installNamedCallAlignment(vm, blocks, {onError});
+        if (disposed) return;
+        const alignment = installNamedCallAlignment(vm, blocks, {onError});
+        const removeArguments = installNamedArgumentBlocks(vm.runtime, blocks);
+        installed = {
+            dispose() {
+                removeArguments();
+                alignment.dispose();
+            }
+        };
     }).catch(onError);
     return {
         ready,

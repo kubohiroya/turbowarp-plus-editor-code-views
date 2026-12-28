@@ -15,7 +15,7 @@ import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptView, getDockedScriptLayout, getDockedRelationVisibility, type ScriptView} from './script-layout-view.ts';
 import {attachScriptArrows, registerScriptRelationNavigation, type ScriptRelationVisibility} from './script-arrows.ts';
 import {attachFunctionPurityMarks} from './function-purity-marks.ts';
-import type {RelationBlock, ScriptEndpoint} from './script-relations.ts';
+import {readNamedDefinition, type RelationBlock, type ScriptEndpoint} from './script-relations.ts';
 import {fitScriptInWorkspace} from './script-fit.ts';
 
 export type AttachPreviewMinimap = (workspace, ScratchBlocks, watermark: HTMLElement) => {dispose(): void};
@@ -1276,7 +1276,7 @@ async function createFunctionDefinition({vm, blocks, workspace, target: codeTarg
     if (!name) throw createError('A function needs a name', 'invalid');
     const target = codeTarget as ProcedureTarget & {blocks: {_blocks: Record<string, {
         topLevel?: boolean; shadow?: boolean; x?: number; y?: number; opcode?: string;
-        mutation?: {proccode?: string}; inputs?: Record<string, {block?: string}>; fields?: Record<string, {value?: unknown}>;
+        mutation?: {proccode?: string; [key: string]: unknown}; inputs?: Record<string, {block?: string}>; fields?: Record<string, {value?: unknown}>;
     }>}};
     const exists = () => vm.runtime.getTargetById(target.id) === target;
     const tops = () => Object.values(target.blocks._blocks).filter(block => block.topLevel && !block.shadow);
@@ -1329,7 +1329,8 @@ async function createFunctionDefinition({vm, blocks, workspace, target: codeTarg
         .find(block => block.getAttribute('type') === `${namedFunctionsExtension}_defineFunction`);
     if (!hat) throw Object.assign(new Error('named-functions has no define function block'), {code: 'unavailable'});
     const used = new Set(tops().filter(block => block.opcode === `${namedFunctionsExtension}_defineFunction`)
-        .map(block => String(target.blocks._blocks[block.inputs?.NAME?.block]?.fields?.TEXT?.value ?? '').trim()));
+        .map(block => String(target.blocks._blocks[block.inputs?.NAME?.block]?.fields?.TEXT?.value ?? '').trim())
+        .concat(tops().flatMap(block => readNamedDefinition(block)?.name ?? [])));
     if (used.has(name)) throw createError('A named function with this name already exists', 'duplicate');
     const field = (name: string) => [...hat.children].find(child => child.getAttribute('name') === name)
         ?.getElementsByTagName('field')[0];
