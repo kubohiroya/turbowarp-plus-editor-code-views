@@ -47,14 +47,22 @@ export function setLockedScript(block: NonNullable<MutableBlock>, locked: boolea
     setHatFlag(block, lockedScriptAttribute, locked);
 }
 
+/** How a block shows its arguments; see argument-layout.ts. */
+export const argumentLayoutAttribute = 'tw-plus-argument-layout';
+
 function setHatFlag(block: NonNullable<MutableBlock>, attribute: string, value: boolean) {
-    if (value) {
-        block.mutation = {tagName: 'mutation', children: [], ...block.mutation, [attribute]: 'true'};
+    setBlockAttribute(block, attribute, value ? 'true' : undefined);
+}
+
+/** Keep an attribute of Plus Editor's own in a block's mutation, or take it away. */
+export function setBlockAttribute(block: NonNullable<MutableBlock>, attribute: string, value: string | undefined) {
+    if (value !== undefined) {
+        block.mutation = {tagName: 'mutation', children: [], ...block.mutation, [attribute]: value};
         return;
     }
     if (!block.mutation) return;
     const {[attribute]: _, ...rest} = block.mutation;
-    // Drop the mutation this flag made, so the hat saves as it did before.
+    // Drop the mutation this made, so the block saves as it did before.
     const children = rest.children as unknown[] | undefined;
     const empty = Object.keys(rest).every(key => key === 'tagName' || key === 'children') && !children?.length;
     if (empty) delete block.mutation;

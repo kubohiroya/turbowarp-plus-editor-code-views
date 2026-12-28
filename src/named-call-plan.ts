@@ -7,6 +7,8 @@
  * need no workspace.
  */
 
+import {argumentLayoutAttribute} from './procedure-edits.ts';
+
 export interface CallParameter {
     /** The block input. Its name follows the position, so it says nothing about which argument it holds. */
     input: string;
@@ -88,6 +90,9 @@ export function reshapeCall(block: Element, next: CallBlockInfo, fitsBoolean: (b
     result.removeAttribute('y');
     const mutation = document.createElement('mutation');
     mutation.setAttribute('blockInfo', JSON.stringify(next));
+    // How the call shows its arguments is the author's choice, not the definition's.
+    const layout = childrenOf(block, 'mutation')[0].getAttribute(argumentLayoutAttribute);
+    if (layout) mutation.setAttribute(argumentLayoutAttribute, layout);
     result.append(mutation);
 
     const left = new Set(Array.from(held.values()).flatMap(({plugged}) => plugged ?? []));
