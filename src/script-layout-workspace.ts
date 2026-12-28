@@ -1,3 +1,4 @@
+import {scriptBounds, uncull} from './culled-scripts.ts';
 import type {ScriptBounds} from './script-layout.ts';
 
 interface Point {
@@ -59,7 +60,7 @@ export function readScripts(workspace: LayoutWorkspace): RenderedScript[] {
         const origin = block.getRelativeToSurfaceXY();
         let {topLeft, bottomRight} = block.getBoundingRectangle();
         if (root.querySelector(':scope > [data-tw-plus-folded-mark]')) {
-            const box = (root as SVGGraphicsElement).getBBox();
+            const [box] = scriptBounds([root]);
             topLeft = {x: origin.x + box.x, y: origin.y + box.y};
             bottomRight = {x: topLeft.x + box.width, y: topLeft.y + box.height};
         }
@@ -108,7 +109,7 @@ export function paintScripts(element: HTMLElement, placements: Placement[], scal
     for (const [index, {script, x, y}] of placements.entries()) {
         const clone = reuse ? copies[index] : script.root.cloneNode(true) as SVGElement;
         if (!reuse) {
-            clone.style.removeProperty('display');
+            uncull(clone);
             clone.removeAttribute('id');
             clone.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
             clone.classList.remove('blocklySelected', 'blocklyDragging');

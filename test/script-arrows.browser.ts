@@ -201,6 +201,76 @@ test('arrows keep their real endpoints when only the caller or receiver is on sc
     } finally {await page.close();}
 });
 
+test('scripts culled with a class are copied, spaced and connected in the serial layouts', async () => {
+    const {page, errors} = await open();
+    try {
+        const inspect = () => page.evaluate(() => {
+            const copy = (id: string) => document.querySelector<SVGGraphicsElement>(`[data-script-view-block="${id}"]`);
+            return ['start', 'definition', 'receive', 'unrelated'].map(id => {
+                const node = copy(id);
+                const box = node?.getBoundingClientRect();
+                return {id, culled: Boolean(node?.closest('.blocklyCulled')), width: Math.round(box?.width ?? 0),
+                    height: Math.round(box?.height ?? 0), left: Math.round(box?.left ?? 0), top: Math.round(box?.top ?? 0)};
+            });
+        });
+        await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            await f.attachLayout();
+            await f.layout('z');
+        });
+        const drawn = await inspect();
+        assert.ok(drawn.every(script => script.width > 20 && script.height > 20), JSON.stringify(drawn));
+        await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            await f.layout('free');
+            await f.cullWithClass();
+            await f.scroll(-5000, -5000);
+            await f.checkCulling();
+        });
+        assert.equal(await page.locator('.blocklyBlockCanvas > .blocklyCulled').count(), 4, 'every script is outside the view');
+        for (const view of ['z', 'n'] as const) {
+            await page.evaluate(value => (globalThis as any).fixture.layout(value), view);
+            const copies = await inspect();
+            assert.ok(copies.every(script => !script.culled && script.width > 20 && script.height > 20), `${view}: ${JSON.stringify(copies)}`);
+            if (view === 'z') assert.deepEqual(copies, drawn, 'culling changes neither the copies nor their places');
+        }
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+test('arrows reach scripts culled with a class where they really are', async () => {
+    const {page, errors} = await open();
+    try {
+        await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            await f.cullWithClass();
+            await f.move('definition', 1600, 0);
+            await f.move('receive', 1600, 0);
+            await f.checkCulling();
+        });
+        const ends = () => page.evaluate(() => ['definition', 'receive'].map(id => {
+            const line = document.querySelector<SVGPathElement>(`[data-script-relation-layer] > [data-destination-block="${id}"]:not([data-source-call="recursive"]) .tw-script-relation-line`);
+            if (!line) return null;
+            const at = line.getPointAtLength(line.getTotalLength());
+            const end = new DOMPoint(at.x, at.y).matrixTransform(line.getScreenCTM());
+            return {x: Math.round(end.x), y: Math.round(end.y)};
+        }));
+        assert.equal(await page.locator('.blocklyBlockCanvas > .blocklyCulled').count(), 2);
+        const culled = await ends();
+        assert.ok(culled.every(Boolean), 'both arrows are drawn although their destinations are not');
+        // Draw the same scripts without moving them: the arrows must already end at the right points.
+        await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            for (const top of f.workspace.getTopBlocks(false)) f.workspace.intersectionObserver.unobserve(top);
+            for (const top of f.workspace.getTopBlocks(false)) top.setIntersects(true);
+            await f.settle();
+        });
+        assert.equal(await page.locator('.blocklyBlockCanvas > .blocklyCulled').count(), 0);
+        assert.deepEqual(await ends(), culled);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 test('panning updates endpoint visibility even when native culling leaves the block SVGs mounted', async () => {
     const {page, errors} = await open();
     try {

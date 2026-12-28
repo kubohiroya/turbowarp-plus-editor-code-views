@@ -1,3 +1,5 @@
+import {shapeBounds} from './culled-scripts.ts';
+
 import {readCachedPureFunctionBlocks} from './function-purity.ts';
 import type {RelationTarget} from './script-relations.ts';
 
@@ -53,14 +55,15 @@ function markPosition(block: RenderedBlock, root: SVGElement): string | undefine
     if (block.type === 'procedures_definition') {
         // The definition label is its own field on the hat, separate from the procedure name.
         const label = root.querySelector<SVGTextElement>(':scope > text.blocklyText');
-        const bounds = label?.getBBox();
+        const bounds = label && shapeBounds(label);
         if (!bounds?.width) return;
         const offset = `translate(${bounds.x + markRadius},${bounds.y - markRadius - 2})`;
         const transform = label.getAttribute('transform');
         return transform ? `${transform} ${offset}` : offset;
     }
     // Blockly's block width can include the stack below it. Use the call's own outline.
-    const outline = root.querySelector<SVGPathElement>(':scope > .blocklyPath')?.getBBox();
+    const path = root.querySelector<SVGPathElement>(':scope > .blocklyPath');
+    const outline = path && shapeBounds(path);
     const right = outline?.width ? outline.x + outline.width : block.width;
     return `translate(${(block.RTL ? -1 : 1) * (right - 1)},0)`;
 }

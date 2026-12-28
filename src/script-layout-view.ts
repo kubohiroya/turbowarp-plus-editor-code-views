@@ -1,6 +1,7 @@
 import {layoutAction} from './layout-action.ts';
 import {alignInColumns} from './clean-up-comments.ts';
 import {arrangeScripts} from './script-layout.ts';
+import {scriptBounds, withoutCulledClass} from './culled-scripts.ts';
 import {paintScripts, readScripts, type LayoutWorkspace} from './script-layout-workspace.ts';
 import {openRearrangement, type RearrangementContext} from './script-layout-dialog.ts';
 import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace, type ScriptViewSubmenu} from './script-view-menu.ts';
@@ -87,9 +88,11 @@ export function attachScriptView({
         if (!changes.length) return;
         for (const {target, attributeName, oldValue} of changes) {
             if (target === canvas && attributeName === 'transform') continue;
-            // The projection already strips display from top-level copies, including native viewport culling.
-            if (attributeName === 'style' && target.parentNode === canvas &&
-                withoutDisplay(oldValue) === withoutDisplay((target as Element).getAttribute('style'))) continue;
+            // The copies are drawn even when native viewport culling hides the script they were made from.
+            if (target.parentNode === canvas && (attributeName === 'style' &&
+                withoutDisplay(oldValue) === withoutDisplay((target as Element).getAttribute('style')) ||
+                attributeName === 'class' &&
+                withoutCulledClass(oldValue) === withoutCulledClass((target as Element).getAttribute('class')))) continue;
             update();
             return;
         }
@@ -242,9 +245,11 @@ export function attachScriptView({
         const bounds = toolbox?.getBoundingClientRect();
         const horizontal = toolbox?.hasAttribute('data-horizontal-block-palette');
         const scale = workspace.scale || 1;
-        const scripts = readScripts(workspace).map(script => {
-            // Include raised hats and labels, and exclude folded bodies, when measuring the visible gap.
-            const box = (script.root as SVGGraphicsElement).getBBox();
+        const rendered = readScripts(workspace);
+        // Include raised hats and labels, and exclude folded bodies, when measuring the visible gap.
+        const boxes = scriptBounds(rendered.map(script => script.root));
+        const scripts = rendered.map((script, index) => {
+            const box = boxes[index];
             return {...script, x: script.origin.x + box.x, y: script.origin.y + box.y,
                 width: box.width, height: box.height};
         });
