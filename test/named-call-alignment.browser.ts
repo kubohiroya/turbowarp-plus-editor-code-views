@@ -91,6 +91,33 @@ test('contents follow the name of their argument, not its place', async () => {
     assert.deepEqual(seen, both('call(b: call(b: motion_xposition, a: "1"), a: score)'));
 });
 
+test('contents stay with an argument that only changed its name, also when its old name is taken over', async () => {
+    const seen = await run(async f => {
+        const states = [];
+        const shadows = () => Object.values<any>(f.vm.editingTarget.blocks._blocks['one-inner'].inputs).map(input => input.shadow);
+        const ids = [];
+        await f.define({x: 'number', b: 'number'}, [['a', 'x']]);
+        states.push(f.state());
+        await f.define({x: 'number', b: 'number', a: 'number'});
+        await f.define({a: 'number', b: 'number', x: 'string'}, [['a', 'x'], ['x', 'a']]);
+        states.push(f.state());
+        ids.push(shadows());
+        await f.define({y: 'number', b: 'number', x: 'string', a: 'number'}, [['a', 'y']]);
+        ids.push(shadows());
+        states.push(f.state());
+        for (let step = 0; step < 4; step++) await f.undo();
+        states.push(f.state());
+        return {states, ids};
+    });
+    assert.deepEqual(seen.states, [
+        both('call(x: score, b: call(x: "1", b: motion_xposition))'),
+        both('call(a: score, b: call(a: "1", b: motion_xposition, x: "0"), x: "0")'),
+        both('call(y: score, b: call(y: "1", b: motion_xposition, x: "0", a: "0"), x: "0", a: "0")'),
+        original
+    ]);
+    for (const ids of seen.ids) assert.equal(new Set(ids).size, ids.length, 'every shadow has its own ID');
+});
+
 test('a changed type keeps what fits: typed text is converted, and only a Boolean block stays in a Boolean input', async () => {
     const seen = await run(async f => {
         await f.define({a: 'string', b: 'boolean'});

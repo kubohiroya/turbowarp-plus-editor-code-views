@@ -81,12 +81,14 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
     defineCall();
     const {vm, workspace} = host;
     const errors: string[] = [];
+    let renames: string[][] = [];
     const definitionText = () => {
         const blocks = vm.runtime.targets[1]?.blocks._blocks ?? {};
         return blocks[blocks.define?.inputs.ARGS.shadow]?.fields.TEXT.value;
     };
     vm.runtime[Symbol.for('@kubohiroya/turbowarp-named-functions/call-blocks/v1')] = {
         opcode: CALL,
+        renamedArguments: () => renames,
         callBlocks() {
             try {
                 return [infoOf(JSON.parse(definitionText()))];
@@ -123,7 +125,9 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
     };
     (globalThis as any).fixture = {
         vm, workspace, errors, settle,
-        async define(types: object | string) {
+        /** `renamed`: what the extension says about it. */
+        async define(types: object | string, renamed: string[][] = []) {
+            renames = renamed;
             const block = workspace.getBlockById('define').getInputTargetBlock('ARGS');
             block.getField('TEXT').setValue(typeof types === 'string' ? types : JSON.stringify(types));
             await settle();
