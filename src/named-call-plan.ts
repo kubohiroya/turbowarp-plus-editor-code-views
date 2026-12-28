@@ -17,6 +17,8 @@ export interface CallParameter {
     type: string;
 }
 
+export type Renames = readonly (readonly [from: string, to: string])[];
+
 /** The `mutation.blockInfo` of a call block. */
 export interface CallBlockInfo {
     namedFunction: {name: string; parameters: CallParameter[]};
@@ -67,15 +69,16 @@ function carriedText(shadow: Element | undefined, kind: string) {
 }
 
 /**
- * The XML of a call block with the shape of `next`. Arguments are matched by name: a plugged-in block and
+ * The XML of a call block with the shape of `next`. Arguments are matched by name, or by `renames`: a plugged-in block and
  * a typed value stay with their argument. Blocks whose argument is gone, or that do not fit an argument
  * that became a Boolean, are returned in `left` to be put beside the call.
  * @param {Element} block XML of the placed block, as `Blockly.Xml.blockToDom` makes it.
  * @param {CallBlockInfo} next The info of a new block for the function.
+ * @param {Array} renames The old and new name of each renamed argument, whose contents go to the new name.
  * @param {Function} fitsBoolean Whether the block with this ID can go into a Boolean input.
  * @returns {object | null} The new XML and the blocks left over, or null when it is not a call block.
  */
-export function reshapeCall(block: Element, next: CallBlockInfo, fitsBoolean: (blockId: string) => boolean) {
+export function reshapeCall(block: Element, next: CallBlockInfo, renames: Renames, fitsBoolean: (blockId: string) => boolean) {
     const old = readCallInfo(childrenOf(block, 'mutation')[0]?.getAttribute('blockInfo'));
     if (!old) return null;
     const document = block.ownerDocument;
@@ -95,16 +98,25 @@ export function reshapeCall(block: Element, next: CallBlockInfo, fitsBoolean: (b
     if (layout) mutation.setAttribute(argumentLayoutAttribute, layout);
     result.append(mutation);
 
+    const gone = new Set(renames.map(([from]) => from));
+    const oldNames = new Map(renames.map(([from, to]) => [to, from]));
+    // A shadow that moved to a new name keeps its ID, which an argument that takes over the old name must not get.
+    const kept = new Set(Array.from(held.values(), ({shadow}) => shadow?.getAttribute('id')));
+    const literalId = (kind: string, name: string) => {
+        let made = `${id}-${kind}-${encodeURIComponent(name)}`;
+        while (kept.has(made)) made += '-';
+        return made;
+    };
     const left = new Set(Array.from(held.values()).flatMap(({plugged}) => plugged ?? []));
     for (const {input, name, type} of next.namedFunction.parameters) {
         const kind = kindOf(type);
-        const {kind: oldKind, plugged, shadow} = held.get(name) ?? {};
+        const {kind: oldKind, plugged, shadow} = held.get(oldNames.get(name) ?? (gone.has(name) ? '' : name)) ?? {};
         const value = document.createElement('value');
         value.setAttribute('name', input);
         if (kind !== 'boolean') {
             // The ID depends only on the call and the argument, so tabs that share a project agree on it.
             value.append(oldKind === kind && shadow ? shadow.cloneNode(true) :
-                literal(document, kind, `${id}-${kind}-${encodeURIComponent(name)}`, carriedText(shadow, kind)));
+                literal(document, kind, literalId(kind, name), carriedText(shadow, kind)));
         }
         if (plugged && (kind !== 'boolean' || fitsBoolean(plugged.getAttribute('id') ?? ''))) {
             value.append(plugged.cloneNode(true));

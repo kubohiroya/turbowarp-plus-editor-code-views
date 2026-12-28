@@ -1,7 +1,7 @@
 import {isCodeWorkspace} from './code-workspace-registry.ts';
 import {refreshExternalBlockViews} from './index.ts';
 import {installNamedArgumentBlocks} from './named-argument-blocks.ts';
-import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type CallBlockInfo, type VmBlock} from './named-call-plan.ts';
+import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type CallBlockInfo, type Renames, type VmBlock} from './named-call-plan.ts';
 
 /**
  * Keep placed call blocks of `turbowarp-named-functions` in step with the function definitions.
@@ -15,6 +15,8 @@ import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type C
  *   Undoing the definition changes the arguments again, so these calls are put back from what they
  *   were, if nobody edited them since.
  *
+ * What a call holds for an argument stays with it when only its name changed, as far as the extension can tell.
+ *
  * Only a change of the arguments starts this. A project that is opened with calls that do not fit keeps
  * them until then, so opening a project never edits it.
  */
@@ -24,6 +26,8 @@ const CALL_BLOCKS_PORT = Symbol.for('@kubohiroya/turbowarp-named-functions/call-
 interface CallBlocksPort {
     readonly opcode: string;
     callBlocks(targetId: string): unknown[];
+    /** Offered since named-functions 0.16.0: which arguments only changed their name. */
+    renamedArguments?(functionName: string, before: string[], after: string[]): Renames;
 }
 
 interface Target {
@@ -118,13 +122,18 @@ function replaceBlock(blocks: Blockly, workspace: Blockly, id: string, xml: Elem
     for (const beside of add) blocks.Xml.domToBlock(beside.xml.cloneNode(true), workspace).moveBy(beside.x, beside.y);
 }
 
+const argumentNames = ({namedFunction: {parameters}}: CallBlockInfo) => parameters.map(({name}) => name);
+
 /** Give a call the shape of `info`. Returns what was done, or null when there is nothing to do. */
-function alignCall(blocks: Blockly, workspace: Blockly, id: string, info: CallBlockInfo): Step | null {
+function alignCall(blocks: Blockly, workspace: Blockly, id: string, info: CallBlockInfo, port?: CallBlocksPort): Step | null {
     const block = workspace.getBlockById(id);
     if (!block) return null;
     const putComments = takeComments(block);
     const before: Element = blocks.Xml.blockToDom(block);
-    const reshaped = reshapeCall(before, info, pluggedId => {
+    const own = readCallInfo(Array.from(before.children)
+        .find(child => child.localName.toLowerCase() === 'mutation')?.getAttribute('blockInfo'));
+    const renames = own && port?.renamedArguments?.(info.namedFunction.name, argumentNames(own), argumentNames(info));
+    const reshaped = reshapeCall(before, info, renames ?? [], pluggedId => {
         const accepted = workspace.getBlockById(pluggedId)?.outputConnection?.check_;
         return !accepted || accepted.includes('Boolean');
     });
@@ -141,8 +150,7 @@ function alignCall(blocks: Blockly, workspace: Blockly, id: string, info: CallBl
     const y = workspace.rendered ? block.getRelativeToSurfaceXY().y : corner.y;
     const step: Step = {
         id, before, after: reshaped.block, name: info.namedFunction.name, afterKey: shapeKey(info),
-        beforeKey: shapeKey(readCallInfo(Array.from(before.children)
-            .find(child => child.localName.toLowerCase() === 'mutation').getAttribute('blockInfo'))),
+        beforeKey: shapeKey(own),
         left: reshaped.left.map((xml, index) => ({id: xml.getAttribute('id'), xml, x, y: y + index * 56}))
     };
     replaceBlock(blocks, workspace, id, step.after, [], step.left);
@@ -281,7 +289,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
         const old = structuredClone(target.blocks._blocks);
         editHidden(target, wanted.map(({id}) => id), workspace => {
             for (const {id, info} of wanted) {
-                const step = alignCall(blocks, workspace, id, info);
+                const step = alignCall(blocks, workspace, id, info, port());
                 if (step) steps.push(step);
             }
         });
@@ -305,7 +313,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
                     undo.group ||= blocks.utils.genUid();
                     Events.setGroup(undo.group);
                     try {
-                        for (const {id, info} of wanted) alignCall(blocks, codeWorkspace(), id, info);
+                        for (const {id, info} of wanted) alignCall(blocks, codeWorkspace(), id, info, port());
                     } finally {
                         Events.fireNow_();
                         Events.setGroup(group || false);
