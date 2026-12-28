@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-    captureRecordingTarget, commitCostumeImage, createAssetEditSession, moveSoundHistory
+    captureRecordingTarget, commitCostumeImage, createAssetEditSession, moveSoundHistory, trackCostumeImages
 } from '../dist/asset-edit-session.js';
 
 function setup() {
@@ -77,6 +77,19 @@ test('a bitmap that finishes encoding late does not replace a newer image', () =
     const latest = commitCostumeImage(costume);
     assert.equal(old(), false);
     assert.equal(latest(), true);
+});
+
+test('a vector image a VM commits replaces a bitmap that is still being encoded', () => {
+    const drawn: unknown[][] = [];
+    const vm: any = {_updateSvg(...args: unknown[]) { drawn.push([this === vm, ...args]); return 'drawn'; }};
+    trackCostumeImages(vm);
+    const costume = {};
+    const isLatest = vm.onCostumeImageUpdate(costume);
+    assert.equal(isLatest(), true);
+    assert.equal(vm._updateSvg(costume, '<svg/>', 1, 2), 'drawn');
+    assert.equal(isLatest(), false);
+    vm._updateSvg(undefined, '<svg/>');
+    assert.deepEqual(drawn, [[true, costume, '<svg/>', 1, 2], [true, undefined, '<svg/>']]);
 });
 
 test('a recording belongs to the sprite it was started for', () => {

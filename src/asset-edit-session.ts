@@ -21,6 +21,16 @@ export function commitCostumeImage(costume: object) {
     return () => committedImages.get(costume) === revision;
 }
 
+/** Follow the images a VM commits, so that a bitmap that finishes encoding late does not replace a newer image. */
+export function trackCostumeImages(vm: any) {
+    vm.onCostumeImageUpdate = commitCostumeImage;
+    const updateSvg = vm._updateSvg;
+    vm._updateSvg = function (this: any, costume: object | undefined, ...rest: unknown[]) {
+        if (costume) commitCostumeImage(costume);
+        return updateSvg.call(this, costume, ...rest);
+    };
+}
+
 export function prepareAssetHistoryMove<T>(from: T[], to: T[], getCurrent: () => T) {
     return {
         item: from[from.length - 1],
