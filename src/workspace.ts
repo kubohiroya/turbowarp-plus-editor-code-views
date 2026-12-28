@@ -3,6 +3,7 @@ import {relationFlight, type FlightOrigin} from './relation-flight.ts';
 import {attachPlacementGuide, isHatBlock} from './script-placement-guide.ts';
 import {scriptRelationMenu} from './script-relation-menu.ts';
 import {attachBlockDrag} from './block-drag.ts';
+import {installOffscreenLoad} from './offscreen-load.ts';
 import {attachScriptSelection, markWholeScriptDrag} from './script-selection.ts';
 import {attachViewportPan} from './viewport-pan.ts';
 import {registerCodeWorkspace} from './code-workspace-registry.ts';
@@ -617,6 +618,7 @@ function paintPreviewFolds(blocks, preview, target, label: string) {
 export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, options, onError, presentationElements = null as PresentationElements | null}) {
     const session = getCodeSession(vm);
     const unregisterCodeWorkspace = registerCodeWorkspace(workspace);
+    installOffscreenLoad(blocks);
     const homeDocument: Document = workspace.getInjectionDiv().ownerDocument;
     const histories = new WeakMap();
     const signature = target => target.blocks.toXML(target.comments);

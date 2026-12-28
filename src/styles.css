@@ -1093,7 +1093,7 @@
     opacity: 0.6;
 }
 
-:has(> [data-dockview-costume-thumbnail]) > [data-code-watermark] {
+[data-code-costume-thumbnail] > [data-code-watermark] {
     display: none;
 }
 
@@ -1444,7 +1444,7 @@
 
 .blocklySvg[data-script-serial] :is(.blocklyMainBackground, .blocklyBlockCanvas, .blocklyBubbleCanvas, .blocklyFlyout,
     .blocklyScrollbarVertical, .blocklyScrollbarHorizontal),
-.injectionDiv:has(> [data-script-serial]) > .blocklyFlyout {
+.blocklySvg[data-script-serial] ~ .blocklyFlyout {
     visibility: hidden;
 }
 
@@ -1456,7 +1456,7 @@
     pointer-events: none;
 }
 
-.injectionDiv:has(> [data-script-serial]) > [data-workspace-minimap] {
+.blocklySvg[data-script-serial] ~ [data-workspace-minimap] {
     z-index: 3;
 }
 
@@ -2618,7 +2618,7 @@
 /* Keep the workspace grid, stage and sprite tabs in place while arranging. */
 .blocklySvg[data-arranging-scripts] :is(.blocklyBlockCanvas, .blocklyBubbleCanvas, .blocklyScrollbarVertical,
     .blocklyScrollbarHorizontal, .blocklyZoom, [data-script-relation-layer]),
-.injectionDiv:has(> .tw-live-layout) > :is(.blocklyFlyout, .blocklyFlyoutScrollbar, [data-workspace-minimap]) {
+.blocklySvg[data-arranging-scripts] ~ :is(.blocklyFlyout, .blocklyFlyoutScrollbar, [data-workspace-minimap]) {
     visibility: hidden;
 }
 .tw-live-layout {
