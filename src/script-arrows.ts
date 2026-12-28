@@ -1,7 +1,7 @@
 import {createOutlineWorker} from './script-outline-worker-client.ts';
 import type {OutlineCut} from './script-outline-worker.ts';
 import {outlinePoint} from './script-outline.ts';
-import {isCulled, shapeBounds} from './culled-scripts.ts';
+import {isCulled, measureOutlines, shapeBounds} from './culled-scripts.ts';
 import {isFoldedDefinition} from './procedure-edits.ts';
 import {readScriptRelations, type RelationTarget, type ScriptEndpoint, type ScriptRelation} from './script-relations.ts';
 
@@ -481,9 +481,17 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
             if (!measuredAnchors.has(key)) measuredAnchors.set(key, anchor(endpoint, target, roots, inverse));
             return measuredAnchors.get(key);
         };
-        for (const relation of graph) {
-            if (!shown(visibility, relation.kind)) continue;
-            if (relation.source.targetId !== target.id && relation.destination?.targetId !== target.id) continue;
+        const relations = graph.filter(relation => shown(visibility, relation.kind) &&
+            (relation.source.targetId === target.id || relation.destination?.targetId === target.id));
+        // Measuring a script outside the view changes the document, so measure them all before reading any position.
+        if (!projection) {
+            const outlines = relations.flatMap(({source, destination}) => [source, destination])
+                .filter(endpoint => endpoint?.targetId === target.id)
+                .map(endpoint => blockRoot(isFoldedDefinition(target.blocks._blocks[endpoint.scriptId]) ?
+                    endpoint.scriptId : endpoint.blockId, roots)?.querySelector<SVGGraphicsElement>(':scope > .blocklyPath'));
+            measureOutlines(outlines.filter(Boolean));
+        }
+        for (const relation of relations) {
             const source = measuredAnchor(relation.source);
             const destination = relation.destination && measuredAnchor(relation.destination);
             if (!source && !destination) continue;

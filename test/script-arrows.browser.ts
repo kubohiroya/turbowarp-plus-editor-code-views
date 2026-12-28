@@ -271,6 +271,35 @@ test('arrows reach scripts culled with a class where they really are', async () 
     } finally {await page.close();}
 });
 
+test('scripts outside the view are measured together, not one block at a time', async () => {
+    const {page, errors} = await open();
+    try {
+        const result = await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            await f.cullWithClass();
+            // Each group of hidden copies makes the browser lay out the whole workspace again.
+            const groups: number[] = [];
+            const observer = new MutationObserver(records => {
+                for (const {addedNodes} of records) for (const node of addedNodes) {
+                    if (node instanceof SVGGElement && node.getAttribute('visibility') === 'hidden') groups.push(node.childElementCount);
+                }
+            });
+            observer.observe(f.workspace.getParentSvg(), {childList: true});
+            await f.scroll(-5000, -5000);
+            await f.checkCulling();
+            const ends = [...document.querySelectorAll<SVGElement>('.blocklyBlockCanvas > .blocklyCulled')];
+            const outlines = new Set(ends.map(root => root.querySelector('.blocklyPath').getAttribute('d')));
+            observer.disconnect();
+            return {culled: ends.length, outlines: outlines.size, groups};
+        });
+        assert.equal(result.culled, 4, 'every script is outside the view');
+        assert.ok(result.outlines > 1, 'the scripts have different shapes');
+        assert.equal(result.groups.length, 1, `one measurement for all: ${JSON.stringify(result)}`);
+        assert.ok(result.groups[0] > 1, JSON.stringify(result));
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 test('panning updates endpoint visibility even when native culling leaves the block SVGs mounted', async () => {
     const {page, errors} = await open();
     try {
