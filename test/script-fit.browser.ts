@@ -53,6 +53,33 @@ test('the complete selected script fits the usable viewport and leaves unrelated
     } finally {await page.close();}
 });
 
+test('a script outside the view fits although Scratch Blocks does not draw it', async () => {
+    const {page, errors} = await open();
+    try {
+        for (const id of ['offset', 'medium']) {
+            assert.equal(await fit(page, id), true);
+            const drawn = await inspect(page, id);
+            // Leave the script's size as the only difference: hide it the way current Scratch Blocks does.
+            await page.evaluate(value => {
+                const f = (globalThis as any).fitFixture;
+                const block = f.workspace.getBlockById(value);
+                f.workspace.intersectionObserver.unobserve(block);
+                const style = document.createElement('style');
+                style.textContent = '.blocklyCulled, .blocklyCulled * {display: none !important;}';
+                document.head.append(style);
+                block.getSvgRoot().classList.add('blocklyCulled');
+            }, id);
+            assert.equal(await fit(page, id), true, 'the script has a size although it is not drawn');
+            await page.evaluate(value => (globalThis as any).fitFixture.workspace.getBlockById(value).getSvgRoot()
+                .classList.remove('blocklyCulled'), id);
+            const fitted = await inspect(page, id);
+            near(fitted.scale, drawn.scale, 'scale', .001);
+            topLeft(fitted);
+        }
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 test('fitting refreshes an already visible SVG after its panel shrinks without a preceding svgResize', async () => {
     const {page, errors} = await open();
     try {

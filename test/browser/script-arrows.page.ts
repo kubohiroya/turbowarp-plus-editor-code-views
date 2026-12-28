@@ -181,6 +181,22 @@ const receiver = (id: string, x: number, y: number) => ({
             await settle();
         },
         async zoom(scale: number) {workspace.setScale(scale); await settle();},
+        /** Current Scratch Blocks hides a script outside the view with a class; the runtime here still sets `display`. */
+        async cullWithClass() {
+            const style = document.createElement('style');
+            style.textContent = '.blocklyCulled, .blocklyCulled * {display: none !important;}';
+            document.head.append(style);
+            Blockly.BlockSvg.prototype.setIntersects = function (value: boolean) {
+                if (value === this.intersects_) return;
+                this.intersects_ = value;
+                const root = this.getSvgRoot();
+                root?.style.removeProperty('display');
+                root?.classList.toggle('blocklyCulled', !value);
+            };
+            for (const top of workspace.getTopBlocks(false)) {top.setIntersects(!top.intersects_); top.setIntersects(!top.intersects_);}
+            await this.checkCulling();
+        },
+        async checkCulling() {workspace.intersectionObserver.checkForIntersections(); await settle();},
         async scroll(x: number, y: number) {workspace.translate(x, y); await settle();},
         async switchTarget(secondary: boolean) {
             vm.setEditingTarget((secondary ? secondaryTarget : primaryTarget).id);

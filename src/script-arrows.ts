@@ -1,6 +1,7 @@
 import {createOutlineWorker} from './script-outline-worker-client.ts';
 import type {OutlineCut} from './script-outline-worker.ts';
 import {outlinePoint} from './script-outline.ts';
+import {isCulled, shapeBounds} from './culled-scripts.ts';
 import {isFoldedDefinition} from './procedure-edits.ts';
 import {readScriptRelations, type RelationTarget, type ScriptEndpoint, type ScriptRelation} from './script-relations.ts';
 
@@ -222,7 +223,7 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
         // A script hidden by the one-script view is not the same as its folded body.
         if (!top || top.closest('[data-tw-plus-hidden]')) return;
         // Native viewport culling hides the whole stack, but its real endpoints still exist.
-        const culled = !projection && top.style.display === 'none';
+        const culled = !projection && isCulled(top);
         if (!culled && !top.getClientRects().length) return;
         const folded = isFoldedDefinition(target.blocks._blocks[endpoint.scriptId]);
         let id = folded ? endpoint.scriptId : endpoint.blockId;
@@ -232,9 +233,10 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
         const hidden = (node: SVGElement) => {
             if (node.closest('[data-tw-plus-hidden]')) return true;
             if (!culled) return !node.getClientRects().length || view.getComputedStyle(node).display === 'none';
-            // A collapsed parent below the culled stack still needs its visible proxy anchor.
+            // A collapsed parent below the culled stack still needs its visible proxy anchor. Culling hides every
+            // block in the stack; Blockly's own collapsing sets the block's inline display.
             for (let ancestor = node; ancestor && ancestor !== top; ancestor = ancestor.parentElement as unknown as SVGElement) {
-                if (view.getComputedStyle(ancestor).display === 'none') return true;
+                if (ancestor.style.display === 'none') return true;
             }
             return false;
         };
@@ -248,7 +250,7 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
         const matrix = (path ?? root as SVGGraphicsElement).getScreenCTM();
         if (!matrix) return;
         const block = workspace.getBlockById?.(id);
-        const bounds = path?.getBBox() ?? {x: workspace.RTL ? -(block?.width ?? 0) : 0,
+        const bounds = path ? shapeBounds(path) : {x: workspace.RTL ? -(block?.width ?? 0) : 0,
             y: 0, width: block?.width ?? 0, height: block?.height ?? 0};
         if (!bounds.width || !bounds.height) return;
         const convert = (point: Point) => transform(inverse, transform(matrix, point));

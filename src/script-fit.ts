@@ -1,3 +1,6 @@
+import {scriptBounds, shapeBounds} from './culled-scripts.ts';
+
+
 type ScriptFitWorkspace = {
     RTL?: boolean;
     options?: {zoomOptions?: {minScale?: number; maxScale?: number}};
@@ -28,14 +31,15 @@ export function fitScriptInWorkspace(workspace: ScriptFitWorkspace, scriptId: st
     // A split can have its new DOM size while Blockly's cached SVG size still belongs to the old pane.
     blocks.svgResize(workspace);
     workspace.resize?.();
-    const bounds = root.getBBox();
+    // The script to fit is often outside the view, where it is not drawn.
+    const [bounds] = scriptBounds([root]);
     const metrics = workspace.getMetrics();
     if (!metrics?.viewWidth || !metrics.viewHeight || !(bounds.width > 0) || !(bounds.height > 0)) return false;
     // SVG bounds include nested reporters and the hat's overhang, but exclude folded, hidden bodies.
     const origin = block.getRelativeToSurfaceXY();
     // A wider block farther down the script must not shift the first block's anchor.
     const path = root.querySelector<SVGGraphicsElement>(':scope > .blocklyPath');
-    const first = path?.getBBox() ?? bounds;
+    const first = path ? shapeBounds(path) : bounds;
     const left = origin.x + (path && workspace.RTL ? -first.x - first.width : first.x);
     const top = origin.y + first.y;
     const zoom = workspace.options?.zoomOptions;
