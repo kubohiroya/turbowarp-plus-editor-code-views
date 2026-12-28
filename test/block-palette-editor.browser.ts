@@ -596,8 +596,11 @@ for (const horizontal of [true, false]) {
 
         // Its corner resizes it.
         await resizeList(page, kept('looks'), {x: 30, y: 20});
-        await expect.poll(async () => Math.round((await box(kept('looks'))).width - first.width)).toBe(30);
-        assert.equal(Math.round((await box(kept('looks'))).height - first.height), 20);
+        // The window is drawn again at its new size, so for a moment there may be none to measure.
+        await expect.poll(async () => {
+            const resized = await kept('looks').boundingBox();
+            return resized && [resized.width - first.width, resized.height - first.height].map(Math.round);
+        }).toEqual([30, 20]);
 
         // Taking the pin out folds it, which one undo takes back.
         await unpin.first().click();
