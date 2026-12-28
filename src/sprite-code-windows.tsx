@@ -12,6 +12,13 @@ export type {SavedCodePane} from './code-pane.ts';
 export function CodePaneCostumeThumbnail({adapter}: {adapter: ReturnType<typeof createCodePaneAdapter>}) {
     const image = React.useRef<HTMLImageElement>(null);
     React.useLayoutEffect(() => adapter.watchEditingCostume(image.current), [adapter]);
+    React.useLayoutEffect(() => {
+        // Marks the surface for the stylesheet. A `:has()` rule would make the browser check every block of the
+        // workspace beside this picture whenever one is added.
+        const surface = image.current?.parentElement?.parentElement;
+        surface?.setAttribute('data-code-costume-thumbnail', '');
+        return () => surface?.removeAttribute('data-code-costume-thumbnail');
+    }, []);
     return <div data-dockview-costume-thumbnail="" aria-hidden="true">
         <img ref={image} alt="" />
     </div>;
