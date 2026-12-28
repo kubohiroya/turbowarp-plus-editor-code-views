@@ -142,6 +142,31 @@ test('an external block fits inside an inline one, and words after an argument s
     await page.close();
 });
 
+test('words that name the next argument are drawn on its line, in the order of the sentence', async () => {
+    const number = (value: string) => [1, [4, value]];
+    const {page, errors, call} = await open({targets: [
+        {isStage: true, name: 'Stage', variables: {}, lists: {}, broadcasts: {}, comments: {}, blocks: {}, currentCostume: 0,
+            costumes: [], sounds: [], volume: 100, tempo: 60},
+        {isStage: false, name: 'Cat', variables: {}, lists: {}, broadcasts: {}, comments: {}, currentCostume: 0, costumes: [], sounds: [],
+            volume: 100, layerOrder: 1, visible: true, x: 0, y: 0, size: 100, direction: 90, draggable: false, rotationStyle: 'all around',
+            blocks: {glide: {opcode: 'testdata_glide', next: null, parent: null, topLevel: true, shadow: false, x: 40, y: 40,
+                fields: {}, inputs: {A: number('1'), B: number('100'), C: number('-50')}}}}
+    ], monitors: [], extensions: ['testdata'], meta: {semver: '3.0.0', vm: '0.2.0', agent: 'test'}});
+    await page.evaluate(() => {
+        const {vm} = (globalThis as any).fixture;
+        vm.setEditingTarget(vm.runtime.targets.find((target: any) => !target.isStage).id);
+    });
+    await call('settle');
+    await choose(page, call, 'glide', '右につなぐ');
+    const rows: Record<string, number> = Object.fromEntries(await call('rows', 'glide'));
+    await shot(page, '6-names');
+    const at = JSON.stringify(rows);
+    assert.ok(Math.abs(rows['秒でx座標を'] - rows.B) <= 2 && Math.abs(rows['に、y座標を'] - rows.C) <= 2, at);
+    assert.ok(rows.A + 20 < rows.B && rows.B + 20 < rows.C && rows.C + 20 < rows['に変える'], at);
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
 test('the palette applies a layout to every existing block of the kind, or to those placed later', async () => {
     const {page, errors, call} = await open();
     await call('openPalette');
