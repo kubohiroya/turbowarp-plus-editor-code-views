@@ -34,6 +34,14 @@ export function needsExternal({count, depth, width}: {count: number; depth: numb
     return count >= autoLayoutLimits.arguments || depth >= autoLayoutLimits.depth || width > autoLayoutLimits.width;
 }
 
+/**
+ * Whether the words between two arguments name the one after them: `に、y座標を`, `초 동안 x:`.
+ * Words such as `から` or `を` only say what the one before them is.
+ */
+export function namesNextArgument(words: string) {
+    return /[:：]\s*$|[、，,]\s*\S/.test(words);
+}
+
 type Blockly = any;
 interface Line {
     /** The fields before the argument, in the order they are drawn. */
@@ -141,7 +149,8 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     /**
      * Which words go with which argument. Usually the words before it: `glide (1) secs to x: (0)`.
      * Where a block starts with an argument and ends with words, as most do in Japanese, the words after
-     * it say what it is: `(hello) を (2) 秒言う`.
+     * it say what it is: `(hello) を (2) 秒言う`. Where the words between two arguments also name the
+     * next one, the lines keep the order of the sentence: `(1) 秒でx座標を (0) に、y座標を (0) に変える`.
      */
     function wordsOf(row: Blockly[]): Pick<Line, 'fields' | 'value'>[] {
         const lines: Pick<Line, 'fields' | 'value'>[] = [{fields: []}];
@@ -154,7 +163,9 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
         const words = (line: Pick<Line, 'fields'>) => line.fields.flat().some(isLabel);
         const last = lines.pop()!;
         if (!words(last)) return lines;
-        if (words(lines[0])) return [...lines, last];
+        const names = (line: Pick<Line, 'fields'>) => namesNextArgument(
+            line.fields.flat().filter(field => field instanceof blocks.FieldLabel).map(field => field.getText()).join(' '));
+        if (words(lines[0]) || lines.slice(1).some(names)) return [...lines, last];
         return lines.map(({fields, value}, index) =>
             ({value, fields: [...(index ? [] : fields), ...(lines[index + 1] ?? last).fields]}));
     }

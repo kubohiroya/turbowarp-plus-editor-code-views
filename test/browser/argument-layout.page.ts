@@ -21,9 +21,11 @@ const over = (id: string) => [3, id, [4, '']];
                 A: {type: 'string', defaultValue: 'value'}, B: {type: 'string', defaultValue: 'path'},
                 C: {type: 'string', defaultValue: '{"title":"cover"}'}, D: {type: 'Boolean'}, E: {type: 'number', defaultValue: 1}}},
             {opcode: 'tell', blockType: 'command', text: '[A] を [B] 秒言う', arguments: {
-                A: {type: 'string', defaultValue: 'こんにちは'}, B: {type: 'number', defaultValue: 2}}}
+                A: {type: 'string', defaultValue: 'こんにちは'}, B: {type: 'number', defaultValue: 2}}},
+            {opcode: 'glide', blockType: 'command', text: '[A] 秒でx座標を [B] に、y座標を [C] に変える', arguments: {
+                A: {type: 'number', defaultValue: 1}, B: {type: 'number', defaultValue: 0}, C: {type: 'number', defaultValue: 0}}}
         ]}),
-        put() {}, tell() {}
+        put() {}, tell() {}, glide() {}
     });
     const install = () => installArgumentLayout(vm, Blockly, {getLocale: () => 'ja'});
     createContextMenuIcons({enabled: true, addonMessages: {}, styles: {icon: 'icon'}}).installBlockContextMenuIcons(Blockly);
