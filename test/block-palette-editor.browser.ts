@@ -677,11 +677,11 @@ test('the layout buttons turn the whole editor, in a narrow panel as well', asyn
         const {page, errors} = await open(false);
         await page.evaluate(width => (globalThis as any).palette.mount(700, undefined, width), width);
         const panel = page.locator('#palette-panel');
-        const parts = async () => {
-            const boxes = [];
-            for (const name of ['source', 'layouts', 'preview']) boxes.push((await panel.locator(`.tw-bpe-${name}`).boundingBox())!);
-            return boxes;
-        };
+        // All at once: the panel scrolls a frame after a layout button, which must not come between two of them.
+        const parts = () => panel.evaluate(panel => ['source', 'layouts', 'preview'].map(name => {
+            const {x, y, width, height} = panel.querySelector(`.tw-bpe-${name}`)!.getBoundingClientRect();
+            return {x, y, width, height};
+        }));
         const menu = async () => (await panel.locator('.tw-palette-mirror__menu').boundingBox())!;
         const stacked = async () => {
             const [source, layouts, preview] = await parts();
