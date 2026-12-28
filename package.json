@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-code-views",
-  "version": "0.46.4",
+  "version": "0.47.0",
   "description": "Code views for TurboWarp Plus Editor: code in tabs and windows, the detached block palette, script layout and block field editing",
   "type": "module",
   "license": "MPL-2.0",
@@ -105,6 +105,10 @@
     "./target-undo-history": {
       "types": "./dist/target-undo-history.d.ts",
       "default": "./dist/target-undo-history.js"
+    },
+    "./named-call-alignment": {
+      "types": "./dist/named-call-alignment.d.ts",
+      "default": "./dist/named-call-alignment.js"
     },
     "./sprite-restore-history": {
       "types": "./dist/sprite-restore-history.d.ts",
