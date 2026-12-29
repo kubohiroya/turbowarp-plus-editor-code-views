@@ -4,7 +4,8 @@ import {refreshExternalBlockViews} from './index.ts';
 import {argumentLayoutAttribute, setBlockAttribute} from './procedure-edits.ts';
 
 /**
- * How a block shows its arguments. The context menu of a placed block chooses for that block alone. The menu
+ * How a block shows its arguments. The context menu of a placed block chooses for that block, alone or with
+ * every block in its arguments and branches. The menu
  * of a block in the palette chooses for every block of that kind already in the project, in every sprite, or
  * for those placed from the palette from now on.
  *
@@ -62,8 +63,10 @@ const maxCap = 20;
 
 const labels = {
     ja: {title: '引数の表示', inline: 'Scratch式（ブロックの中）', auto: '自動', external: '右につなぐ',
+        nested: (count: number) => `このブロックと中のすべて（${count}個）`, only: 'このブロックだけ',
         existing: (count: number) => `作品内の既存のブロックすべてに適用（${count}個）`, fresh: 'これから置くブロックに適用'},
     en: {title: 'Argument layout', inline: 'Inside the block (Scratch style)', auto: 'Automatic', external: 'Connected on the right',
+        nested: (count: number) => `This block and all inside it (${count})`, only: 'This block only',
         existing: (count: number) => `Apply to all existing blocks in the project (${count})`, fresh: 'Apply to blocks placed from now on'}
 };
 
@@ -395,18 +398,30 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
         Object.values(target.blocks._blocks).filter(block => !block.shadow && kindOf(block.opcode, block.mutation) === kind)
             .map(block => [target.id, block.id] as const));
 
-    const choices = ['inline', 'auto', 'external'] as const;
+    const choices = ['inline', 'external', 'auto'] as const;
+    const icons = {inline: 'argumentInline', external: 'argumentExternal', auto: 'argumentAuto'};
+
+    /** A block and those in its arguments and branches, but not the ones that follow it. */
+    const withInner = (block: Blockly): Blockly[] => [block, ...block.inputList.flatMap(input =>
+        input.connection?.targetBlock()?.getDescendants(false) ?? [])].filter(hasArguments);
 
     function blockChoices(block: Blockly, text: typeof labels.ja) {
-        return choices.map(layout => ({text: text[layout], enabled: true, checked: layoutOf(block) === layout, callback() {
-            if (vm.editingTarget) edit(block.workspace, [[vm.editingTarget.id, block.id, layout]], block);
-        }}));
+        const inner = withInner(block);
+        const give = (blocksToChange: Blockly[], layout: ArgumentLayout, source?: Blockly) => {
+            const target = vm.editingTarget;
+            if (target) edit(block.workspace, blocksToChange.map((item): Change => [target.id, item.id, layout]), source);
+        };
+        return choices.map(layout => ({text: text[layout], twPlusMenuIcon: icons[layout], enabled: true,
+            checked: layoutOf(block) === layout, callback() {}, children: [
+                {text: text.nested(inner.length), enabled: inner.length > 1, callback: () => give(inner, layout)},
+                {text: text.only, enabled: true, callback: () => give([block], layout, block)}
+            ]}));
     }
 
     function paletteChoices(block: Blockly, workspace: Blockly, text: typeof labels.ja) {
         const kind = kindOfBlock(block);
         const count = placed(kind).length;
-        return choices.map(layout => ({text: text[layout], enabled: true, callback() {}, children: [
+        return choices.map(layout => ({text: text[layout], twPlusMenuIcon: icons[layout], enabled: true, callback() {}, children: [
             {text: text.existing(count), enabled: count > 0,
                 callback: () => edit(workspace, placed(kind).map(([target, id]): Change => [target, id, layout]))},
             {text: text.fresh, enabled: true, checked: (defaults.get(kind) ?? 'inline') === layout,
@@ -420,12 +435,14 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
             return original.call(this, event);
         }
         const text = /^ja(?:-|$)/i.test(getLocale()) ? labels.ja : labels.en;
+        // The item itself shows the layout in use: the block's, or the one new blocks of this kind get.
+        const current = this.isInFlyout ? defaults.get(kindOfBlock(this)) ?? 'inline' : layoutOf(this);
         const twPlusSubmenu = this.isInFlyout ? paletteChoices(this, workspace, text) : blockChoices(this, text);
         const owned = Object.prototype.hasOwnProperty.call(this, 'customContextMenu');
         const custom = this.customContextMenu;
         this.customContextMenu = function (options: unknown[]) {
             custom?.call(this, options);
-            options.push({text: text.title, enabled: true, callback() {}, twPlusMenuIcon: 'argumentLayout',
+            options.push({text: text.title, enabled: true, callback() {}, twPlusMenuIcon: icons[current],
                 _twPlusMenuRole: 'argumentLayout', twPlusSubmenu});
         };
         try {

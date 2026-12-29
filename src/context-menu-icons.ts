@@ -48,7 +48,10 @@ export function createContextMenuIcons({enabled, addonMessages, styles, renderSe
         unlock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 7.5-2',
         paletteHorizontal: 'M3 4h18v16H3zM3 9h18M7 6.5h.01m4 0h.01m4 0h.01',
         paletteVertical: 'M3 4h18v16H3zM9 4v16M6 8h.01m0 4h.01m0 4h.01',
-        argumentLayout: 'M3 4h9v16H3zM12 6h9v4h-9M12 14h9v4h-9',
+        // A block with its arguments in it, one with them plugged into its right edge, and one marked A for automatic.
+        argumentInline: 'M2 6h20v12H2zM5 10h5v4H5zM14 10h5v4h-5z',
+        argumentExternal: 'M2 4h8v16H2zM10 6h12v4H10M10 14h12v4H10',
+        argumentAuto: 'M2 4h20v16H2zM8 16.5l4-9 4 9M9.4 13.5h5.2',
         switch: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
         locate: 'M12 2v4m0 12v4M2 12h4m12 0h4M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
         help: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4m0 3h.01',
