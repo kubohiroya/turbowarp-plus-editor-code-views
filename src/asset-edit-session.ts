@@ -75,36 +75,69 @@ export function captureRecordingTarget(vm: AssetVM) {
         currentVm === vm && target && vm.runtime.getTargetById(target.id) === target ? target.id : undefined;
 }
 
+interface AssetSelection {
+    vm: AssetVM;
+    target: AssetTarget;
+    index: number;
+    asset: object;
+}
+
+/** What the open editors show. */
+const shown = new Set<AssetSelection>();
+
+/** Tells whether an edit that was started is still wanted by its editor. */
+export interface AssetEditCheck {
+    (): boolean;
+    /**
+     * Where the finished edit belongs after its editor has closed or moved on to another asset: no newer edit
+     * replaces it, and no editor shows the asset as it was before. Undefined when the edit is out of date.
+     */
+    leftAsset(): {target: AssetTarget; index: number} | undefined;
+}
+
 export function createAssetEditSession(kind: 'costume' | 'sound') {
     const assets = (target: AssetTarget) => kind === 'costume' ? target.getCostumes() : target.getSounds();
-    let selection: {vm: AssetVM; target: AssetTarget; index: number; asset: object} | undefined;
+    let selection: AssetSelection | undefined;
+    const show = (next: AssetSelection | undefined) => {
+        if (selection) shown.delete(selection);
+        selection = next;
+        if (selection) shown.add(selection);
+    };
 
     return {
         select(vm: AssetVM, index: number) {
             const target = vm.editingTarget;
             const asset = target && assets(target)[index];
             if (!target || !asset) {
-                selection = undefined;
+                show(undefined);
             } else if (selection?.vm !== vm || selection.target !== target ||
                     selection.index !== index || selection.asset !== asset) {
-                selection = {vm, target, index, asset};
+                show({vm, target, index, asset});
             }
         },
-        begin() {
+        begin(): AssetEditCheck {
             const started = selection;
             const revision = {};
             if (started) pendingEdits.set(started.asset, revision);
-            return () => started !== undefined && selection === started &&
-                pendingEdits.get(started.asset) === revision &&
+            // Neither replaced by a newer edit nor removed from the project.
+            const isLatest = (edit: AssetSelection) => pendingEdits.get(edit.asset) === revision &&
+                edit.vm.runtime.getTargetById(edit.target.id) === edit.target;
+            const isCurrent = () => started !== undefined && selection === started && isLatest(started) &&
                 started.vm.editingTarget === started.target &&
-                started.vm.runtime.getTargetById(started.target.id) === started.target &&
                 assets(started.target)[started.index] === started.asset;
+            const leftAsset = () => {
+                if (!started || isCurrent() || !isLatest(started)) return;
+                if ([...shown].some(other => other !== started && other.asset === started.asset)) return;
+                const index = assets(started.target).indexOf(started.asset);
+                return index < 0 ? undefined : {target: started.target, index};
+            };
+            return Object.assign(isCurrent, {leftAsset});
         },
         cancelPending() {
             if (selection) pendingEdits.delete(selection.asset);
         },
         close() {
-            selection = undefined;
+            show(undefined);
         }
     };
 }

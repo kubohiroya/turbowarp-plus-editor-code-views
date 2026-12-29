@@ -48,6 +48,51 @@ for (const kind of ['costume', 'sound'] as const) {
     });
 }
 
+test('an edit that its editor has left still belongs to its own asset', () => {
+    const moves: [string, (context: ReturnType<typeof setup>, session: ReturnType<typeof createAssetEditSession>) => void, number][] = [
+        ['closed', (_context, session) => session.close(), 0],
+        ['another costume', ({vm}, session) => session.select(vm, 1), 0],
+        ['another sprite', ({vm, second}) => { vm.editingTarget = second; }, 0],
+        ['reordered', ({first}, session) => { session.close(); first.costumes.reverse(); }, 1]
+    ];
+    for (const [name, move, index] of moves) {
+        const context = setup();
+        const session = createAssetEditSession('costume');
+        session.select(context.vm, 0);
+        const edit = session.begin();
+        assert.equal(edit.leftAsset(), undefined, 'its editor still shows it');
+        move(context, session);
+        assert.deepEqual([edit(), edit.leftAsset()?.target.id, edit.leftAsset()?.index], [false, 'a', index], name);
+        session.close();
+    }
+});
+
+test('an edit that was left is dropped when it is out of date or its asset is shown again', () => {
+    const changes: [string, (context: ReturnType<typeof setup>) => void][] = [
+        ['a newer image', ({first}) => { commitCostumeImage(first.costumes[0]!); }],
+        ['the costume is deleted', ({first}) => { first.costumes.shift(); }],
+        ['the sprite is deleted', ({targets, first}) => { targets.delete(first.id); }],
+        ['another editor shows it', ({vm}) => createAssetEditSession('costume').select(vm, 0)]
+    ];
+    for (const [name, change] of changes) {
+        const context = setup();
+        const session = createAssetEditSession('costume');
+        session.select(context.vm, 0);
+        const edit = session.begin();
+        session.close();
+        assert.ok(edit.leftAsset(), name);
+        change(context);
+        assert.equal(edit.leftAsset(), undefined, name);
+    }
+    const {vm} = setup();
+    const session = createAssetEditSession('costume');
+    session.select(vm, 0);
+    const drawnOver = session.begin();
+    session.cancelPending();
+    session.close();
+    assert.equal(drawnOver.leftAsset(), undefined, 'drawn over');
+});
+
 test('selecting the same asset again keeps its edit', () => {
     const {vm} = setup();
     const session = createAssetEditSession('costume');
