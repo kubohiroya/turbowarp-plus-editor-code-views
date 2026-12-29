@@ -7,6 +7,7 @@ import {capture, createHistory, restore, workspaceXML} from './history.ts';
 import {removeObsoleteProcedureInputs} from './procedure-edits.ts';
 import {decodeEdit, isCodeEdit, isCommentEdit} from './protocol.ts';
 import {readScriptRelations, type ScriptEndpoint} from './script-relations.ts';
+import {readConversionNotes} from './conversion-notes.ts';
 import {readCachedPureFunctionBlocks} from './function-purity.ts';
 import {providedUndoTarget, runProvidedUndo, type UndoProvider} from './target-undo-history.ts';
 
@@ -123,11 +124,14 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
         blocks: target.blocks._blocks,
         scriptRelations: readScriptRelations(vm.runtime.targets.filter(selectable)),
         pureFunctionBlocks: readCachedPureFunctionBlocks(target, code => Boolean(vm.runtime.getAddonBlock?.(code))),
+        conversionNotes: notesFor(target),
         nativeFieldGraphics: vm.editingTarget === target ? projectNativeFieldGraphics(vm.runtime, target, workspace) : []
     });
+    const notesFor = target => readConversionNotes(vm.runtime, target, locale ?? 'en');
+    const signatureOf = (relations, notes) => JSON.stringify([relations, notes]);
     const extensionsFor = target => getCodeExtensions(vm.runtime, target);
     const send = (view, message) => {
-        if (message.scriptRelations) view.relationSignature = JSON.stringify(message.scriptRelations);
+        if (message.scriptRelations) view.relationSignature = signatureOf(message.scriptRelations, message.conversionNotes);
         view.port.postMessage(message);
     };
 
@@ -138,8 +142,13 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
             relationsPending = false;
             if (disposed || !views.size) return;
             const scriptRelations = readScriptRelations(vm.runtime.targets.filter(selectable));
-            const signature = JSON.stringify(scriptRelations);
-            for (const view of views) if (view.relationSignature !== signature) send(view, {type: 'relations', scriptRelations});
+            for (const view of views) {
+                // An edit in another sprite can start or stop the use of a function of this one.
+                const conversionNotes = notesFor(view.target);
+                if (view.relationSignature !== signatureOf(scriptRelations, conversionNotes)) {
+                    send(view, {type: 'relations', scriptRelations, conversionNotes});
+                }
+            }
         });
     }
 
@@ -189,7 +198,7 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
             // The editing source must keep its live fields and queued edits; only other views reload XML.
             send(view, view === source ? {type: 'history', ...histories.get(target).state,
                 blocks: data.blocks, scriptRelations: data.scriptRelations,
-                pureFunctionBlocks: data.pureFunctionBlocks} : {type: 'update', ...data});
+                pureFunctionBlocks: data.pureFunctionBlocks, conversionNotes: data.conversionNotes} : {type: 'update', ...data});
         }
         updateRelations();
     }

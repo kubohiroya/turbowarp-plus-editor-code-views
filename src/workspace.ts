@@ -15,7 +15,7 @@ import {captureCodePreviewChrome} from './preview-chrome.ts';
 import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptView, getDockedScriptLayout, getDockedRelationVisibility, type ScriptView} from './script-layout-view.ts';
 import {attachScriptArrows, registerScriptRelationNavigation, type ScriptRelationVisibility} from './script-arrows.ts';
-import {attachFunctionPurityMarks} from './function-purity-marks.ts';
+import {attachBlockMarks} from './block-marks.ts';
 import {readNamedDefinition, type RelationBlock, type ScriptEndpoint} from './script-relations.ts';
 import {fitScriptInWorkspace} from './script-fit.ts';
 
@@ -1217,7 +1217,7 @@ function attachProcedureEditor({vm, blocks, workspace, options, onError, homeDoc
     vm.runtime.on('PROJECT_CHANGED', scheduleLoad);
     const relations = attachScriptArrows({workspace: editor, vm, getTarget: () => target,
         getLocale: () => locale});
-    const purity = attachFunctionPurityMarks({workspace: editor, vm, getTarget: () => target, getLocale: () => locale});
+    const purity = attachBlockMarks({workspace: editor, vm, getTarget: () => target, getLocale: () => locale});
     load();
 
     // In a modal dialog the rest of the page is inert, including the text and dropdown editors

@@ -84,6 +84,12 @@ A function is pure when its body uses only constants, its own arguments, arithme
 
 `attachCodeWorkspace` and the popped-out code window draw the marks themselves. A host that builds its own view with `attachScriptView` gets them when it passes `relations` with a `vm`, or `getPureFunctionBlocks()` returning the IDs of the pure blocks (which `createCodeSession` sends as `pureFunctionBlocks`). `view.purity.update()` redraws after the project changed outside the workspace.
 
+## Marks on blocks that cannot be converted for computing
+
+When a project uses `turbowarp-compute` and a function it computes with cannot be converted, the block in the way gets a white "!" on a red circle on its top edge, near its start. The tooltip names the function and says why. The mark goes away when that is mended, and the next place gets one if there is any. The marks are display only and are not saved with the project.
+
+The extension decides which blocks get a note and what it says. This package reads `notes(targetId, locale)` from `Symbol.for('@kubohiroya/turbowarp-compute/conversion-notes/v1')` on the runtime and draws it. Nothing appears without the extension, or with a version that does not offer it. A host that builds its own view with `attachScriptView` can also pass `getConversionNotes()` (which `createCodeSession` sends as `conversionNotes`). To roll back, revert this change or pin the host to the previous version.
+
 ## Script positions and views
 
 **Align scripts in columns** immediately groups scripts by their horizontal position. **Arrange scripts in one row or column…** previews the current scripts in row or column order before moving them. **View by row (Z)** and **View by column (N)** only change the display. Choose **Show actual positions** to return.

@@ -82,6 +82,12 @@ Z／N配置内の矢印は、スクリプト群の右外側へ96px以上張り�
 
 `attachCodeWorkspace` と別窓のコードは、印を自分で描く。`attachScriptView` で自前の表示を作るホストは、`relations` に `vm` を渡すか、純粋なブロックの ID を返す `getPureFunctionBlocks()` を渡すと印が出る（`createCodeSession` はこれを `pureFunctionBlocks` として送る）。ワークスペースの外で作品が変わったあとは、`view.purity.update()` で描き直す。
 
+## 計算用に変換できないブロックの印
+
+`turbowarp-compute` を使う作品で、計算に使う関数を変換できないとき、原因のブロックの上辺の始まり近くに、赤い丸に白い「!」の印を出す。ツールチップは、関数の名前とその理由。直すと消え、ほかにも原因があれば次の場所に出る。印は表示だけで、作品には保存しない。
+
+どのブロックに何を示すかは拡張が決める。このパッケージは runtime の `Symbol.for('@kubohiroya/turbowarp-compute/conversion-notes/v1')` にある `notes(targetId, locale)` を読んで描く。拡張がないときや、対応しない版では何も出ない。`attachScriptView` で自前の表示を作るホストは、`getConversionNotes()` でも渡せる（`createCodeSession` はこれを `conversionNotes` として送る）。切り戻しは、この変更を revert するか、ホストの依存固定を以前の版へ戻す。
+
 ## スクリプトの配置と表示
 
 「スクリプトを列にそろえる」は横位置の近いスクリプトをまとめて即座に整列する。「スクリプトを一列に並べる…」では今の配置を行順（Z）または列順（N）で読み、縦一列か横一列に並べた結果を確認してから移動する。「行順で縦に表示（Z）」「列順で縦に表示（N）」は作品の座標を変えない。「配置どおりに表示」で実際の位置に戻る。
