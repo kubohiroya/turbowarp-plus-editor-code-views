@@ -1,6 +1,6 @@
 import {shapeBounds} from './culled-scripts.ts';
 
-import {readConversionNotes, type ConversionNote} from './conversion-notes.ts';
+import {NOTES_CHANGED, readConversionNotes, type ConversionNote} from './conversion-notes.ts';
 import {readCachedPureFunctionBlocks} from './function-purity.ts';
 import type {RelationTarget} from './script-relations.ts';
 
@@ -31,7 +31,8 @@ interface Options {
 }
 
 type Kind = 'pure' | 'conversion';
-type Mark = {id: string; kind: Kind; label?: string};
+type Look = 'pure' | 'problem' | 'caution';
+type Mark = {id: string; kind: Kind; look: Look; label?: string};
 const markers = {pure: 'data-tw-plus-pure-function', conversion: 'data-tw-plus-conversion-note'} as const;
 const isMark = (element: Element) => Object.values(markers).some(marker => element.hasAttribute?.(marker));
 const markSelector = Object.values(markers).map(marker => `[${marker}]`).join();
@@ -39,27 +40,40 @@ const svg = 'http://www.w3.org/2000/svg';
 // A check, and an exclamation mark.
 const shapes = {pure: 'M-3.4 0l2.3 2.4 4.5-4.8', conversion: 'M0-3.6v4M0 3.1v.5'} as const;
 /** The color of the circle and of the sign on it. A problem is larger and filled, so that it is found. */
-const looks = {
+const looks: Record<Look, {radius: number; circle: string; sign: string; scale: number}> = {
     pure: {radius: 6, circle: '#fff', sign: '#087a44', scale: 1},
-    conversion: {radius: 10, circle: '#b3261e', sign: '#fff', scale: 1.6}
-} as const;
+    problem: {radius: 10, circle: '#b3261e', sign: '#fff', scale: 1.6},
+    // Hollow, for what works here but not everywhere. It has to differ without the color, too.
+    caution: {radius: 10, circle: '#fff', sign: '#b3261e', scale: 1.6}
+};
+/** One mark for each block with notes. It looks like the worst of them, and its text has them all. */
+function noteMarks(notes: readonly ConversionNote[]): Mark[] {
+    const marks = new Map<string, Mark>();
+    for (const {blockId: id, message, level} of notes) {
+        const mark = marks.get(id);
+        const look = level === 'caution' && mark?.look !== 'problem' ? 'caution' : 'problem';
+        marks.set(id, {id, kind: 'conversion', look, label: mark ? `${mark.label}\n${message}` : message});
+    }
+    return [...marks.values()];
+}
 const markRadius = looks.pure.radius;
-function createMark(document: Document, kind: Kind) {
+function createMark(document: Document, kind: Kind, look: Look) {
     const group = document.createElementNS(svg, 'g');
     group.setAttribute(markers[kind], '');
     group.setAttribute('role', 'img');
     const title = document.createElementNS(svg, 'title');
     const circle = document.createElementNS(svg, 'circle');
-    const look = looks[kind];
-    circle.setAttribute('r', String(look.radius));
-    circle.setAttribute('fill', look.circle);
+    const {radius, circle: fill, sign, scale} = looks[look];
+    circle.setAttribute('r', String(radius));
+    circle.setAttribute('fill', fill);
     // A block can be red, too.
-    if (kind === 'conversion') circle.setAttribute('stroke', '#fff');
+    if (kind === 'conversion') circle.setAttribute('stroke', look === 'caution' ? sign : '#fff');
+    if (look === 'caution') circle.setAttribute('stroke-width', '2');
     const check = document.createElementNS(svg, 'path');
     check.setAttribute('d', shapes[kind]);
     check.setAttribute('fill', 'none');
-    if (look.scale !== 1) check.setAttribute('transform', `scale(${look.scale})`);
-    check.setAttribute('stroke', look.sign);
+    if (scale !== 1) check.setAttribute('transform', `scale(${scale})`);
+    check.setAttribute('stroke', sign);
     check.setAttribute('stroke-width', '1.7');
     check.setAttribute('stroke-linecap', 'round');
     check.setAttribute('stroke-linejoin', 'round');
@@ -111,15 +125,14 @@ export function attachBlockMarks({workspace, vm, getTarget, getLocale, getPureFu
             const pure = getPureFunctionBlocks?.() ??
                 (target && vm ? readCachedPureFunctionBlocks(target, code => Boolean(vm.runtime?.getAddonBlock?.(code))) : []);
             const notes = getConversionNotes?.() ?? (target && vm ? readConversionNotes(vm.runtime, target, locale) : []);
-            marks = [...pure.map((id): Mark => ({id, kind: 'pure'})),
-                ...notes.map(({blockId, message}): Mark => ({id: blockId, kind: 'conversion', label: message}))];
+            marks = [...pure.map((id): Mark => ({id, kind: 'pure', look: 'pure'})), ...noteMarks(notes)];
             notesLocale = locale;
             dirty = false;
         }
         const pureLabel = /^ja(?:-|$)/i.test(locale) ? '純粋関数' : 'Pure function';
         const visible = new Set<string>();
-        for (const {id, kind, label = pureLabel} of marks) {
-            const key = `${kind} ${id}`;
+        for (const {id, kind, look, label = pureLabel} of marks) {
+            const key = `${look} ${id}`;
             const block = workspace.getBlockById?.(id);
             if (!block || block.type !== target?.blocks._blocks[id]?.opcode || !Number.isFinite(block.width)) continue;
             const root = block.getSvgRoot();
@@ -129,7 +142,7 @@ export function attachBlockMarks({workspace, vm, getTarget, getLocale, getPureFu
             let mark = painted.get(key);
             if (mark?.parentNode !== root) {
                 mark?.remove();
-                mark = createMark(document, kind);
+                mark = createMark(document, kind, look);
                 root.appendChild(mark);
                 painted.set(key, mark);
             }
@@ -167,12 +180,14 @@ export function attachBlockMarks({workspace, vm, getTarget, getLocale, getPureFu
     observer.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
     workspace.addChangeListener?.(changed);
     vm?.runtime?.on?.('PROJECT_CHANGED', update);
+    vm?.runtime?.on?.(NOTES_CHANGED, update);
     vm?.on?.('workspaceUpdate', update);
     update();
     return {update, dispose() {
         observer.disconnect();
         workspace.removeChangeListener?.(changed);
         vm?.runtime?.removeListener?.('PROJECT_CHANGED', update);
+        vm?.runtime?.removeListener?.(NOTES_CHANGED, update);
         vm?.removeListener?.('workspaceUpdate', update);
         if (frame !== undefined) view.cancelAnimationFrame(frame);
         for (const mark of painted.values()) mark.remove();

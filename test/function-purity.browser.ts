@@ -54,6 +54,21 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
             assert.ok(snapshots.some(message => message.pureFunctionBlocks?.includes('call-1')));
             assert.ok(snapshots.some(message => message.conversionNotes?.some(({blockId}: {blockId: string}) => blockId === 'call-1')));
 
+            // Notes of another reason share the mark of the block. Alone, a caution is hollow.
+            const setNotes = (notes: unknown[]) => page.evaluate(given => (globalThis as any).purityFixture.setEnvironmentNotes(given), notes);
+            await setNotes([{blockId: 'call-1', message: 'elsewhere', level: 'caution'}, {blockId: 'call-2', message: 'elsewhere', level: 'caution'}]);
+            const other = page.locator(`#workspace [data-id="call-2"] > ${note}`);
+            await other.waitFor({state: 'attached'});
+            const seen = (item: typeof noted) => item.evaluate(mark => [mark.getAttribute('aria-label'), mark.querySelector('circle')!.getAttribute('fill')]);
+            assert.deepEqual([await noted.count(), await seen(noted), await seen(other)],
+                [1, ['en: cannot be converted\nelsewhere', '#b3261e'], ['elsewhere', '#fff']]);
+            if (process.env.SCREENSHOT) await page.screenshot({path: process.env.SCREENSHOT});
+            assert.ok((await page.evaluate(() => (globalThis as any).purityFixture.updates('a', 'relations')))
+                .some((message: any) => message.conversionNotes?.some((item: any) => item.reason === 'environment' && item.level === 'caution')));
+            await setNotes([]);
+            await other.waitFor({state: 'detached'});
+            assert.deepEqual(await seen(noted), ['en: cannot be converted', '#b3261e']);
+
             await page.evaluate(() => {
                 (globalThis as any).purityFixture.clearNotes();
                 (globalThis as any).purityFixture.vm.runtime.emit('PROJECT_CHANGED');

@@ -21,6 +21,13 @@ declare const Blockly: any;
             await fixture.flush();
         },
         clearNotes: () => {notes.length = 0;},
+        /** As the workbench offers them, without a change of the project. */
+        setEnvironmentNotes(given: unknown[]) {
+            fixture.vm.runtime[Symbol.for('@kubohiroya/turbowarp-plus-editor/environment-notes/v1')] = {
+                notes: (targetId: string) => targetId === fixture.target.id ? given : []
+            };
+            fixture.vm.runtime.emit('TW_PLUS_BLOCK_NOTES_CHANGED');
+        },
         setLayout: (view: 'free' | 'z') => layout.view.setView(view),
         switchTarget: () => fixture.vm.setEditingTarget(fixture.other.id)
     };

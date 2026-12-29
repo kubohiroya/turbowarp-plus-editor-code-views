@@ -54,7 +54,7 @@ declare const Blockly: any;
             await settle();
         },
         async undo(redo = false) {workspace.undo(redo); await settle();},
-        updates(pane: string) {return messages.get(pane).filter(message => message.type === 'update');},
+        updates(pane: string, type = 'update') {return messages.get(pane).filter(message => message.type === type);},
         async simultaneous() {
             await createFunction(vm, other.id, 'procedure', 'background function');
             const id = await createFunction(vm, target.id, 'procedure', 'foreground function');

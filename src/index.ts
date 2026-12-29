@@ -7,7 +7,7 @@ import {capture, createHistory, restore, workspaceXML} from './history.ts';
 import {removeObsoleteProcedureInputs} from './procedure-edits.ts';
 import {decodeEdit, isCodeEdit, isCommentEdit} from './protocol.ts';
 import {readScriptRelations, type ScriptEndpoint} from './script-relations.ts';
-import {readConversionNotes} from './conversion-notes.ts';
+import {NOTES_CHANGED, readConversionNotes} from './conversion-notes.ts';
 import {readCachedPureFunctionBlocks} from './function-purity.ts';
 import {providedUndoTarget, runProvidedUndo, type UndoProvider} from './target-undo-history.ts';
 
@@ -766,6 +766,7 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
     vm.on('EXTENSION_ADDED', extensionsUpdated);
     vm.on('BLOCKSINFO_UPDATE', extensionsUpdated);
     vm.runtime.on?.('PROJECT_CHANGED', projectChanged);
+    vm.runtime.on?.(NOTES_CHANGED, updateRelations);
 
     return {attach, flush, setCanDuplicate(available) {
         if (available === canDuplicate) return;
@@ -789,6 +790,7 @@ export function createCodeSession({vm, workspace, ScratchBlocks, document, local
         vm.removeListener('targetsUpdate', targetsUpdated);
         vm.removeListener('workspaceUpdate', flushWorkspaceProjection);
         vm.runtime.removeListener?.('PROJECT_CHANGED', projectChanged);
+        vm.runtime.removeListener?.(NOTES_CHANGED, updateRelations);
         vm.removeListener('EXTERNAL_BLOCKS_RELOADED', externalBlocksReloaded);
         vm.removeListener('EXTENSION_ADDED', extensionsUpdated);
         vm.removeListener('BLOCKSINFO_UPDATE', extensionsUpdated);
