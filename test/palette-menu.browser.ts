@@ -63,6 +63,63 @@ test('the horizontal palette keeps its menu in one row after hide/show and works
     await page.close();
 });
 
+test('the workspace measures the palette once until its size changes, then follows the new height', async () => {
+    const {page, errors} = await open();
+    const measured = await page.evaluate(() => {
+        const {workspace} = (globalThis as any).palette.host;
+        const menu = document.querySelector<HTMLElement>('[data-horizontal-block-palette]')!;
+        const {get} = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
+        let reads = 0;
+        Object.defineProperty(menu, 'offsetHeight', {configurable: true, get() { reads++; return get!.call(this); }});
+        for (let i = 0; i < 20; i++) workspace.getMetrics();
+        const first = {reads, top: workspace.getMetrics().absoluteTop, height: get!.call(menu)};
+        delete (menu as any).offsetHeight;
+        // The palette grows without a workspace resize, as when its fonts load.
+        menu.style.paddingBottom = '40px';
+        const resize = workspace.resize;
+        (globalThis as any).resizes = 0;
+        workspace.resize = function (...args: unknown[]) {
+            (globalThis as any).resizes++;
+            return resize.apply(this, args);
+        };
+        return first;
+    });
+    assert.ok(measured.reads <= 1, `the palette was measured ${measured.reads} times`);
+    assert.equal(measured.top, measured.height);
+    await expect.poll(() => page.evaluate(() => (globalThis as any).resizes)).toBe(1);
+    const {top, height} = await page.evaluate(() => ({
+        top: (globalThis as any).palette.host.workspace.getMetrics().absoluteTop,
+        height: document.querySelector<HTMLElement>('[data-horizontal-block-palette]')!.offsetHeight
+    }));
+    assert.equal(top, height);
+    assert.ok(height > measured.height);
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
+test('the workspace keeps the palette height while the code area is moved to another pane', async () => {
+    const {page, errors} = await open();
+    const tops = await page.evaluate(() => {
+        const {workspace} = (globalThis as any).palette.host;
+        const area = workspace.getInjectionDiv() as HTMLElement;
+        const parent = area.parentElement!;
+        const top = () => workspace.getMetrics().absoluteTop;
+        const shown = top();
+        area.remove();
+        const moving = top();
+        parent.append(area);
+        workspace.updateToolbox(workspace.options.languageTree);
+        area.remove();
+        const redrawn = top();
+        parent.append(area);
+        return {shown, moving, redrawn, after: top()};
+    });
+    assert.ok(tops.shown > 0);
+    assert.deepEqual(tops, {shown: tops.shown, moving: tops.shown, redrawn: tops.shown, after: tops.shown});
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
 test('switching a shown vertical toolbox to horizontal removes the inline block display', async () => {
     const {page, errors} = await open(false);
     await showWorkspace(page, false);

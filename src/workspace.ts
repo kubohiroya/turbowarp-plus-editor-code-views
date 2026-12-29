@@ -403,6 +403,7 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
 
     function setFocus(next?: {id: string; onLost?: () => void}, refit = false) {
         const changedScript = next?.id !== focus?.id;
+        const wasFocused = Boolean(focus);
         focus = next && {id: next.id, onLost: next.onLost, extras: changedScript ? new Set() : focus?.extras ?? new Set()};
         if (focus) {
             workspace.getBlocksBoundingBox = Object.assign(function () {
@@ -421,7 +422,9 @@ function attachScriptVisibility({vm, blocks, workspace, homeDocument, onError, s
             workspace.cleanUp = Object.assign(() => undefined, {[focusOverride]: true});
         } else restoreWorkspaceMethods();
         safePaint();
-        if (workspace.rendered && workspace.isVisible?.() !== false) workspace.resize?.();
+        // Without a shown script before or after, the canvas is unchanged. Resizing it would lay out the previous
+        // sprite's blocks once more on each switch, just before they are replaced.
+        if ((focus || wasFocused) && workspace.rendered && workspace.isVisible?.() !== false) workspace.resize?.();
         if (focus && (changedScript || refit)) {
             revealPending = true;
             // The pane can still be moving from its previous size during this activation.
