@@ -7,7 +7,8 @@ import {openRearrangement, type RearrangementContext} from './script-layout-dial
 import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace, type ScriptViewSubmenu} from './script-view-menu.ts';
 import type {PresentationElements} from './preview-chrome.ts';
 import {attachScriptArrows, type ScriptRelationContext, type ScriptRelationVisibility} from './script-arrows.ts';
-import {attachFunctionPurityMarks} from './function-purity-marks.ts';
+import {attachBlockMarks} from './block-marks.ts';
+import type {ConversionNote} from './conversion-notes.ts';
 import {attachCodeZoomRange} from './code-zoom.ts';
 import {setScriptProjection, type ScriptProjection} from './script-projection.ts';
 import {openSerialScriptEditor} from './serial-script-editor.ts';
@@ -30,6 +31,7 @@ interface ViewOptions {
     hasWorkspaceMenu?(): boolean;
     relations?: ScriptRelationContext;
     getPureFunctionBlocks?(): readonly string[];
+    getConversionNotes?(): readonly ConversionNote[];
     semanticLayout?: Pick<SemanticLayoutContext, 'events' | 'canArrange'>;
     /**
      * Whether the free layout's background menu offers to rearrange the scripts by relationships. A code area
@@ -48,7 +50,7 @@ const choices = [
 
 export function attachScriptView({
     workspace, ScratchBlocks, getLocale, mount, initialView = 'free', canShowBlock, onChange, hasWorkspaceMenu = () => true,
-    relations: relationContext, getPureFunctionBlocks, semanticLayout, deletions, relationLayoutInMenu = true,
+    relations: relationContext, getPureFunctionBlocks, getConversionNotes, semanticLayout, deletions, relationLayoutInMenu = true,
     onRelationVisibilityChange
 }: ViewOptions) {
     const injection = workspace.getInjectionDiv();
@@ -99,8 +101,8 @@ export function attachScriptView({
         schedule();
     });
     const relations = relationContext && attachScriptArrows({workspace, getLocale, ...relationContext});
-    const purity = relationContext && (relationContext.vm || getPureFunctionBlocks) && attachFunctionPurityMarks({
-        workspace, vm: relationContext.vm, getTarget: relationContext.getTarget, getLocale, getPureFunctionBlocks
+    const purity = relationContext && (relationContext.vm || getPureFunctionBlocks) && attachBlockMarks({
+        workspace, vm: relationContext.vm, getTarget: relationContext.getTarget, getLocale, getPureFunctionBlocks, getConversionNotes
     });
     const japanese = () => /^ja(?:-|$)/i.test(getLocale());
 

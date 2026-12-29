@@ -7,6 +7,7 @@ import {createCodeExtensionPalette, createFieldActionDialog} from '@kubohiroya/t
 import {encodeEdit, fitScriptInWorkspace} from '@kubohiroya/turbowarp-plus-editor-code-views';
 import {installScopedVariableReferences} from '@kubohiroya/turbowarp-plus-editor-code-views/variable-references';
 import {TargetCombobox} from '@kubohiroya/turbowarp-plus-editor-code-views/target-combobox';
+import type {ConversionNote} from './conversion-notes.ts';
 import {attachScriptView} from '@kubohiroya/turbowarp-plus-editor-code-views/script-layout';
 
 export function startCodePopout({ScratchBlocks, PopupLayout, attachWorkspaceNavigation,
@@ -69,12 +70,14 @@ export function startCodePopout({ScratchBlocks, PopupLayout, attachWorkspaceNavi
     let backpackDrop = false;
     let lease;
     let editable = false;
-    let history = {canUndo: false, canRedo: false, blocks: {}, scriptRelations: [], pureFunctionBlocks: [] as string[]};
+    let history = {canUndo: false, canRedo: false, blocks: {}, scriptRelations: [], pureFunctionBlocks: [] as string[],
+        conversionNotes: [] as ConversionNote[]};
     let group;
     let edits = [];
     const scriptView = attachScriptView({workspace, ScratchBlocks, getLocale: () => locale,
         mount: workspaceArea, canShowBlock: () => editable && !blockedSnapshot,
         getPureFunctionBlocks: () => history.pureFunctionBlocks,
+        getConversionNotes: () => history.conversionNotes,
         semanticLayout: {events: ScratchBlocks.Events, canArrange: () =>
             editable && !blockedSnapshot && document.hasFocus() && !mount.inert && !workspace.isDragging()},
         hasWorkspaceMenu: () => !mount.inert,

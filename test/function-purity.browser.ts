@@ -5,6 +5,7 @@ import {chromium} from '@playwright/test';
 import {serveEditorRuntime} from '@kubohiroya/turbowarp-plus-editor-test-runtime';
 
 const mark = '[data-tw-plus-pure-function]';
+const note = '[data-tw-plus-conversion-note]';
 const nativeMark = (id: string) => `#workspace [data-id="${id}"] > ${mark}`;
 
 test('function marks follow an edited callee, undo and redo, and appear in the serial view', async () => {
@@ -18,6 +19,15 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
             await page.evaluate(() => (globalThis as any).setupPurity());
             assert.equal(await page.locator(nativeMark('definition')).count(), 0, 'recursive callee');
             assert.equal(await page.locator(nativeMark('call-1')).count(), 0);
+            const noted = page.locator(`#workspace [data-id="call-1"] > ${note}`);
+            await noted.waitFor({state: 'attached'});
+            assert.equal(await page.locator(`#workspace ${note}`).count(), 1, 'a note on a missing block is left out');
+            assert.deepEqual(await noted.evaluate(mark => {
+                const outline = mark.parentElement!.querySelector(':scope > .blocklyPath')!.getBoundingClientRect();
+                const box = mark.querySelector('circle')!.getBoundingClientRect();
+                return {title: mark.querySelector('title')?.textContent, label: mark.getAttribute('aria-label'),
+                    atStart: Math.abs(box.left + box.width / 2 - outline.left - 24) < 1 && Math.abs(box.top + box.height / 2 - outline.top) < 2};
+            }), {title: 'en: cannot be converted', label: 'en: cannot be converted', atStart: true});
             await page.evaluate(() => (globalThis as any).purityFixture.detachRecursive());
             const definition = page.locator(nativeMark('definition'));
             await definition.waitFor({state: 'attached'});
@@ -34,6 +44,7 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
                 };
             }), {label: 'define', alignedLeft: true, gapAbove: true, whiteCircle: true, greenCheck: true});
             assert.equal(await page.locator(nativeMark('call-1')).getAttribute('aria-label'), 'Pure function');
+            assert.equal(await noted.count(), 1, 'both marks fit on one block');
             assert.equal(await page.locator(nativeMark('call-2')).count(), 1);
             assert.equal(await page.locator(nativeMark('send')).count(), 0);
             assert.equal(await page.evaluate(() => (globalThis as any).Blockly.Xml.domToText(
@@ -41,6 +52,14 @@ test('function marks follow an edited callee, undo and redo, and appear in the s
             ).includes('data-tw-plus-pure-function')), false);
             const snapshots = await page.evaluate(() => (globalThis as any).purityFixture.updates('a'));
             assert.ok(snapshots.some(message => message.pureFunctionBlocks?.includes('call-1')));
+            assert.ok(snapshots.some(message => message.conversionNotes?.some(({blockId}: {blockId: string}) => blockId === 'call-1')));
+
+            await page.evaluate(() => {
+                (globalThis as any).purityFixture.clearNotes();
+                (globalThis as any).purityFixture.vm.runtime.emit('PROJECT_CHANGED');
+            });
+            await noted.waitFor({state: 'detached'});
+            assert.equal(await page.locator(nativeMark('call-1')).count(), 1);
 
             await page.evaluate(() => (globalThis as any).purityFixture.undo());
             assert.equal(await page.evaluate(() => (globalThis as any).purityFixture.target.blocks._blocks.definition.next), 'recursive');
