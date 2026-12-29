@@ -84,11 +84,22 @@ A function is pure when its body uses only constants, its own arguments, arithme
 
 `attachCodeWorkspace` and the popped-out code window draw the marks themselves. A host that builds its own view with `attachScriptView` gets them when it passes `relations` with a `vm`, or `getPureFunctionBlocks()` returning the IDs of the pure blocks (which `createCodeSession` sends as `pureFunctionBlocks`). `view.purity.update()` redraws after the project changed outside the workspace.
 
-## Marks on blocks that cannot be converted for computing
+## Notes on blocks ("!")
+
+A note has one of two reasons. A block gets one "!" however many notes it has, and the tooltip lists them all. It looks like the worst of them: a white "!" on a red circle does not work, and a red "!" on a white circle works, but not everywhere or not in the same way. The check mark has another place, so both can appear.
+
+| `reason` | Port on the runtime (`Symbol.for`) | Offered by |
+|---|---|---|
+| `conversion`: cannot be converted for computing | `@kubohiroya/turbowarp-compute/conversion-notes/v1` | `turbowarp-compute` |
+| `environment`: does not work in another environment | `@kubohiroya/turbowarp-plus-editor/environment-notes/v1` | `turbowarp-plus-editor-workbench` |
+
+Both are `{notes(targetId, locale)}` and give an array of `{blockId, message, level?}`, with `level` `'problem'` (the default) or `'caution'`. Emit `NOTES_CHANGED` on the runtime when the notes change and the project does not. `readConversionNotes(runtime, target, locale, reasons?)` of `./conversion-notes` reads the notes that are drawn.
+
+### Blocks that cannot be converted for computing
 
 When a project uses `turbowarp-compute` and a function it computes with cannot be converted, the block in the way gets a white "!" on a red circle on its top edge, near its start. The tooltip names the function and says why. The mark goes away when that is mended, and the next place gets one if there is any. The marks are display only and are not saved with the project.
 
-The extension decides which blocks get a note and what it says. This package reads `notes(targetId, locale)` from `Symbol.for('@kubohiroya/turbowarp-compute/conversion-notes/v1')` on the runtime and draws it. Nothing appears without the extension, or with a version that does not offer it. A host that builds its own view with `attachScriptView` can also pass `getConversionNotes()` (which `createCodeSession` sends as `conversionNotes`). To roll back, revert this change or pin the host to the previous version.
+The extension decides which blocks get a note and what it says. Nothing appears without the extension, or with a version that does not offer it. A host that builds its own view with `attachScriptView` can also pass `getConversionNotes()` (which `createCodeSession` sends as `conversionNotes`). To roll back, revert this change or pin the host to the previous version.
 
 ## Script positions and views
 

@@ -82,11 +82,22 @@ Z／N配置内の矢印は、スクリプト群の右外側へ96px以上張り�
 
 `attachCodeWorkspace` と別窓のコードは、印を自分で描く。`attachScriptView` で自前の表示を作るホストは、`relations` に `vm` を渡すか、純粋なブロックの ID を返す `getPureFunctionBlocks()` を渡すと印が出る（`createCodeSession` はこれを `pureFunctionBlocks` として送る）。ワークスペースの外で作品が変わったあとは、`view.purity.update()` で描き直す。
 
-## 計算用に変換できないブロックの印
+## ブロックの注意の印（「!」）
+
+注意には次の2つの理由がある。1つのブロックに注意がいくつあっても、「!」は1つにまとめ、ツールチップに理由をすべて並べる。見た目は重いほうに合わせる。赤い丸に白い「!」は使えないもの、白い丸に赤い「!」は使えるが場所によって違うもの。✓とは位置が違うので、両方出る。
+
+| 理由（`reason`） | runtime の口（`Symbol.for`） | 出す側 |
+|---|---|---|
+| `conversion` 計算用に変換できない | `@kubohiroya/turbowarp-compute/conversion-notes/v1` | `turbowarp-compute` |
+| `environment` ほかの環境で使えない | `@kubohiroya/turbowarp-plus-editor/environment-notes/v1` | `turbowarp-plus-editor-workbench` |
+
+どちらも `{notes(targetId, locale)}` で、`{blockId, message, level?}` の配列を返す。`level` は `'problem'`（既定）か `'caution'`。作品が変わらないのに注意が変わったときは、runtime で `NOTES_CHANGED` を出すと描き直す。`./conversion-notes` の `readConversionNotes(runtime, target, locale, reasons?)` で、描くのと同じ注意を読める。
+
+### 計算用に変換できないブロック
 
 `turbowarp-compute` を使う作品で、計算に使う関数を変換できないとき、原因のブロックの上辺の始まり近くに、赤い丸に白い「!」の印を出す。ツールチップは、関数の名前とその理由。直すと消え、ほかにも原因があれば次の場所に出る。印は表示だけで、作品には保存しない。
 
-どのブロックに何を示すかは拡張が決める。このパッケージは runtime の `Symbol.for('@kubohiroya/turbowarp-compute/conversion-notes/v1')` にある `notes(targetId, locale)` を読んで描く。拡張がないときや、対応しない版では何も出ない。`attachScriptView` で自前の表示を作るホストは、`getConversionNotes()` でも渡せる（`createCodeSession` はこれを `conversionNotes` として送る）。切り戻しは、この変更を revert するか、ホストの依存固定を以前の版へ戻す。
+どのブロックに何を示すかは拡張が決める。拡張がないときや、対応しない版では何も出ない。`attachScriptView` で自前の表示を作るホストは、`getConversionNotes()` でも渡せる（`createCodeSession` はこれを `conversionNotes` として送る）。切り戻しは、この変更を revert するか、ホストの依存固定を以前の版へ戻す。
 
 ## スクリプトの配置と表示
 
