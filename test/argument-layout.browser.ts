@@ -18,6 +18,8 @@ async function open(saved?: object, late = false) {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.url);
+    // The submenus are placed by the stylesheet.
+    await page.addStyleTag({path: fileURLToPath(new URL('../src/styles.css', import.meta.url))});
     await page.evaluate(([project, installLate]) => (globalThis as any).setup(project ?? undefined, installLate), [saved ?? null, late] as const);
     await page.waitForTimeout(100);
     const call = (name: string, ...args: unknown[]) =>
@@ -26,11 +28,12 @@ async function open(saved?: object, late = false) {
 }
 type Call = Awaited<ReturnType<typeof open>>['call'];
 
-async function choose(page: Page, call: Call, id: string, label: string) {
+async function choose(page: Page, call: Call, id: string, label: string, scope: RegExp = /このブロックだけ/) {
     const {x, y} = await call('words', id);
     await page.mouse.click(x, y, {button: 'right'});
     await page.getByText('引数の表示').hover();
-    await page.getByText(label, {exact: true}).click();
+    await page.getByText(label, {exact: true}).hover();
+    await page.getByText(scope).click();
     await call('settle');
 }
 const shot = async (page: Page, name: string) => {
@@ -46,7 +49,10 @@ test('the menu of a block offers three layouts, which are saved, undone and copi
     await page.getByText('引数の表示').hover();
     assert.deepEqual(await page.locator('.tw-script-view-submenu [role=menuitemradio]').evaluateAll(items =>
         items.map(item => [item.textContent, item.getAttribute('aria-checked')])),
-    [['Scratch式（ブロックの中）', 'true'], ['自動', 'false'], ['右につなぐ', 'false']]);
+    [['Scratch式（ブロックの中）', 'true'], ['右につなぐ', 'false'], ['自動', 'false']]);
+    const icons = await page.locator('.tw-script-view-submenu [role=menuitemradio] path').evaluateAll(paths => paths.map(path => path.getAttribute('d')));
+    assert.equal(new Set(icons).size, 3, 'each layout has an icon of its own');
+    await page.getByText('右につなぐ', {exact: true}).hover();
     await shot(page, '2-menu');
     await page.keyboard.press('Escape');
 
@@ -216,6 +222,24 @@ test('the palette applies a layout to every existing block of the kind, or to th
     assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('tw-plus-argument-layout-defaults')!)), {testdata_tell: 'external'});
     await pick('Scratch式（ブロックの中）', /これから置くブロックに適用/);
     assert.equal(await call('layout', await place()), 'inline');
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
+test('a layout can go to every block inside the chosen one, as one undo step', async () => {
+    const {page, errors, call} = await open();
+    const start = await call('paths');
+    const layouts = async (ids: string[]) => Promise.all(ids.map(id => call('layout', id)));
+    await choose(page, call, 'say', '右につなぐ', /中のすべて（4個）/);
+    assert.deepEqual(await layouts(['say', 'join', 'add', 'mul']), Array(4).fill('external'));
+    assert.deepEqual(await layouts(['until', 'put', 'tell']), Array(3).fill('inline'), 'the blocks that follow are not inside');
+    await call('undo', false);
+    assert.equal(await call('paths'), start);
+
+    // A branch is inside too.
+    await choose(page, call, 'until', '右につなぐ', /中のすべて（4個）/);
+    assert.deepEqual(await layouts(['until', 'and', 'gt', 'wait']), Array(4).fill('external'));
+    assert.deepEqual(await layouts(['say', 'put']), ['inline', 'inline']);
     assert.deepEqual(errors, []);
     await page.close();
 });
