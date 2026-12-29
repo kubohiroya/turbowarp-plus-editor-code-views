@@ -9,9 +9,10 @@ import {argumentLayoutAttribute, setBlockAttribute} from './procedure-edits.ts';
  * of a block in the palette chooses for every block of that kind already in the project, in every sprite, or
  * for those placed from the palette from now on.
  *
- * - `inline`: in holes inside the block, as Scratch does. The default, which leaves nothing in the project.
+ * - `inline`: in holes inside the block, as Scratch does.
  * - `external`: each argument on a line of its own, plugged into the right edge, as Blockly's external inputs.
- * - `auto`: `external` while the block would be hard to read inline, and `inline` otherwise.
+ * - `auto`: `external` while its arguments are nested or it would be hard to read inline, and `inline`
+ *   otherwise. The default, which leaves nothing in the project.
  *
  * Only the drawing changes. The choice is an attribute of the block's mutation, as a hat's fold and lock are,
  * so it is saved in the project and goes along with copies. What new blocks start with is the author's
@@ -24,15 +25,22 @@ export {argumentLayoutAttribute};
 const changeElement = 'twPlusArgumentLayout';
 const defaultsKey = 'tw-plus-argument-layout-defaults';
 
-/** What `auto` calls hard to read. Reaching any one of these is enough. */
-export const autoLayoutLimits = {arguments: 4, depth: 3, width: 480} as const;
+/** What a block that says nothing about its layout gets. */
+export const defaultArgumentLayout: ArgumentLayout = 'auto';
+
+/**
+ * What `auto` connects on the right. Reaching any one of these is enough. A depth of 2 is a nested argument.
+ * The width counts only when an argument holds a block with arguments: words and plain values stay one sentence.
+ */
+export const autoLayoutLimits = {arguments: 4, depth: 2, width: 480} as const;
 
 export function readArgumentLayout(value: unknown): ArgumentLayout {
-    return value === 'auto' || value === 'external' ? value : 'inline';
+    return value === 'inline' || value === 'external' ? value : defaultArgumentLayout;
 }
 
 export function needsExternal({count, depth, width}: {count: number; depth: number; width: number}) {
-    return count >= autoLayoutLimits.arguments || depth >= autoLayoutLimits.depth || width > autoLayoutLimits.width;
+    return count >= autoLayoutLimits.arguments || depth >= autoLayoutLimits.depth ||
+        (depth > 0 && width > autoLayoutLimits.width);
 }
 
 /**
@@ -58,6 +66,8 @@ interface Line {
 
 /** How far a plugged block's left end goes into the block that holds it. */
 const socketDepth = 12;
+/** The blocks that define a custom block. Their arguments are its parameters. */
+const definitionTypes = new Set(['procedures_prototype', 'procedures_definition', 'procedures_declaration']);
 /** The largest rounding or slant of an external reporter's left end. */
 const maxCap = 20;
 
@@ -136,12 +146,13 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     }
 
     const valueInputs = (block: Blockly) => block.inputList.filter(input => input.type === blocks.INPUT_VALUE && input.isVisible());
-    const hasArguments = (block: Blockly) => !block.isShadow() && block.type !== 'procedures_prototype' && block.type !== 'procedures_definition' && valueInputs(block).length > 0;
+    const hasArguments = (block: Blockly) => !block.isShadow() && !definitionTypes.has(block.type) && valueInputs(block).length > 0;
     const supports = (block: Blockly) => !block.isInFlyout && hasArguments(block);
-    const layoutOf = (block: Blockly) => layouts.get(block) ?? 'inline';
+    const layoutOf = (block: Blockly) => layouts.get(block) ?? defaultArgumentLayout;
+    /** How deep blocks with arguments go in a block's arguments. One without any, such as a variable, reads as a value. */
     const depthOf = (block: Blockly): number => Math.max(0, ...valueInputs(block).map(input => {
         const child = input.connection.targetBlock();
-        return child && !child.isShadow() ? 1 + depthOf(child) : 0;
+        return child && hasArguments(child) ? 1 + depthOf(child) : 0;
     }));
 
     // Drawing
@@ -303,9 +314,9 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     patch(Xml, 'blockToDom', original => function (this: unknown, block: Blockly, ...rest: unknown[]) {
         const element: Element = original.call(this, block, ...rest);
         let mutation = mutationIn(element);
-        const layout = placing && block.isInFlyout && hasArguments(block) ? defaults.get(kindIn(block.type, mutation)) ?? 'inline' :
+        const layout = placing && block.isInFlyout && hasArguments(block) ? defaults.get(kindIn(block.type, mutation)) ?? defaultArgumentLayout :
             layoutOf(block);
-        if (layout === 'inline') return element;
+        if (layout === defaultArgumentLayout) return element;
         if (!mutation) {
             mutation = element.ownerDocument.createElementNS(element.namespaceURI, 'mutation');
             element.prepend(mutation);
@@ -317,7 +328,7 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     patch(Xml, 'domToBlockHeadless_', original => function (this: unknown, element: Element, ...rest: unknown[]) {
         const block = original.call(this, element, ...rest);
         const layout = readArgumentLayout(mutationIn(element)?.getAttribute(argumentLayoutAttribute));
-        if (block && layout !== 'inline') layouts.set(block, layout);
+        if (block && layout !== defaultArgumentLayout) layouts.set(block, layout);
         return block;
     });
 
@@ -325,8 +336,8 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     patch(Events, 'fire', original => function (this: unknown, event: Blockly) {
         if (event.type === 'change' && event.element === 'mutation' && typeof event.newValue === 'string') {
             const block = blocks.Workspace.getById(event.workspaceId)?.getBlockById(event.blockId);
-            const layout = block ? layoutOf(block) : 'inline';
-            if (layout !== 'inline' && !event.newValue.includes(argumentLayoutAttribute)) {
+            const layout = block ? layoutOf(block) : defaultArgumentLayout;
+            if (layout !== defaultArgumentLayout && !event.newValue.includes(argumentLayoutAttribute)) {
                 event.newValue = event.newValue.replace(/^<mutation\b/, `$& ${argumentLayoutAttribute}="${layout}"`);
             }
         }
@@ -334,6 +345,11 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     });
 
     // Choosing
+
+    /** Inner blocks first, each once: a block is drawn from the sizes of those in it. */
+    function redraw(roots: Iterable<Blockly>) {
+        for (const root of roots) for (const block of root.getDescendants(false).reverse()) block.render(false);
+    }
 
     /** Give blocks their layouts, in the project and where they are drawn, as one step of the workspace's undo. */
     function apply(workspace: Blockly, changes: Change[], source?: Blockly) {
@@ -348,19 +364,18 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
             if (!saved || old === layout) continue;
             before.push([targetId, blockId, old]);
             done.push([targetId, blockId, layout]);
-            setBlockAttribute(saved, argumentLayoutAttribute, layout === 'inline' ? undefined : layout);
+            setBlockAttribute(saved, argumentLayoutAttribute, layout === defaultArgumentLayout ? undefined : layout);
             const block = target === vm.editingTarget ? workspace.getBlockById(blockId) : undefined;
             if (!block) {
                 elsewhere.add(target);
                 continue;
             }
-            if (layout === 'inline') layouts.delete(block);
+            if (layout === defaultArgumentLayout) layouts.delete(block);
             else layouts.set(block, layout);
             roots.add(block.getRootBlock());
         }
         if (!done.length) return;
-        // Inner blocks first, each once: a block is drawn from the sizes of those in it.
-        for (const root of roots) for (const block of root.getDescendants(false).reverse()) block.render(false);
+        redraw(roots);
         if (roots.size) blocks.resizeSvgContents(workspace);
         const event = new Events.Change(source ?? null, changeElement, null, '', '');
         Object.assign(event, {workspaceId: workspace.id, group: Events.getGroup(), recordUndo: Events.recordUndo,
@@ -386,7 +401,7 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     }
 
     function setDefault(kind: string, layout: ArgumentLayout) {
-        if (layout === 'inline') defaults.delete(kind);
+        if (layout === defaultArgumentLayout) defaults.delete(kind);
         else defaults.set(kind, layout);
         try {
             storage?.setItem(defaultsKey, JSON.stringify(Object.fromEntries(defaults)));
@@ -424,7 +439,7 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
         return choices.map(layout => ({text: text[layout], twPlusMenuIcon: icons[layout], enabled: true, callback() {}, children: [
             {text: text.existing(count), enabled: count > 0,
                 callback: () => edit(workspace, placed(kind).map(([target, id]): Change => [target, id, layout]))},
-            {text: text.fresh, enabled: true, checked: (defaults.get(kind) ?? 'inline') === layout,
+            {text: text.fresh, enabled: true, checked: (defaults.get(kind) ?? defaultArgumentLayout) === layout,
                 callback: () => setDefault(kind, layout)}
         ]}));
     }
@@ -436,7 +451,7 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
         }
         const text = /^ja(?:-|$)/i.test(getLocale()) ? labels.ja : labels.en;
         // The item itself shows the layout in use: the block's, or the one new blocks of this kind get.
-        const current = this.isInFlyout ? defaults.get(kindOfBlock(this)) ?? 'inline' : layoutOf(this);
+        const current = this.isInFlyout ? defaults.get(kindOfBlock(this)) ?? defaultArgumentLayout : layoutOf(this);
         const twPlusSubmenu = this.isInFlyout ? paletteChoices(this, workspace, text) : blockChoices(this, text);
         const owned = Object.prototype.hasOwnProperty.call(this, 'customContextMenu');
         const custom = this.customContextMenu;
@@ -456,12 +471,16 @@ export function installArgumentLayout(vm: ArgumentLayoutVM, blocks: Blockly, {ge
     // A project may have been drawn before this was installed.
     for (const workspace of Object.values<Blockly>(blocks.Workspace.WorkspaceDB_ ?? {})) {
         if (!workspace.rendered || !isCodeWorkspace(vm, workspace)) continue;
+        const roots = new Set<Blockly>();
         for (const block of workspace.getAllBlocks()) {
             const layout = readArgumentLayout(vm.editingTarget?.blocks._blocks[block.id]?.mutation?.[argumentLayoutAttribute]);
-            if (layout === 'inline') continue;
-            layouts.set(block, layout);
-            block.render();
+            if (layout !== defaultArgumentLayout) layouts.set(block, layout);
+            if (layout === 'external' || (layout === 'auto' && supports(block) && needsExternal({
+                count: valueInputs(block).length, depth: depthOf(block), width: block.width}))) roots.add(block.getRootBlock());
         }
+        if (!roots.size) continue;
+        redraw(roots);
+        blocks.resizeSvgContents(workspace);
     }
 
     return {

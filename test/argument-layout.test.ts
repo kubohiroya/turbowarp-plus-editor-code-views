@@ -11,10 +11,11 @@ test('calls are kinds of their own by what they call, in the VM and in Blockly',
 });
 
 test('automatic goes external at any one limit, and an unknown layout is the default', () => {
-    const plain = {count: 3, depth: 2, width: 480};
+    const plain = {count: 3, depth: 1, width: 480};
     assert.equal(needsExternal(plain), false);
-    for (const more of [{count: 4}, {depth: 3}, {width: 481}]) assert.equal(needsExternal({...plain, ...more}), true);
-    assert.equal(readArgumentLayout('other'), 'inline');
+    for (const more of [{count: 4}, {depth: 2}, {width: 481}]) assert.equal(needsExternal({...plain, ...more}), true);
+    assert.equal(needsExternal({count: 3, depth: 0, width: 2000}), false, 'a long sentence of plain values stays inside');
+    assert.deepEqual([undefined, 'other', 'auto', 'inline', 'external'].map(readArgumentLayout), ['auto', 'auto', 'auto', 'inline', 'external']);
 });
 
 test('words between two arguments name the next one, or only follow the one before', () => {

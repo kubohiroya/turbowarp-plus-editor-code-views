@@ -43,13 +43,13 @@ const shot = async (page: Page, name: string) => {
 test('the menu of a block offers three layouts, which are saved, undone and copied', async () => {
     const {page, errors, call} = await open();
     const start = await call('paths');
-    await shot(page, '1-inline');
+    await shot(page, '1-default');
     const {x, y} = await call('grip', 'say');
     await page.mouse.click(x, y, {button: 'right'});
     await page.getByText('引数の表示').hover();
     assert.deepEqual(await page.locator('.tw-script-view-submenu [role=menuitemradio]').evaluateAll(items =>
         items.map(item => [item.textContent, item.getAttribute('aria-checked')])),
-    [['Scratch式（ブロックの中）', 'true'], ['右につなぐ', 'false'], ['自動', 'false']]);
+    [['Scratch式（ブロックの中）', 'false'], ['右につなぐ', 'false'], ['自動', 'true']]);
     const icons = await page.locator('.tw-script-view-submenu [role=menuitemradio] path').evaluateAll(paths => paths.map(path => path.getAttribute('d')));
     assert.equal(new Set(icons).size, 3, 'each layout has an icon of its own');
     await page.getByText('右につなぐ', {exact: true}).hover();
@@ -58,23 +58,31 @@ test('the menu of a block offers three layouts, which are saved, undone and copi
 
     await choose(page, call, 'say', '右につなぐ');
     assert.equal(await call('layout', 'say'), 'external');
-    assert.equal(await call('layout', 'join'), 'inline', 'only the chosen block changes');
+    assert.equal(await call('layout', 'join'), 'auto', 'only the chosen block changes');
     assert.equal((await call('saved', 'say'))['tw-plus-argument-layout'], 'external');
-    assert.notEqual(await call('paths'), start);
     const [parent, child] = [await call('grip', 'say'), await call('grip', 'join')];
     assert.ok(child.left < parent.right && child.right > parent.right, 'the argument sticks out of the right edge');
 
     await call('undo', false);
     assert.equal(await call('paths'), start);
     assert.equal(await call('saved', 'say'), null, 'nothing is left in the project');
-    await call('undo', true);
-    assert.equal(await call('layout', 'say'), 'external');
-
-    const copy = await call('copy', 'say');
-    assert.equal(await call('layout', copy), 'external');
-    assert.equal((await call('saved', copy))['tw-plus-argument-layout'], 'external');
 
     await choose(page, call, 'say', 'Scratch式（ブロックの中）');
+    assert.notEqual(await call('paths'), start);
+    assert.ok((await call('grip', 'join')).right < (await call('grip', 'say')).right, 'the argument is inside');
+    await call('undo', false);
+    assert.equal(await call('paths'), start);
+    await call('undo', true);
+    assert.equal(await call('layout', 'say'), 'inline');
+
+    const copy = await call('copy', 'say');
+    assert.equal(await call('layout', copy), 'inline');
+    assert.equal((await call('saved', copy))['tw-plus-argument-layout'], 'inline');
+    const again = await open(await call('json'));
+    assert.equal(await again.call('layout', 'say'), 'inline', 'Scratch style is kept in the project');
+    await again.page.close();
+
+    await choose(page, call, 'say', '自動');
     assert.equal(await call('saved', 'say'), null);
     assert.deepEqual(errors, []);
     await page.close();
@@ -115,17 +123,41 @@ test('arguments stay plugged in, for reporters, Booleans, branches and empty inp
     await page.close();
 });
 
-test('automatic connects on the right only what is hard to read, and disposing restores the drawing', async () => {
+test('without a choice, nested arguments go to the right, and disposing restores the drawing', async () => {
     const {page, errors, call} = await open();
-    const start = await call('paths');
-    const add = await call('path', 'add');
-    for (const id of ['say', 'add', 'put']) await choose(page, call, id, '自動');
-    assert.equal(await call('path', 'add'), add, 'one level deep stays inline');
     await shot(page, '4-auto');
-    const [say, join] = [await call('grip', 'say'), await call('grip', 'join')];
-    assert.ok(join.right > say.right, 'three levels deep goes to the right');
+    const sticksOut = async (outer: string, inner: string) =>
+        (await call('grip', inner)).right > (await call('grip', outer)).right;
+    assert.deepEqual(await Promise.all([['say', 'join'], ['join', 'add'], ['until', 'and']].map(([a, b]) => sticksOut(a, b))),
+        [true, true, true], 'an argument that holds a block with arguments');
+    assert.deepEqual(await Promise.all([['add', 'mul'], ['and', 'gt']].map(([a, b]) => sticksOut(a, b))),
+        [false, false], 'one block in an argument stays inside');
+    for (const id of ['say', 'join', 'until', 'put']) assert.equal(await call('saved', id), null, 'the project is not changed');
+    for (const id of ['join', 'add', 'mul', 'and', 'gt']) {
+        for (const distance of await call('gap', id)) assert.ok(Math.abs(distance) < 0.01, `${id}: ${distance}`);
+    }
+
+    // The same drawing when the project was drawn before this was installed.
+    const paths = await call('paths');
+    const late = await open(undefined, true);
+    assert.equal(await late.call('paths'), paths);
+    assert.deepEqual(late.errors, []);
+    await late.page.close();
+
+    // Taking the inner block out puts the rest back inside.
+    const home = await call('grip', 'mul');
+    await page.mouse.move(home.x, home.y);
+    await page.mouse.down();
+    await page.mouse.move(800, 600, {steps: 12});
+    await page.mouse.up();
+    await call('settle');
+    assert.equal(await call('parent', 'mul'), null);
+    assert.equal(await sticksOut('join', 'add'), false);
+    await call('undo', false);
+    assert.deepEqual((await call('paths')).split('\n').sort(), paths.split('\n').sort());
+
     await call('dispose');
-    assert.equal(await call('paths'), start);
+    assert.deepEqual(await Promise.all([['say', 'join'], ['until', 'and']].map(([a, b]) => sticksOut(a, b))), [false, false]);
     assert.deepEqual(errors, []);
     await page.close();
 });
@@ -135,7 +167,7 @@ test('an external block fits inside an inline one, and words after an argument s
     await choose(page, call, 'mul', '右につなぐ');
     await choose(page, call, 'gt', '右につなぐ');
     for (const [outer, inner] of [['add', 'mul'], ['and', 'gt']]) {
-        assert.equal(await call('layout', outer), 'inline');
+        assert.equal(await call('layout', outer), 'auto');
         const [around, inside] = [await call('grip', outer), await call('grip', inner)];
         assert.ok(inside.left > around.left && inside.top > around.top && inside.bottom < around.bottom);
     }
@@ -205,7 +237,7 @@ test('the palette applies a layout to every existing block of the kind, or to th
     assert.equal(await call('layout', 'tell'), 'external');
     assert.equal(await call('saved', 'put'), null);
     const usual = await place();
-    assert.equal(await call('layout', usual), 'inline', 'new blocks are another choice');
+    assert.equal(await call('layout', usual), 'auto', 'new blocks are another choice');
     await call('undo', false);
     await call('undo', false);
     for (const id of ['tell', 'far']) assert.equal(await call('anywhere', id), null);
@@ -222,6 +254,8 @@ test('the palette applies a layout to every existing block of the kind, or to th
     assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('tw-plus-argument-layout-defaults')!)), {testdata_tell: 'external'});
     await pick('Scratch式（ブロックの中）', /これから置くブロックに適用/);
     assert.equal(await call('layout', await place()), 'inline');
+    await pick('自動', /これから置くブロックに適用/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('tw-plus-argument-layout-defaults')), '{}');
     assert.deepEqual(errors, []);
     await page.close();
 });
@@ -232,14 +266,14 @@ test('a layout can go to every block inside the chosen one, as one undo step', a
     const layouts = async (ids: string[]) => Promise.all(ids.map(id => call('layout', id)));
     await choose(page, call, 'say', '右につなぐ', /中のすべて（4個）/);
     assert.deepEqual(await layouts(['say', 'join', 'add', 'mul']), Array(4).fill('external'));
-    assert.deepEqual(await layouts(['until', 'put', 'tell']), Array(3).fill('inline'), 'the blocks that follow are not inside');
+    assert.deepEqual(await layouts(['until', 'put', 'tell']), Array(3).fill('auto'), 'the blocks that follow are not inside');
     await call('undo', false);
     assert.equal(await call('paths'), start);
 
     // A branch is inside too.
     await choose(page, call, 'until', '右につなぐ', /中のすべて（4個）/);
     assert.deepEqual(await layouts(['until', 'and', 'gt', 'wait']), Array(4).fill('external'));
-    assert.deepEqual(await layouts(['say', 'put']), ['inline', 'inline']);
+    assert.deepEqual(await layouts(['say', 'put']), ['auto', 'auto']);
     assert.deepEqual(errors, []);
     await page.close();
 });
