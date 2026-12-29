@@ -405,7 +405,9 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         // The layout the palette was last drawn with, and how it was drawn.
         let shownLayout: PaletteLayout | undefined;
         let applied: AppliedPaletteLayout | undefined;
-        let menuHeight: number | undefined;
+        // The palette's height as last measured, and whether it may have changed since.
+        let menuHeight = 0;
+        let menuResized = true;
         let openId = null;
         let layoutWidth;
         let scrollBeforeSearch = 0;
@@ -421,7 +423,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             return true;
         };
         const setVisible = workspace.setVisible = function (...args) {
-            menuHeight = undefined;
+            menuResized = true;
             const result = original.setVisible.apply(this, args);
             if (restoreHorizontalDisplay()) workspace.resize();
             kept.sync();
@@ -600,8 +602,14 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         toolbox.getHeight = () => {
             if (!horizontal) return original.getHeight.call(toolbox);
             if (detached) return 0;
-            // Blockly requests metrics for each drag step. The observed palette keeps its height until it resizes.
-            if (menuHeight === undefined || !workspace.isDragging()) menuHeight = menu.offsetHeight;
+            // Blockly requests metrics many times while it draws a sprite's blocks, and measuring lays them all out
+            // again. The observed palette keeps its height until it changes; a hidden one (0) is measured again.
+            // While the code area moves to another pane it is out of the document and cannot be measured. A pane's
+            // scroll position is recorded then, and a height of 0 would shift it by the palette's height.
+            if ((menuResized || !menuHeight) && menu.isConnected) {
+                menuHeight = menu.offsetHeight;
+                menuResized = false;
+            }
             return menuHeight;
         };
         // The menu stays a drop-to-delete target even when the popover is closed.
@@ -832,6 +840,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
 
         toolbox.populate_ = tree => {
             if (reorder) reorder.cancel();
+            menuResized = true;
             if (tree) {
                 lastTree = tree.cloneNode(true) as Element;
                 // The default palette holds every block group the toolbox offers, in the source panel's order.
@@ -924,7 +933,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             if (openId !== null) flyout.position();
         };
         const resizeObserver = new win.ResizeObserver(entries => {
-            if (entries.some(entry => entry.target === menu)) menuHeight = undefined;
+            if (entries.some(entry => entry.target === menu)) {
+                const previous = menuHeight;
+                menuResized = true;
+                const height = toolbox.getHeight();
+                // The workspace was laid out with the previous height.
+                if (horizontal && previous && height && height !== previous && !workspace.isDragging()) workspace.resize();
+            }
             syncInputDocument();
             reposition();
         });
@@ -953,7 +968,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             close();
             flyout.scrollTarget = null;
             horizontal = next;
-            menuHeight = undefined;
+            menuResized = true;
             workspace.toolboxPosition = horizontal ? ScratchBlocks.TOOLBOX_AT_TOP : verticalPosition;
             menu.classList.toggle(styles.horizontal, horizontal);
             menu.toggleAttribute('data-horizontal-block-palette', horizontal);
@@ -1139,7 +1154,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             setDetached(value) {
                 close();
                 detached = value;
-                menuHeight = undefined;
+                menuResized = true;
                 for (const element of [menu, panel, scrollbar]) element.toggleAttribute('data-detached-palette-source', value);
                 if (!value) {
                     flyout.hide();

@@ -265,6 +265,27 @@ test('Shift+drag on a body moves the selected scripts from their hats', async ()
     } finally {await page.close();}
 });
 
+test('the code area is resized for a shown script, not when no script was or is shown', async () => {
+    const {page, errors} = await open();
+    try {
+        // Counted within the call: fitting the script to the pane resizes it again later.
+        const resizes = (id?: string) => page.evaluate(id => {
+            const {bridge, workspace} = (globalThis as any).fixture;
+            const {resize} = workspace;
+            let count = 0;
+            workspace.resize = function (...args: unknown[]) { count++; return resize.apply(this, args); };
+            bridge.focusScript(id);
+            workspace.resize = resize;
+            return count;
+        }, id);
+        assert.equal(await resizes(), 0);
+        assert.equal(await resizes('a'), 1);
+        assert.equal(await resizes(), 1);
+        assert.equal(await resizes(), 0);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 test('Shift+drag still detaches a body when editing one script in isolation', async () => {
     const {page, errors} = await open();
     try {
