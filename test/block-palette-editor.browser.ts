@@ -96,7 +96,7 @@ test('the ▼ menu opens the editor over the palette; groups dragged onto a tab 
     await expect(editor).toBeVisible();
 
     await editor.getByRole('button', {name: 'Add a palette'}).click();
-    await expect(editor.locator('.dv-tab')).toHaveCount(2);
+    await expect(editor.locator('.dv-tab')).toHaveCount(6);
     await longDrag(page, sourceTile(editor, 'looks'), area(editor));
     await longDrag(page, sourceTile(editor, 'motion'), tiles(editor).first(), 'left');
     await longDrag(page, sourceTile(editor, 'media'), area(editor));
@@ -161,12 +161,12 @@ test('the ▼ menu opens the editor over the palette; groups dragged onto a tab 
     await expect(tiles(editor)).toHaveCount(5);
     // A second tab, renamed from its menu.
     await editor.getByRole('button', {name: 'Add a palette'}).click();
-    await expect(editor.locator('.dv-tab')).toHaveCount(3);
-    await editor.locator('.dv-tab').nth(2).click({button: 'right'});
+    await expect(editor.locator('.dv-tab')).toHaveCount(7);
+    await editor.locator('.dv-tab').nth(6).click({button: 'right'});
     await page.getByRole('menuitem', {name: 'Edit label'}).click();
     await page.getByRole('textbox', {name: 'Label'}).fill('Story');
     await page.keyboard.press('Enter');
-    await expect(editor.locator('.dv-tab').nth(2)).toContainText('Story');
+    await expect(editor.locator('.dv-tab').nth(6)).toContainText('Story');
     await expect(tiles(editor)).toHaveCount(0);
     await expect(sourceTile(editor, 'motion').locator('.tw-bpe-badge')).toHaveCount(0);
     // The new palette is the one in use, and an empty one shows every group.
@@ -177,7 +177,7 @@ test('the ▼ menu opens the editor over the palette; groups dragged onto a tab 
     await page.getByRole('button', {name: 'Palette menu'}).click();
     await page.getByRole('menuitem', {name: 'Switch the block palette'}).click();
     await expect(page.getByRole('menuitemradio', {name: 'Story'})).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('menuitemradio', {name: 'Palette 2'}).click();
+    await page.getByRole('menuitemradio', {name: 'Palette 6'}).click();
     await expect.poll(() => rowsOf(page)).toEqual(rows);
     assert.deepEqual(errors, []);
 });
@@ -209,7 +209,7 @@ test('over a vertical palette the parts of the editor are stacked, and an empty 
     const menu = await box('.tw-palette-mirror__menu');
     assert.ok(menu.height > menu.width * 2);
     await editor.getByRole('button', {name: 'Add a palette'}).click();
-    await expect(editor.locator('.dv-tab')).toHaveCount(2);
+    await expect(editor.locator('.dv-tab')).toHaveCount(6);
     await expect.poll(() => rowsOf(page)).toEqual(['motion', 'looks', 'media', 'control', 'operators']);
     await shot(page, '5-vertical');
     // The layout chosen in the editor is that of the palette, which the ▼ menu shows and changes too.
@@ -302,16 +302,16 @@ test('a group placed twice appears twice in the palette, and each opens its bloc
     assert.deepEqual(errors, []);
 });
 
-test('the default tab holds every source group in order, cannot be removed, and is changed through a duplicate', async () => {
+test('the default tab holds standard groups in order, cannot be removed, and is changed through a duplicate', async () => {
     const {page, errors} = await open();
     let editor = await openInPlace(page);
     const tabs = editor.locator('.dv-tab');
-    await expect(tabs).toHaveCount(1);
+    await expect(tabs).toHaveCount(5);
     await expect(tabs.first()).toContainText('Standard');
     await expect(tabs.first().locator('.dv-default-tab-action')).toBeHidden();
     const order = () => editor.locator('.tw-bpe-tab-content:visible .tw-bpe-tile').evaluateAll(items =>
         items.map(item => item.getAttribute('title')));
-    assert.deepEqual(await order(), ['Motion', 'Looks', 'Media', 'Sound', 'Events', 'Control', 'Operators']);
+    assert.deepEqual(await order(), ['Motion', 'Looks', 'Sound', 'Events', 'Control', 'Operators']);
     await expect(sourceTile(editor, 'looks').locator('.tw-bpe-badge')).toHaveText('1');
     // It follows the first panel's order.
     await longDrag(page, sourceTile(editor, 'operators'), sourceTile(editor, 'motion'), 'left');
@@ -320,14 +320,14 @@ test('the default tab holds every source group in order, cannot be removed, and 
     await tabs.first().click({button: 'right'});
     await expect(page.getByRole('menuitem', {name: 'Remove'})).toHaveCount(0);
     await page.getByRole('menuitem', {name: 'Duplicate'}).click();
-    await expect(tabs).toHaveCount(2);
-    await expect(tabs.nth(1)).toContainText('Standard copy');
+    await expect(tabs).toHaveCount(6);
+    await expect(tabs.nth(5)).toContainText('Standard copy');
     assert.deepEqual(await titles(tiles(editor)),
-        ['Operators', 'Motion', 'Looks', 'Media', 'Sound', 'Events', 'Control']);
+        ['Operators', 'Motion', 'Looks', 'Sound', 'Events', 'Control']);
     await tiles(editor).nth(0).click({button: 'right'});
     await page.getByRole('menuitem', {name: 'Remove'}).click();
-    await expect(tiles(editor)).toHaveCount(6);
-    await tabs.nth(1).click({button: 'right'});
+    await expect(tiles(editor)).toHaveCount(5);
+    await tabs.nth(5).click({button: 'right'});
     await expect(page.getByRole('menuitem', {name: 'Remove'})).toHaveCount(1);
     await page.keyboard.press('Escape');
     // The extension set is managed from the heading of the first part.
@@ -338,12 +338,12 @@ test('the default tab holds every source group in order, cannot be removed, and 
     await tabs.first().click();
     await finish(editor);
     await expect.poll(() => page.evaluate(() => (globalThis as any).palette.rows()))
-        .toEqual(['operators', 'motion', 'looks', 'media', 'sound', 'events', 'control']);
+        .toEqual(['operators', 'motion', 'looks', 'sound', 'events', 'control']);
     // Opened again, the default tab is still first and chosen, and the copy kept its change.
     editor = await openInPlace(page);
-    await expect(tabs).toHaveCount(2);
-    await tabs.nth(1).click();
-    await expect(tiles(editor)).toHaveCount(6);
+    await expect(tabs).toHaveCount(6);
+    await tabs.nth(5).click();
+    await expect(tiles(editor)).toHaveCount(5);
     assert.deepEqual(errors, []);
 });
 

@@ -1,4 +1,27 @@
 /* SPDX-License-Identifier: MPL-2.0 */
+:global([data-catalog-add]) {
+    flex: 0 0 auto;
+    max-width: 100%;
+    padding: 8px 4px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    overflow-wrap: anywhere;
+}
+:global([data-catalog-add]) small {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    max-width: 17rem;
+    font-size: 10px;
+    line-height: 1.25;
+    overflow: hidden;
+    margin-top: 3px;
+}
 /* Keep the palette and its scrollbar within the code surface's own stacking context. */
 :global(.injectionDiv):has(> :global([data-horizontal-block-palette])) {
     isolation: isolate;

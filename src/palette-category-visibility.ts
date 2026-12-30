@@ -7,11 +7,8 @@
  * already in the code stay visible and editable.
  */
 
-/** The standard groups, by the palette's category IDs. `lists` is Plus's own split of `variables`. */
-export const standardGroups = ['motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'lists',
-    'myBlocks'] as const;
-
-import {parsePaletteLayouts} from './palette-layout.ts';
+export {standardGroups} from './palette-layout.ts';
+import {standardGroups, parsePaletteLayouts} from './palette-layout.ts';
 import type {SavedPaletteLayouts} from './palette-layout.ts';
 
 const replaceablePaletteGroups = ['variables', 'lists'] as const;

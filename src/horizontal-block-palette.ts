@@ -15,25 +15,28 @@ import type {PaletteCategoryInfo, PaletteTarget, PaletteVisibilityStore} from '.
 import {openPaletteReplacementDialog} from './palette-visibility-dialog.js';
 import type {PaletteSourceGroup} from './block-palette-editor.js';
 import {activePaletteLayout, appendLayoutItem, applyPaletteLayoutToTree, layoutPaletteOrder, layoutReferences, newLayoutKey,
-    layoutMembers, pathOfKey, removeLayoutItem, withDefaultLayout} from './palette-layout.js';
+    layoutMembers, pathOfKey, removeLayoutItem, variableExtensions, withDefaultLayout} from './palette-layout.js';
 import type {AppliedPaletteLayout, PaletteLayout, SavedPaletteLayouts} from './palette-layout.js';
 import {paletteIcons} from './palette-icons.js';
 import {getPalettePaneChoice} from './palette-pane-choice.js';
-import {attachPaletteCategoryGroups, hasCategoryGroups} from
+import {attachPaletteCategoryGroups} from
     './palette-category-groups.js';
 
 const isJapaneseLocale = (locale: string) => /^ja(?:-|$)/i.test(locale);
 
 /** Each editor host has its own palette state and lifecycle. */
-export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, categoryIcons = {}, describeExtension, extensionCategories, styles, showPaletteMenu = true}: {
+export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLibrary: openHostLibrary, categoryIcons = {}, describeExtension, catalogGroups, extensionCategories, loadPaletteExtensions, styles, showPaletteMenu = true}: {
     getScratchBlocks(): {getMainWorkspace?(): object} | undefined;
-    openExtensionLibrary(document: Document): void;
+    openExtensionLibrary(document: Document, category?: string): void;
+    catalogGroups?(): Promise<readonly {id: string; title: string; titleJa: string; palette: boolean; extensions: readonly string[]; names?: Readonly<Record<string,string>>}[]>;
     /** White pictures of the standard groups, by category ID, for the block palette editor. */
     categoryIcons?: Readonly<Record<string, string>>;
     /** What an extension says that it is for, such as in the host's catalog. */
     describeExtension?(id: string, locale: string): Promise<string | undefined>;
     /** The kinds of extensions, which the block palette editor in a panel sorts the block groups into. */
     extensionCategories?(locale: string): Promise<readonly PaletteExtensionCategory[]>;
+    /** Resolve a preset on explicit selection, never on reading a project's screen state. */
+    loadPaletteExtensions?(vm: object, ids: readonly string[]): Promise<void>;
     styles: Record<string, string>;
     /** Whether this host offers the palette settings and extension menu. */
     showPaletteMenu?: boolean;
@@ -100,6 +103,15 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     /** Each draws a palette again, unless it was given a toolbox after the given count. */
     const paletteRefreshers = new Set<(after?: number) => void>();
     // The layouts of a palette without a project to keep them in.
+    let catalogCategories: Awaited<ReturnType<NonNullable<typeof catalogGroups>>> = [];
+    const pinKey = 'tw-plus.pinned-categories.v1';
+    const pinned = new Set<string>();
+    try {
+        const ids = JSON.parse(localStorage.getItem(pinKey) || '[]');
+        if (Array.isArray(ids)) ids.forEach(id => pinned.add(id));
+    } catch { /* Optional browser storage. */ }
+    const browsing = new Map<string, string>();
+    const pane = (code: boolean) => code && paletteVM ? getPalettePaneChoice(paletteVM).current ?? 'code' : 'panel';
     let ownLayouts: SavedPaletteLayouts | undefined;
     const currentLayouts = () => paletteStore ? paletteStore.layouts() : ownLayouts && structuredClone(ownLayouts);
     const setLayouts = (saved: SavedPaletteLayouts | undefined) => {
@@ -110,8 +122,15 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
      * The layouts with the one the palette shows as the active one. The code area's palette shows the layout its code
      * tab chose; other palettes, such as a sprite's own window, show the project's choice.
      */
-    const shownLayouts = (codeArea = true) => codeArea && paletteVM ?
-        getPalettePaneChoice(paletteVM).shown(currentLayouts()) : currentLayouts();
+    const shownLayouts = (codeArea = true, locale = 'en', all = false) => {
+        const saved = withDefaultLayout(currentLayouts(), isJapaneseLocale(locale) ? '標準' : 'Standard', horizontalLayout);
+        const shown = codeArea && paletteVM ? getPalettePaneChoice(paletteVM).shown(saved)! : saved;
+        const active = browsing.get(pane(codeArea));
+        const extra = catalogCategories.filter(group => group.palette && (all || pinned.has(group.id) || active === 'catalog-' + group.id))
+            .map(group => ({id: 'catalog-' + group.id, name: isJapaneseLocale(locale) ? group.titleJa : group.title,
+                builtin: true, items: [], extensionIds: group.extensions}));
+        return {...shown, active: extra.some(item => item.id === active) ? active : shown.active, layouts: [...shown.layouts, ...extra]};
+    };
     /** The layout the code area's palette shows, made in the block palette editor, or nothing to show every group. */
     const activeLayout = (): PaletteLayout | undefined => activePaletteLayout(shownLayouts());
     /** Keeps a change to the layout the palette shows, such as one made by reordering or pinning in the palette. */
@@ -224,6 +243,12 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const removeExtensionGroups = installExtensionPaletteGroups(vm.runtime ?? {});
         paletteVM = vm;
         paletteStore = store;
+        catalogCategories = [];
+        if (catalogGroups) catalogGroups().then(groups => {
+            if (paletteStore !== store) return;
+            catalogCategories = groups;
+            refreshPalettes();
+        }).catch(error => console.warn('Unable to read palette categories', error));
         let unregister: (() => void) | undefined;
         const register = () => {
             if (unregister) return;
@@ -241,6 +266,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         // A project opens with its own settings, or with every target at its default.
         const loaded = () => {
             replacementDialog?.close();
+            browsing.clear();
             register();
             store.reset();
             refreshPalettes();
@@ -362,6 +388,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     };
 
     const setHorizontalBlockPalette = (horizontal: boolean) => {
+        if (horizontalLayout !== horizontal) refreshPalettes();
         horizontalLayout = horizontal;
         for (const setMode of palettes) setMode(chosenDirection() ?? horizontal);
     };
@@ -764,7 +791,24 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
         const openExtensionLibrary = () => openHostLibrary(doc);
         const inCodeArea = () => workspace === getScratchBlocks()?.getMainWorkspace?.();
-        const keepLayouts = (saved: SavedPaletteLayouts) => {
+        const keepLayouts = (saved: SavedPaletteLayouts, explicit = false) => {
+            const selected = saved.layouts.find(layout => layout.builtin && layout.id === saved.active);
+            const ids = selected?.id === 'plus-editor' ? ['plusstage'] :
+                selected?.id === 'plus-variables' ? variableExtensions : [];
+            if (paletteVM && ids.length && loadPaletteExtensions && (explicit || selected.id !== shownLayouts(inCodeArea()).active)) {
+                loadPaletteExtensions(paletteVM, ids).catch(error => {
+                    console.error(error);
+                    if (surface.isConnected) win.alert(isJapaneseLocale(getLocale()) ?
+                        'パレットの機能拡張を読み込めませんでした。' : 'Could not load the palette extensions.');
+                });
+            }
+            const key = pane(inCodeArea());
+            if (selected?.extensionIds) {
+                browsing.set(key, selected.id);
+                if (explicit) return refreshPalettes();
+            } else browsing.delete(key);
+            saved = {...saved, layouts: saved.layouts.filter(item => !item.extensionIds),
+                active: selected?.extensionIds ? currentLayouts()?.active : saved.active};
             // The palette chosen in the code area belongs to its code tab, not to every tab.
             setLayouts(inCodeArea() && paletteVM ? getPalettePaneChoice(paletteVM).keep(saved, currentLayouts()) : saved);
             paletteVM?.runtime.emitProjectChanged();
@@ -828,11 +872,19 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
         const paletteMenu = showPaletteMenu ? attachPaletteMenuButton(menu, getLocale, locale => {
             const japanese = isJapaneseLocale(locale);
-            const saved = withDefaultLayout(shownLayouts(inCodeArea()), japanese ? '標準' : 'Standard');
+            const saved = shownLayouts(inCodeArea(), locale, true);
+            const groups = catalogCategories.filter(group => group.palette);
             return [
                 {label: japanese ? 'ブロックパレットを切り替える' : 'Switch the block palette', items: saved.layouts.map(({id, name}) => ({
-                    label: name, checked: id === saved.active, onSelect: () => keepLayouts({...saved, active: id})
+                    label: name, checked: id === saved.active, onSelect: () => keepLayouts({...saved, active: id}, true)
                 }))},
+                ...groups.length ? [{label: japanese ? '分類をタブに固定' : 'Pin category tabs', items: groups.map(group => ({
+                    label: japanese ? group.titleJa : group.title, checked: pinned.has(group.id), onSelect: () => {
+                        if (!pinned.delete(group.id)) pinned.add(group.id);
+                        try { localStorage.setItem(pinKey, JSON.stringify([...pinned])); } catch { /* Session only. */ }
+                        refreshPalettes();
+                    }
+                }))}] : [],
                 {label: japanese ? 'レイアウト' : 'Layout', items: [false, true].map(next => ({
                     label: next ? japanese ? '水平レイアウト' : 'Horizontal layout' : japanese ? '垂直レイアウト' : 'Vertical layout',
                     icon: next ? paletteIcons.horizontal : paletteIcons.vertical, checked: horizontal === next, onSelect: () => chooseDirection(next)
@@ -841,9 +893,20 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             ];
         }) : undefined;
 
-        // The GUI selects an extension by its ID once it is added; one shown as a group selects its first shown group.
+        // While a preset waits for its first extension there is no selection.
+        // The GUI still reads its scroll anchor before every toolbox update.
+        toolbox.getSelectedCategoryId = () => toolbox.getSelectedItem()?.id_ ?? '';
+        toolbox.getSelectedCategoryName = () => toolbox.getSelectedItem()?.name_ ?? '';
+        const positionById = toolbox.getCategoryPositionById;
+        toolbox.getCategoryPositionById = id => positionById.call(toolbox, id) ?? 0;
         const selectCategoryById = toolbox.setSelectedCategoryById;
         toolbox.setSelectedCategoryById = function (id: string) {
+            // The library selects an extension after the GUI has updated the toolbox.
+            // Make a hidden category reachable without modifying a custom palette.
+            if (!categoryById(groups.selectionTarget(id)) && paletteVM?.runtime._blockInfo?.some(info => info.id === id)) {
+                keepLayouts({...shownLayouts(inCodeArea(), getLocale()), active: 'extensions'});
+                redraw();
+            }
             return selectCategoryById.call(this, groups.selectionTarget(id));
         };
 
@@ -853,12 +916,16 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             if (tree) {
                 lastTree = tree.cloneNode(true) as Element;
                 given = ++toolboxes;
-                // The default palette holds every block group the toolbox offers, in the source panel's order.
-                shownLayout = activePaletteLayout(shownLayouts(inCodeArea()), sourceGroups().map(group => group.id));
                 applied = undefined;
                 const found = groups.prepare(tree, {
                     catalog: paletteVM ? catalogOf(paletteVM, getLocale()) : undefined,
-                    arrange: shownLayout && (arranged => { applied = applyPaletteLayoutToTree(arranged, shownLayout); })
+                    arrange: arranged => {
+                        // Use the split tree directly. Block descriptions are only needed by the editor panel.
+                        const ids = Array.from(arranged.getElementsByTagName('category'), category => category.getAttribute('id'))
+                            .filter((id): id is string => Boolean(id));
+                        shownLayout = activePaletteLayout(shownLayouts(inCodeArea()), ids);
+                        if (shownLayout) applied = applyPaletteLayoutToTree(arranged, shownLayout);
+                    }
                 });
                 original.populate.call(toolbox, tree);
                 groups.update(found);
@@ -867,6 +934,25 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 original.populate.call(toolbox, tree);
             }
             paletteMenu?.update();
+            menu.querySelector('[data-catalog-add]')?.remove();
+            const group = catalogCategories.find(item => 'catalog-' + item.id === shownLayout?.id);
+            if (group) {
+                const missing = group.extensions.filter(id => !(paletteVM as any)?.extensionManager?.isExtensionLoaded(id));
+                const add = doc.createElement('button');
+                add.type = 'button';
+                add.dataset.catalogAdd = group.id;
+                const ja = isJapaneseLocale(getLocale());
+                add.textContent = (ja ? group.titleJa : group.title) + (ja ? '　未追加 ' : ' · Available ') + missing.length + ' ＋';
+                const candidates = missing.map(id => group.names?.[id] ?? id);
+                add.title = candidates.join('\n');
+                if (candidates.length) {
+                    const list = doc.createElement('small');
+                    list.textContent = candidates.map(name => name.replace(/^TurboWarp-/, '')).join(' · ');
+                    add.appendChild(list);
+                }
+                add.addEventListener('click', () => openHostLibrary(doc, group.id));
+                menu.appendChild(add);
+            }
             if (horizontal) {
                 const category = categoryById(openId);
                 if (category) toolbox.setSelectedItem(category, false);
@@ -1135,11 +1221,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             },
             editor: paletteMenu && {
                 groups: sourceGroups,
-                layouts: () => shownLayouts(inCodeArea()),
+                layouts: () => shownLayouts(inCodeArea(), getLocale()),
                 change: keepLayouts,
                 manageExtensions: openExtensionLibrary,
                 describeExtension: describeExtension && (id => describeExtension(id, getLocale())),
-                extensionCategories: extensionCategories && (() => extensionCategories(getLocale()))
+                extensionCategories: catalogGroups ? async () => catalogCategories.map(group => ({
+                    id: group.id, name: isJapaneseLocale(getLocale()) ? group.titleJa : group.title, extensions: group.extensions
+                })) : extensionCategories && (() => extensionCategories(getLocale()))
             },
             borrow(read) {
                 if (detached) return read();
@@ -1198,7 +1286,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
         // Scratch Blocks drew the first toolbox before the palette was attached, dropping the categories nested in groups.
         const firstTree = workspace.options.languageTree;
-        if (hasCategoryGroups(firstTree)) toolbox.populate_(firstTree.cloneNode(true));
+        if (firstTree?.getElementsByTagName?.('category').length) toolbox.populate_(firstTree.cloneNode(true));
         palettes.add(setMode);
         setMode(chosenDirection() ?? horizontalLayout);
     };

@@ -102,7 +102,7 @@ const messages = {
         noLayouts: 'Add a palette with ＋ to start arranging.',
         emptyFolder: 'Drop block groups or folders here', manageExtensions: 'Manage extension set', label: 'Label',
         defaultName: 'Standard', duplicate: 'Duplicate', copyName: (name: string) => `${name} copy`,
-        defaultNote: 'The "Standard" palette cannot be changed. Make your own with ＋.',
+        defaultNote: 'This palette cannot be changed. Make your own with ＋.',
     },
     ja: {
         source: '使用可能なグループ', chosen: '使用するグループ', layouts: 'パレット', palette: 'ブロックパレット',
@@ -125,7 +125,7 @@ const messages = {
         noLayouts: '＋でパレットを追加して並べ始めます。',
         emptyFolder: 'ここへブロックグループやフォルダをドロップ', manageExtensions: '機能拡張セットの管理', label: 'ラベル',
         defaultName: '標準', duplicate: '複製', copyName: (name: string) => `${name} のコピー`,
-        defaultNote: '「標準」パレットは変えられません。右の＋で、自分のパレットを作ります。',
+        defaultNote: 'このパレットは変えられません。右の＋で、自分のパレットを作ります。',
     }
 };
 /** What can be done with the blocks of the standard groups. */
@@ -340,7 +340,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     sourceGroups(): PaletteSourceGroup[] {
         return orderSourceGroups(this.props.groups, this.state.saved.sourceOrder);
     }
-    /** The layout with its items, the default one holding every source group in order. */
+    /** Resolve the selected preset against the groups on offer. */
     view(layout: PaletteLayout | undefined): PaletteLayout | undefined {
         return layout && materializePaletteLayout(layout, this.props.groups.map(group => group.id), this.state.saved.sourceOrder);
     }
@@ -977,7 +977,7 @@ export class BlockPaletteEditor extends React.Component<BlockPaletteEditorProps,
     renderLayoutGrid(layout: PaletteLayout) {
         const text = this.text;
         if (layout.builtin) {
-            // The default palette follows the first panel and is not edited; its copies are.
+            // The presets are read-only. Their copies can be edited.
             return (
                 <div className="tw-bpe-layout" data-layout-id={layout.id} data-builtin-layout="">
                     <p className="tw-bpe-layout-note">{text.defaultNote}</p>

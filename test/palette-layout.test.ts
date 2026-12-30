@@ -168,21 +168,22 @@ test('a copy of a group brings its own nested groups, and reordering and pinning
     assert.deepEqual(current.items.map(item => item.key), ['k2', 's', 'k1']);
 });
 
-test('the default layout comes first, holds every group in source order, and its copies are ordinary layouts', () => {
+test('the default layout comes first, holds only standard groups in source order, and its copies are ordinary layouts', () => {
     const saved = withDefaultLayout({layouts: [layout([group('a', 'motion')])], active: 'l'}, 'Standard');
-    assert.deepEqual(saved.layouts.map(item => [item.id, item.builtin ?? false]), [['default', true], ['l', false]]);
+    assert.deepEqual(saved.layouts.map(item => [item.id, item.builtin ?? false]), [['default', true], ['plus-standard', true],
+        ['plus-variables', true], ['plus-editor', true], ['extensions', true], ['l', false]]);
     assert.equal(saved.active, 'l');
     assert.equal(withDefaultLayout(undefined, 'Standard').active, 'default');
-    assert.equal(withDefaultLayout(saved, 'Standard').layouts.length, 2, 'it is added once');
+    assert.equal(withDefaultLayout(saved, 'Standard').layouts.length, 6, 'it is added once');
     const builtin = saved.layouts[0];
     const items = materializePaletteLayout(builtin, ['motion', 'looks', 'pen'], ['pen']).items;
-    assert.deepEqual(items.map(item => item.ref), ['pen', 'motion', 'looks']);
+    assert.deepEqual(items.map(item => item.ref), ['motion', 'looks']);
     assert.equal(activePaletteLayout({...saved, active: 'default'}), undefined, 'without the groups it is left out');
     assert.equal(activePaletteLayout({...saved, active: 'default'}, ['motion']).items.length, 1);
     const copy = duplicatePaletteLayout({...builtin, items}, 'Copy');
     assert.equal(copy.builtin, undefined);
     assert.notEqual(copy.id, builtin.id);
-    assert.deepEqual(copy.items.map(item => item.ref), ['pen', 'motion', 'looks']);
+    assert.deepEqual(copy.items.map(item => item.ref), ['motion', 'looks']);
     assert.ok(copy.items.every((item, index) => item.key !== items[index].key));
     const parsed = parsePaletteLayouts({layouts: [{id: 'default', name: 'S', builtin: true, items: []}, {id: 'x', builtin: true}]});
     assert.deepEqual(parsed.layouts.map(item => item.builtin ?? false), [true, false]);
@@ -283,4 +284,44 @@ test('a folder in a folder is drawn as a category in its category, and opens in 
     assert.equal(shape(changes[0]), '[out:[in:p],m] l');
     order.setPinned(folderCategoryId(inner), false);
     assert.equal(changes[1].items[0].items[1].mode, 'auto', 'unpinning a folder in a folder folds it');
+});
+
+test('presets follow layout defaults, keep choices and never fall through to all blocks when empty', () => {
+    const groups = ['motion', 'variables', 'lists', 'myBlocks', 'plusstage', 'twplusactorstate',
+        'kubohiroyaeditorguide', 'kubohiroyanamedfunctions', 'pen', 'kubohiroyanamedvalues',
+        'lmsTempVars2', 'kubohiroyanameddata'];
+    const saved = withDefaultLayout(undefined, '標準', true);
+    assert.equal(saved.active, 'plus-standard');
+    assert.deepEqual(saved.layouts.map(layout => layout.name), ['標準', 'Plus標準', 'Plus変数', 'Plusエディタ', '機能拡張']);
+    const refs = (active: string, ids = groups) => activePaletteLayout({...saved, active}, ids)!.items.map(item => item.ref);
+    assert.deepEqual(refs('default'), groups.slice(0, 4));
+    assert.deepEqual(refs('plus-standard'), ['motion', 'myBlocks']);
+    assert.deepEqual(refs('plus-variables'), ['lmsTempVars2', 'kubohiroyanameddata', 'kubohiroyanamedvalues', 'kubohiroyanamedfunctions']);
+    assert.deepEqual(refs('plus-editor'), ['plusstage']);
+    assert.deepEqual(refs('extensions'), groups.slice(4));
+    assert.deepEqual(refs('extensions', ['motion']), []);
+    assert.deepEqual(refs('plus-variables', ['motion', 'pen']), []);
+    assert.deepEqual(parsePaletteLayouts(saved), saved);
+    assert.equal(withDefaultLayout({...saved, active: 'extensions'}, 'Standard', true).active, 'extensions');
+});
+
+test('reopening a localized preset list preserves manually reordered tabs and window sizes', () => {
+    const saved = withDefaultLayout(undefined, 'Standard');
+    saved.layouts.reverse();
+    saved.layouts[0].windows = {'extensions:pen': {width: 240}};
+    const localized = withDefaultLayout(parsePaletteLayouts(saved), '標準');
+    assert.equal(localized.layouts[0].name, '機能拡張');
+    assert.deepEqual(localized.layouts[0].windows, saved.layouts[0].windows);
+});
+
+test('catalog tabs survive localization, expose only loaded groups in catalog order and leave custom tabs intact', () => {
+    const saved = withDefaultLayout(undefined, 'Standard');
+    const custom = layout([group('x','motion')]);
+    saved.layouts.push(custom, {id:'catalog-camera',name:'Camera',builtin:true,items:[],extensionIds:['camera','qr','scan']});
+    const next = withDefaultLayout({...saved,active:'catalog-camera'},'標準');
+    const preset = next.layouts.at(-1);
+    assert.equal(next.layouts.at(-2), custom);
+    assert.equal(next.active, preset.id);
+    assert.deepEqual(materializePaletteLayout(preset, ['motion','scan','rtc','camera']).items.map(item=>item.ref),['camera','scan']);
+    assert.deepEqual(materializePaletteLayout(preset, ['motion']).items, []);
 });
