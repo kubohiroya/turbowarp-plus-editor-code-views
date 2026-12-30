@@ -115,6 +115,32 @@ test('arrow repaint measures the viewport once and never mutates the minimap blo
     await page.close();
 });
 
+test('a change of thousands of blocks is recognised from its first record', async () => {
+    const {page, errors} = await open();
+    try {
+        const result = await page.evaluate(async () => {
+            const {workspace, settle} = (globalThis as any).fixture;
+            await settle();
+            const layer = document.querySelector('[data-script-relation-layer]')!;
+            const block = workspace.getAllBlocks()[0].getSvgRoot();
+            const {contains} = Node.prototype;
+            let checks = 0;
+            Node.prototype.contains = function (node) {
+                if (this === layer) checks++;
+                return contains.call(this, node);
+            };
+            try {
+                for (let index = 0; index < 3000; index++) block.setAttribute('data-test-change', String(index));
+                await settle();
+            } finally {Node.prototype.contains = contains;}
+            return {checked: checks > 0, few: checks < 100, arrows: document.querySelectorAll(
+                '[data-script-relation-layer] > [data-script-relation="function"]').length};
+        });
+        assert.deepEqual(result, {checked: true, few: true, arrows: 3});
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 test('panning reuses internal arrows and anchors while keeping remote links at the viewport edge', async () => {
     const {page, errors} = await open();
     const result = await page.evaluate(async () => {

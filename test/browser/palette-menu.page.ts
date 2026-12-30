@@ -18,7 +18,7 @@ declare const Blockly: any;
     palette.setHorizontalBlockPalette(horizontal);
     const host = await EditorRuntime.start(document.getElementById('workspace'), {locale: 'en'});
     (globalThis as any).palette = {
-        host, setHorizontal: palette.setHorizontalBlockPalette,
+        host, connect: palette.connectPaletteVisibility, setHorizontal: palette.setHorizontalBlockPalette,
         originalSetVisible: Blockly.WorkspaceSvg.prototype.setVisible
     };
 };
