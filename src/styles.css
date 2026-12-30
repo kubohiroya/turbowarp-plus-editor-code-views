@@ -1530,6 +1530,11 @@
     visibility: hidden !important;
 }
 
+/* The same, before the block was ever near the view. It has no size until the editor has time to lay it out. */
+[data-tw-plus-offscreen="unlaid"] {
+    display: none !important;
+}
+
 /* A group name may hold line breaks in the palette's category menu. */
 .scratchCategoryMenuItemLabel {
     white-space: pre-line;

@@ -10,8 +10,12 @@ const culledClass = 'blocklyCulled';
 /** Marks a shape that is not painted because its block is above or below the view. It keeps its size and position. */
 export const offscreenAttribute = 'data-tw-plus-offscreen';
 
-/** Whether this root of a script is not drawn only because it is outside the view. */
-export const isCulled = (root: SVGElement) => root.classList.contains(culledClass) || root.style.display === 'none';
+/** Roots of long scripts with blocks that the browser has not laid out yet, which have no size until then. */
+export const unlaidScripts = new WeakSet<Element>();
+
+/** Whether this root of a script, or a part of it, is not laid out only because it is outside the view. */
+export const isCulled = (root: SVGElement) => root.classList.contains(culledClass) || root.style.display === 'none' ||
+    unlaidScripts.has(root);
 
 /** Makes a copy of a script visible, whether or not the original was outside the view. */
 export function uncull(copy: SVGElement) {

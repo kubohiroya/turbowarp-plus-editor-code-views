@@ -54,6 +54,8 @@ async function open(run: (page: Page) => Promise<void>) {
                     // A loop reaches as far as the blocks in it, but its bounds are those of its own outline.
                     return inside ? !painted(item.id) : far && painted(item.id);
                 }).map((item: any) => item.id),
+                /** The browser gets to the blocks outside the view while the editor is idle. */
+                laidOut: async () => {while (document.querySelector('[data-tw-plus-offscreen="unlaid"]')) await settle();},
                 paintedCount: () => every().filter((item: any) => painted(item.id)).length}});
         });
         await run(page);
@@ -87,7 +89,8 @@ test('only the blocks of a long script near the view are painted', () => open(as
 
 test('the check runs before the next paint, and blocks keep their size and position while not painted', () => open(async page => {
     const result = await page.evaluate(async () => {
-        const {test: {painted, shape, scrollTo, workspace, block}} = globalThis as any;
+        const {test: {painted, shape, laidOut, workspace, block}} = globalThis as any;
+        await laidOut();
         const far = shape('row149');
         const box = far.getBBox(), rect = far.getBoundingClientRect();
         const y = block('row149').getRelativeToSurfaceXY().y;
@@ -101,9 +104,50 @@ test('the check runs before the next paint, and blocks keep their size and posit
     assert.deepEqual(result, {size: true, place: true, painted: true});
 }));
 
+test('a long script outside the view is laid out only when it is first shown, the blocks in the view first', () => open(async page => {
+    const result = await page.evaluate(async () => {
+        const {test: {painted, wrong, shape, scrollTo, laidOut, settle, workspace, block}, Blockly, fixture} = globalThis as any;
+        const unlaid = () => document.querySelectorAll('.blocklyPath[data-tw-plus-offscreen="unlaid"]').length;
+        const xml = Blockly.Xml.workspaceToDom(workspace);
+        xml.querySelector('#hat').setAttribute('y', '9000');
+        const seen: any = {};
+        const load = async () => {
+            workspace.translate(310, 0);
+            Blockly.Xml.clearWorkspaceAndLoadFromXml(xml, workspace);
+            await settle();
+            await new Promise(resolve => setTimeout(resolve, 200));
+        };
+        await load();
+        const all = unlaid();
+        seen.away = [all > 300, shape('row70').getBBox().height, block('hat').getSvgRoot().classList.contains('blocklyCulled')];
+        // The size of the script does not wait for that.
+        seen.height = fixture.scriptBounds([block('hat').getSvgRoot()])[0].height > 5000;
+        workspace.translate(310, 200 - block('row70').getRelativeToSurfaceXY().y);
+        await Promise.resolve();
+        seen.shown = [painted('row70'), painted('sum70'), shape('row70').getBBox().height > 0, unlaid() > all / 2, wrong()];
+        await laidOut();
+        seen.rest = [shape('row149').getBBox().height > 0, painted('row149'), wrong()];
+        // An edit does not wait for the rest either.
+        await load();
+        workspace.translate(310, 200 - block('row10').getRelativeToSurfaceXY().y);
+        await settle();
+        block('row60').unplug();
+        block('row60').moveBy(300, 50);
+        seen.waiting = unlaid();
+        await scrollTo('row60');
+        seen.edited = [painted('row60'), wrong()];
+        await scrollTo('row120');
+        seen.scrolled = [painted('row120'), wrong()];
+        return seen;
+    });
+    assert.deepEqual(result, {away: [true, 0, false], height: true, shown: [true, true, true, true, []],
+        rest: [true, false, []], waiting: 0, edited: [true, []], scrolled: [true, []]});
+}));
+
 test('edits, moves and undo leave every block in the view painted', () => open(async page => {
     const result = await page.evaluate(async () => {
-        const {test: {painted, wrong, block, workspace, settle, scrollTo}, Blockly} = globalThis as any;
+        const {test: {painted, wrong, block, workspace, settle, scrollTo, laidOut}, Blockly} = globalThis as any;
+        await laidOut();
         const seen: any = {};
         // A reporter from a block outside the view, on its own beside the first blocks, then inside one of them.
         const sum = block('sum140');

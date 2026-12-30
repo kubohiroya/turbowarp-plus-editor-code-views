@@ -149,15 +149,24 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
                     source.closest('[data-script-view-block]')?.getAttribute('data-script-view-block') ?? id);
             }
         } else {
+            // Blocks inside another follow it here, so each place is one step from its parent's. Looking each one up
+            // through all blocks above it takes seconds for a script of thousands.
+            const places = new Map<unknown, {x: number; y: number; script: string}>();
             for (const block of workspace.getAllBlocks(false)) {
                 const root = block.getSvgRoot() as SVGElement | null;
-                if (!root || !canvas.contains(root) || root.closest('[data-tw-plus-hidden]')) continue;
+                const parent = block.getParent();
+                const above = parent && places.get(parent);
+                if (!root || (parent ? !above || root.hasAttribute('data-tw-plus-hidden') :
+                    !canvas.contains(root) || root.closest('[data-tw-plus-hidden]'))) continue;
+                const step = above ? ScratchBlocks.utils.getRelativeXY(root) : block.getRelativeToSurfaceXY();
+                const position = above ? {x: above.x + step.x, y: above.y + step.y, script: above.script} :
+                    {x: step.x, y: step.y, script: block.id};
+                places.set(block, position);
                 const source = root.querySelector(':scope > .blocklyPath');
                 const data = source?.getAttribute('d');
                 if (!data) continue;
-                const position = block.getRelativeToSurfaceXY();
                 paint(block.id, data, source.getAttribute('fill') || block.getColour(),
-                    `translate(${position.x} ${position.y})${block.RTL ? ' scale(-1 1)' : ''}`, block.getRootBlock()?.id ?? block.id);
+                    `translate(${position.x} ${position.y})${block.RTL ? ' scale(-1 1)' : ''}`, position.script);
             }
         }
         // Measure every projected path before updating the live overview's cached shapes.

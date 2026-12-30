@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import {loadedOutsideView} from './visible-blocks.ts';
+
 const installed = new WeakSet<object>();
 
 /**
@@ -26,7 +28,9 @@ export function installOffscreenLoad(blocks) {
     };
     Xml.domToBlock = function (...args) {
         const block = domToBlock.apply(this, args);
-        if (loading && block?.workspace === loading && !block.getParent()) block.setIntersects?.(false);
+        if (loading && block?.workspace === loading && !block.getParent() && !loadedOutsideView(block)) {
+            block.setIntersects?.(false);
+        }
         return block;
     };
 }

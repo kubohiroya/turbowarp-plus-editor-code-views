@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
-import {offscreenAttribute} from './culled-scripts.ts';
+import {offscreenAttribute, unlaidScripts} from './culled-scripts.ts';
 
 /** How far outside the view a block is still drawn, in CSS pixels. */
 const margin = 300;
 
-/** Scripts with at least this many statement blocks stay laid out once they were in the view. */
+/** Scripts with at least this many statement blocks are laid out in parts, and then stay laid out. */
 const longScript = 100;
+
+/** How many statement blocks are laid out at a time while the editor is idle. */
+const layoutStep = 40;
+
+/** `''` is laid out but not painted. `'unlaid'` has no size either. */
+type Hidden = '' | 'unlaid';
 
 /** What a workspace remembers between checks. */
 interface Drawing {
     /** Statement blocks whose own shapes are not drawn. */
-    hidden: Set<any>;
+    hidden: Map<any, Hidden>;
     /** Reporters that were rendered or connected since the last check. */
     changed: Set<any>;
-    /** Long scripts that were in the view. Taking one out of the page and back again would stop the editor. */
+    /** Top blocks of long scripts. Taking one out of the page and back again would stop the editor. */
     kept: WeakSet<object>;
+    /** Those of them outside the view, with every block hidden. */
+    away: WeakSet<object>;
+    /** Statement blocks that are not laid out yet, by the top block of their script. */
+    unlaid: Map<any, Set<any>>;
 }
 const drawings = new WeakMap<object, Drawing>();
 const installed = new WeakSet<object>();
@@ -24,7 +34,7 @@ function installUpdates(blocks) {
     const prototype = blocks.BlockSvg?.prototype;
     if (!prototype || installed.has(prototype)) return;
     installed.add(prototype);
-    const {updateIntersectionObserver, translate, moveDuringDrag, setIntersects} = prototype;
+    const {updateIntersectionObserver, translate, moveDuringDrag, setIntersects, setParent} = prototype;
     // Rendering a block and connecting or disconnecting it both end here.
     prototype.updateIntersectionObserver = function () {
         const drawing = drawings.get(this.workspace);
@@ -33,6 +43,14 @@ function installUpdates(blocks) {
             this.workspace.queueIntersectionCheck();
         }
         return updateIntersectionObserver.call(this);
+    };
+    // An edit can move blocks to another script. Those not laid out yet are only known by the script they loaded in.
+    prototype.setParent = function (...args) {
+        const drawing = drawings.get(this.workspace);
+        if (drawing?.unlaid.size) {
+            for (const block of [this, args[0]]) if (block) layOut(drawing, block.getRootBlock());
+        }
+        return setParent.apply(this, args);
     };
     prototype.translate = function (...args) {
         if (drawings.has(this.workspace)) this.workspace.queueIntersectionCheck();
@@ -54,33 +72,119 @@ function installUpdates(blocks) {
  * Each shape is marked by itself: marking a group that holds the rest of the script makes the browser restyle
  * every block in it.
  */
-function drawShapes(block, hidden: boolean) {
+function drawShapes(block, hidden: Hidden | undefined) {
     const root = block.getSvgRoot() as SVGElement | null;
     if (!root) return;
     const children = block.getChildren(false);
     const roots = new Set(children.map(child => child.getSvgRoot()));
-    for (const node of root.children) if (!roots.has(node)) node.toggleAttribute(offscreenAttribute, hidden);
+    for (const node of root.children) {
+        if (roots.has(node)) continue;
+        if (hidden === undefined) node.removeAttribute(offscreenAttribute);
+        else node.setAttribute(offscreenAttribute, hidden);
+    }
     for (const child of children) if (child.outputConnection) drawShapes(child, hidden);
+}
+
+/** Lays out blocks of a script that were left out so far: `count` of them, or all. */
+function layOut({hidden, unlaid}: Drawing, top, count = Infinity) {
+    const waiting = unlaid.get(top);
+    if (!waiting) return;
+    for (const block of waiting) {
+        if (count-- <= 0) return;
+        waiting.delete(block);
+        if (!block.workspace || hidden.get(block) !== 'unlaid') continue;
+        hidden.set(block, '');
+        drawShapes(block, '');
+    }
+    unlaid.delete(top);
+    const root = top.getSvgRoot();
+    if (root) unlaidScripts.delete(root);
+}
+
+/** A statement block and all statements below and inside it. */
+function* statements(blocks, first) {
+    const waiting = [first];
+    while (waiting.length) {
+        for (let block = waiting.pop(); block; block = block.getNextBlock()) {
+            yield block;
+            for (const input of block.inputList) {
+                const inner = input.type === blocks.NEXT_STATEMENT && input.connection?.targetBlock();
+                if (inner) waiting.push(inner);
+            }
+        }
+    }
+}
+
+const libraries = new WeakMap<object, any>();
+
+/**
+ * Leaves out every block of a long script that was just loaded, until it is near the view. Returns whether it did;
+ * a short script is left to Scratch Blocks.
+ */
+export function loadedOutsideView(top): boolean {
+    const drawing = drawings.get(top.workspace);
+    if (!drawing || top.outputConnection) return false;
+    const rows = new Set(statements(libraries.get(top.workspace), top));
+    if (rows.size < longScript) return false;
+    const {hidden, kept, away, unlaid} = drawing;
+    for (const block of rows) {
+        hidden.set(block, 'unlaid');
+        drawShapes(block, 'unlaid');
+    }
+    kept.add(top);
+    away.add(top);
+    unlaid.set(top, rows);
+    unlaidScripts.add(top.getSvgRoot());
+    top.setIntersects(false);
+    return true;
 }
 
 /**
  * Scratch Blocks leaves out only scripts that are wholly outside the view, so one long script draws every block it
  * has whenever any part of it shows. This also leaves out the single blocks of a script that are above or below the
- * view. They keep their place in the page, so their size and position can still be read.
+ * view. Once a long script was in the view, its other blocks are laid out while the editor is idle; from then on
+ * they keep their place in the page, so their size and position can be read.
  */
 export function drawVisibleBlocks(blocks, workspace) {
     const observer = workspace.intersectionObserver;
     if (!observer?.checkForIntersections || !blocks.BlockSvg?.prototype.updateIntersectionObserver ||
         drawings.has(workspace)) return;
     installUpdates(blocks);
-    const drawing: Drawing = {hidden: new Set(), changed: new Set(), kept: new WeakSet()};
+    const drawing: Drawing = {hidden: new Map(), changed: new Set(), kept: new WeakSet(), away: new WeakSet(), unlaid: new Map()};
     drawings.set(workspace, drawing);
-    const {hidden, changed, kept} = drawing;
+    libraries.set(workspace, blocks);
+    const {hidden, changed, kept, away, unlaid} = drawing;
+    const view: Window = workspace.getParentSvg().ownerDocument.defaultView;
+    /** Top blocks of the scripts that were in the view. */
+    const shown = new WeakSet<object>();
+    let resting = false;
+
+    /** Lays out the rest of the scripts that were in the view, a few blocks at a time. */
+    function layOutLater() {
+        if (resting || ![...unlaid.keys()].some(top => shown.has(top))) return;
+        resting = true;
+        const step = () => {
+            resting = false;
+            if (!observer.workspace) return;
+            for (const top of unlaid.keys()) {
+                if (!shown.has(top)) continue;
+                layOut(drawing, top, layoutStep);
+                break;
+            }
+            layOutLater();
+        };
+        // One step a frame: the browser lays it out before the next one.
+        view.requestAnimationFrame(() => {
+            if (view.requestIdleCallback) view.requestIdleCallback(step, {timeout: 1000});
+            else view.setTimeout(step, 30);
+        });
+    }
 
     function show(block, value: boolean) {
-        if (hidden.has(block) !== value) return;
-        if (value) hidden.delete(block); else hidden.add(block);
-        drawShapes(block, !value);
+        const state = hidden.get(block);
+        if ((state === undefined) === value) return;
+        if (value) hidden.delete(block); else hidden.set(block, '');
+        drawShapes(block, value ? undefined : '');
     }
 
     /**
@@ -107,15 +211,16 @@ export function drawVisibleBlocks(blocks, workspace) {
     observer.checkForIntersections = () => {
         checkForIntersections();
         if (!observer.workspace) return;
-        for (const block of hidden) if (!block.workspace) hidden.delete(block);
+        for (const block of hidden.keys()) if (!block.workspace) hidden.delete(block);
+        for (const top of unlaid.keys()) if (!top.workspace) unlaid.delete(top);
         // A reporter follows the statement block that it is in now, or is drawn when it is by itself.
         for (const block of changed) {
             if (!block.workspace) continue;
             let owner = block;
             while (owner.outputConnection && owner.getParent()) owner = owner.getParent();
-            const wanted = hidden.has(owner);
+            const wanted = hidden.get(owner);
             const path = block.getSvgRoot()?.querySelector(':scope > .blocklyPath');
-            if (path && path.hasAttribute(offscreenAttribute) !== wanted) drawShapes(block, wanted);
+            if (path && path.getAttribute(offscreenAttribute) !== (wanted ?? null)) drawShapes(block, wanted);
         }
         changed.clear();
         const {scale} = workspace;
@@ -125,10 +230,15 @@ export function drawVisibleBlocks(blocks, workspace) {
         const bottom = (workspace.getParentSvg().height.baseVal.value - y + margin) / scale;
         for (const block of workspace.getTopBlocks(false)) {
             if (!block.rendered || !(block.intersects_ || kept.has(block)) || block.outputConnection ||
-                block.isInsertionMarker?.()) continue;
+                block.isInsertionMarker?.() || !block.intersects_ && away.has(block)) continue;
             const count = check(block, block.getRelativeToSurfaceXY().y, top, bottom);
             if (count >= longScript) kept.add(block); else kept.delete(block);
+            if (block.intersects_) {
+                shown.add(block);
+                away.delete(block);
+            } else away.add(block);
         }
+        layOutLater();
     };
     observer.queueIntersectionCheck();
 }

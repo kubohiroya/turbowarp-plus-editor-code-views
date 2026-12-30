@@ -5,6 +5,7 @@ import {scriptRelationMenu} from './script-relation-menu.ts';
 import {attachBlockDrag} from './block-drag.ts';
 import {installOffscreenLoad} from './offscreen-load.ts';
 import {drawVisibleBlocks} from './visible-blocks.ts';
+import {installQuickPlacement} from './quick-placement.ts';
 import {attachScriptSelection, markWholeScriptDrag} from './script-selection.ts';
 import {attachViewportPan} from './viewport-pan.ts';
 import {registerCodeWorkspace} from './code-workspace-registry.ts';
@@ -622,6 +623,7 @@ function paintPreviewFolds(blocks, preview, target, label: string) {
 export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, options, onError, presentationElements = null as PresentationElements | null}) {
     const session = getCodeSession(vm);
     const unregisterCodeWorkspace = registerCodeWorkspace(workspace);
+    installQuickPlacement(blocks);
     installOffscreenLoad(blocks);
     drawVisibleBlocks(blocks, workspace);
     const homeDocument: Document = workspace.getInjectionDiv().ownerDocument;
