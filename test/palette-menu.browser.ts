@@ -184,3 +184,36 @@ test('a right-click in the palette editor over the palette reaches the document,
     assert.deepEqual(errors, []);
     await page.close();
 });
+
+test('a palette is drawn once after the workspace changes, whether or not the GUI gives it a new toolbox', async () => {
+    const {page, errors} = await open();
+    const drawn = await page.evaluate(async () => {
+        const {connect, host: {workspace}} = (globalThis as any).palette;
+        const listeners = new Map<string, () => void>();
+        const events = {on: (name: string, listener: () => void) => listeners.set(name, listener), off() {}};
+        connect({...events, runtime: {...events, targets: [], _blockInfo: [], getTargetForStage() {}, emitProjectChanged() {}}});
+        const toolbox = workspace.getToolbox();
+        const {populate_: populate} = toolbox;
+        const trees: string[] = [];
+        toolbox.populate_ = function (tree: Element) {
+            trees.push([...tree.querySelectorAll('category')].map(category => category.id || category.getAttribute('id')).join());
+            return populate.call(this, tree);
+        };
+        const xml = (id: string) => `<xml><category name="${id}" id="${id}" colour="#4C97FF" secondaryColour="#3373CC"><block type="motion_movesteps"/></category></xml>`;
+        const settle = () => new Promise(resolve => setTimeout(resolve, 100));
+        workspace.updateToolbox(xml('first'));
+        await settle();
+        trees.length = 0;
+        listeners.get('workspaceUpdate')!();
+        await settle();
+        const alone = trees.splice(0);
+        // The GUI asks for its own redraw while it handles the same event.
+        listeners.get('workspaceUpdate')!();
+        setTimeout(() => workspace.updateToolbox(xml('second')), 0);
+        await settle();
+        return {alone, given: trees};
+    });
+    assert.deepEqual(drawn, {alone: ['first'], given: ['second']});
+    assert.deepEqual(errors, []);
+    await page.close();
+});

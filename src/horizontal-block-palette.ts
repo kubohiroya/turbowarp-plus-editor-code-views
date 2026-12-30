@@ -97,7 +97,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     let settingsRead: Promise<void> = Promise.resolve();
     /** The layout that was shown when a project being opened loaded an extension, by extension ID. */
     const shownAtLoad = new Map<string, string | undefined>();
-    const paletteRefreshers = new Set<() => void>();
+    /** Each draws a palette again, unless it was given a toolbox after the given count. */
+    const paletteRefreshers = new Set<(after?: number) => void>();
     // The layouts of a palette without a project to keep them in.
     let ownLayouts: SavedPaletteLayouts | undefined;
     const currentLayouts = () => paletteStore ? paletteStore.layouts() : ownLayouts && structuredClone(ownLayouts);
@@ -146,6 +147,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         left.size === right.length && right.every(group => left.has(group));
     // Another sprite may share the same toolbox XML, in which case the GUI does not redraw the palette.
     const refreshPalettes = () => setTimeout(() => {for (const update of paletteRefreshers) update();}, 0);
+    /** Counts the toolboxes given to any palette, to tell whether one was drawn since. */
+    let toolboxes = 0;
+    // The GUI often gives a palette its toolbox right after this event. That draws it, so do not draw it twice.
+    const refreshAfterUpdate = () => {
+        const before = toolboxes;
+        setTimeout(() => setTimeout(() => {for (const update of paletteRefreshers) update(before);}, 0), 0);
+    };
 
     const findRef = (layout: PaletteLayout, ref: string) => {
         for (const {item} of layoutMembers(layout.items)) {
@@ -323,13 +331,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         // A host that passes a VM without events still gets the filtering; only the redraws are missing.
         const listens = typeof vm.on === 'function' && typeof vm.runtime?.on === 'function';
         if (listens) {
-            vm.on('workspaceUpdate', refreshPalettes);
+            vm.on('workspaceUpdate', refreshAfterUpdate);
             vm.runtime.on('PROJECT_LOADED', loaded);
             vm.runtime.on('EXTENSION_ADDED', added);
         }
         return () => {
             if (listens) {
-                vm.off('workspaceUpdate', refreshPalettes);
+                vm.off('workspaceUpdate', refreshAfterUpdate);
                 vm.runtime.off('PROJECT_LOADED', loaded);
                 vm.runtime.off('EXTENSION_ADDED', added);
             }
@@ -707,8 +715,9 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         };
         // The toolbox as the GUI gave it, so the palette can be drawn again when the layout changes.
         let lastTree: Element | null = null;
-        const redraw = () => {
-            if (lastTree) workspace.updateToolbox(lastTree.cloneNode(true));
+        let given = 0;
+        const redraw = (after = Infinity) => {
+            if (lastTree && given <= after) workspace.updateToolbox(lastTree.cloneNode(true));
         };
         paletteRefreshers.add(redraw);
         const replacementHost = {document: doc, getLocale};
@@ -843,6 +852,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             menuResized = true;
             if (tree) {
                 lastTree = tree.cloneNode(true) as Element;
+                given = ++toolboxes;
                 // The default palette holds every block group the toolbox offers, in the source panel's order.
                 shownLayout = activePaletteLayout(shownLayouts(inCodeArea()), sourceGroups().map(group => group.id));
                 applied = undefined;

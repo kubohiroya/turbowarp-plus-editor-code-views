@@ -659,14 +659,20 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
     const mutations = new view.MutationObserver(records => {
         // Panning also translates the empty drag surface. It has no endpoints until a block is dragged.
         const dragging = injection.querySelector('[data-id].blocklyDragging');
-        const relevant = records.filter(record => record.attributeName !== offscreenAttribute &&
-            record.target !== layer && !layer.contains(record.target) &&
-            !record.attributeName?.startsWith('data-script-relation-') &&
-            (dragging || !dragSurface?.contains(record.target)));
-        if (!relevant.length) return;
-        if (!projection && relevant.every(record => record.type === 'attributes' &&
-            (record.target === canvas && record.attributeName === 'transform' || record.target === workspaceDragSurface))) schedule();
-        else update();
+        // Loading a long script leaves tens of thousands of records. The first one that is not a pan settles it.
+        let panned = false;
+        for (const record of records) {
+            const {target, attributeName, type} = record;
+            if (attributeName === offscreenAttribute || attributeName?.startsWith('data-script-relation-')) continue;
+            if (target === layer || layer.contains(target) || !dragging && dragSurface?.contains(target)) continue;
+            if (projection || type !== 'attributes' ||
+                !(target === canvas && attributeName === 'transform' || target === workspaceDragSurface)) {
+                update();
+                return;
+            }
+            panned = true;
+        }
+        if (panned) schedule();
     });
     mutations.observe(canvas, {attributes: true, childList: true, subtree: true});
     // Its CSS translation changes on every drag step, while the workspace canvas stays untouched.
