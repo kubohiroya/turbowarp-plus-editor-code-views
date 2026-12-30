@@ -67,10 +67,11 @@ export interface PaletteLayout {
     /** The drop-down windows' states, by the key of the item each opens from; the default layout's keys are `default:<group>`. */
     windows?: Record<string, PaletteWindowState>;
     /**
-     * Whether this is the default layout, which cannot be removed and always holds every block group in the order of
-     * the editor's source panel; its own `items` are not used (see {@link materializePaletteLayout}).
+     * Presets are read-only. Their contents are derived from the available groups.
      */
     builtin?: boolean;
+    /** Derived from the display catalog, never part of the project. */
+    extensionIds?: readonly string[];
 }
 
 /** The ID of the default layout. */
@@ -87,21 +88,53 @@ export function orderSourceGroups<T extends string | {id: string}>(groups: reado
         .map(entry => entry.group);
 }
 
-/** The layouts with the default one first, added when they have none. */
-export function withDefaultLayout(saved: SavedPaletteLayouts | undefined, name: string): SavedPaletteLayouts {
+/** The standard groups, by the palette's category IDs. `lists` is Plus's own split of `variables`. */
+export const standardGroups = ['motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'lists',
+    'myBlocks'] as const;
+
+const presets = {
+    default: ['Standard', '標準'],
+    'plus-standard': ['Plus Standard', 'Plus標準'],
+    'plus-variables': ['Plus Variables', 'Plus変数'],
+    'plus-editor': ['Plus Editor', 'Plusエディタ'],
+    extensions: ['Extensions', '機能拡張']
+};
+export const variableExtensions = ['lmsTempVars2', 'kubohiroyanameddata', 'kubohiroyanamedvalues', 'kubohiroyanamedfunctions'];
+const standard = new Set<string>(standardGroups);
+
+/** Refresh localized preset names and preserve custom palettes and per-preset window sizes. */
+export function withDefaultLayout(saved: SavedPaletteLayouts | undefined, name: string, plus = false): SavedPaletteLayouts {
     const layouts = saved?.layouts ?? [];
-    const next: SavedPaletteLayouts = {...(saved ?? {layouts: []}), layouts: [...layouts]};
-    if (!layouts.some(layout => layout.builtin)) next.layouts.unshift({id: defaultLayoutId, name, items: [], builtin: true});
-    if (!next.active || !next.layouts.some(layout => layout.id === next.active)) next.active = next.layouts[0].id;
+    const builtins = Object.entries(presets).map(([id, names]) => ({
+        ...layouts.find(layout => layout.builtin && layout.id === id),
+        id, name: names[name === '標準' ? 1 : 0], items: [], builtin: true
+    }));
+    // Older projects have a single preset. Once migrated, retain the user's tab order.
+    const complete = builtins.every(preset => layouts.some(layout => layout.builtin && layout.id === preset.id));
+    const next = {...saved, layouts: complete ?
+        layouts.map(layout => layout.builtin ? builtins.find(preset => preset.id === layout.id) ?? layout : layout) :
+        [...builtins, ...layouts.filter(layout => !layout.builtin)]};
+    if (!next.layouts.some(layout => layout.id === next.active)) next.active = plus ? 'plus-standard' : defaultLayoutId;
     return next;
 }
 
-/** The layout with its items: the default one holds every group in the source panel's order. */
+/** Derive presets each time the target or its available extension groups change. */
 export function materializePaletteLayout(layout: PaletteLayout, groups: readonly string[], sourceOrder?: readonly string[]):
     PaletteLayout {
     if (!layout.builtin) return layout;
-    return {...layout, items: orderSourceGroups(groups, sourceOrder)
-        .map(ref => ({kind: 'group', key: `${defaultLayoutId}:${ref}`, ref, mode: 'auto'}))};
+    const ordered = orderSourceGroups(groups, sourceOrder);
+    const preset = layout.extensionIds ?? (layout.id === 'plus-variables' ? variableExtensions : undefined);
+    const refs = preset ?
+        preset.flatMap(id => groups.filter(ref => ref.split('/')[0] === id)) :
+        ordered.filter(ref => {
+            switch (layout.id) {
+            case 'extensions': return !standard.has(ref);
+            case 'plus-editor': return ref === 'plusstage';
+            case 'plus-standard': return standard.has(ref) && ref !== 'variables' && ref !== 'lists';
+            default: return standard.has(ref);
+            }
+        });
+    return {...layout, items: refs.map(ref => ({kind: 'group', key: `${layout.id}:${ref}`, ref, mode: 'auto'}))};
 }
 
 /** A copy of a layout under a new ID and name, every item with a new key, that can be edited and removed. */
@@ -228,7 +261,7 @@ export function parsePaletteLayouts(value: unknown): SavedPaletteLayouts | undef
         const items = Array.isArray(entry.items) ? entry.items.map(item => parseItem(item, keys))
             .filter((item): item is PaletteLayoutItem => !!item) : [];
         const layout: PaletteLayout = {id, name: text(entry.name) ?? '', items};
-        if (entry.builtin === true && !layouts.some(item => item.builtin)) layout.builtin = true;
+        if (entry.builtin === true && Object.hasOwn(presets, id)) layout.builtin = true;
         if (isRecord(entry.windows)) {
             const windows = Object.entries(entry.windows).flatMap(([key, state]) => {
                 const clean = cleanWindow(state);
@@ -255,7 +288,7 @@ export function activePaletteLayout(saved: SavedPaletteLayouts | undefined, grou
     const chosen = saved?.layouts.find(item => item.id === saved.active);
     if (chosen?.builtin && !groups) return undefined;
     const layout = chosen && materializePaletteLayout(chosen, groups ?? [], saved?.sourceOrder);
-    return layout && layout.items.some(item => item.kind !== 'separator') ? layout : undefined;
+    return layout && (layout.builtin || layout.items.some(item => item.kind !== 'separator')) ? layout : undefined;
 }
 
 /** How many times each block group is referenced in the layout, folders included. */

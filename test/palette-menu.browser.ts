@@ -217,3 +217,45 @@ test('a palette is drawn once after the workspace changes, whether or not the GU
     assert.deepEqual(errors, []);
     await page.close();
 });
+
+test('layout presets filter the code palette, including an empty Extensions palette', async () => {
+    const {page, errors} = await open(false);
+    try {
+        const setup = (extensions: boolean) => page.evaluate(enabled => {
+            const {host} = (globalThis as any).palette;
+            const ids = ['motion', 'variables', 'lists', ...(enabled ? ['pen', 'plusstage', 'twplusactorstate',
+                'kubohiroyaeditorguide', 'kubohiroyanameddata', 'lmsTempVars2'] : [])];
+            host.workspace.updateToolbox('<xml>' + ids.map(id =>
+                `<category id="${id}" name="${id}" colour="#123456" secondaryColour="#222222"><block type="looks_show"/></category>`).join('') + '</xml>');
+        }, extensions);
+        const shown = () => page.evaluate(() => (globalThis as any).palette.host.workspace.getToolbox()
+            .categoryMenu_.categories_.map(category => category.id_));
+        const choose = async (name: string) => {
+            await page.getByRole('button', {name: 'Palette menu'}).click();
+            await page.getByRole('menuitem', {name: 'Switch the block palette'}).click();
+            await page.getByRole('menuitemradio', {name, exact: true}).click();
+        };
+        await setup(true);
+        await expect.poll(shown).toEqual(['motion', 'variables', 'lists']);
+        await page.evaluate(() => (globalThis as any).palette.setHorizontal(true));
+        await expect.poll(shown).toEqual(['motion']);
+        await choose('Plus Variables');
+        await expect.poll(shown).toEqual(['lmsTempVars2', 'kubohiroyanameddata']);
+        await choose('Plus Editor');
+        await expect.poll(shown).toEqual(['plusstage']);
+        await choose('Extensions');
+        await expect.poll(shown).toEqual(['pen', 'plusstage', 'twplusactorstate', 'kubohiroyaeditorguide',
+            'kubohiroyanameddata', 'lmsTempVars2']);
+        await setup(false);
+        await expect.poll(shown).toEqual([]);
+        assert.deepEqual(await page.evaluate(() => {
+            const toolbox = (globalThis as any).palette.host.workspace.getToolbox();
+            return [toolbox.getSelectedCategoryId(), toolbox.getCategoryPositionById(toolbox.getSelectedCategoryId())];
+        }), ['', 0]);
+        await setup(true);
+        await expect.poll(shown).toContain('pen');
+        await choose('Standard');
+        await expect.poll(shown).toEqual(['motion', 'variables', 'lists']);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
