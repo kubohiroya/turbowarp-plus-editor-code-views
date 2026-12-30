@@ -1,5 +1,6 @@
 import {exportScript, importScriptWithReceipt, type BlockImportReceipt, type TargetPort, type VMPort}
     from '@kubohiroya/turbowarp-plus-editor-script-transfer';
+import {uncull} from './culled-scripts.ts';
 
 type Destination = {element: HTMLElement; workspace; target: TargetPort};
 type Point = {x: number; y: number};
@@ -74,6 +75,7 @@ function positionIn(destination: Destination, {x, y}: Point) {
  */
 function createGhost(root: SVGElement) {
     const picture = root.cloneNode(true) as SVGElement;
+    uncull(picture);
     // The copy must not be found as a block, and filters belong to the source document.
     for (const element of [picture, ...picture.querySelectorAll('*')]) {
         for (const name of ['id', 'data-id', 'filter', 'tabindex']) element.removeAttribute(name);

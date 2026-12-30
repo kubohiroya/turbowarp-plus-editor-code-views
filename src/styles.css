@@ -1525,6 +1525,11 @@
     display: none !important;
 }
 
+/* The blocks of a long script that are above or below the view. Their size and position stay readable. */
+[data-tw-plus-offscreen] {
+    visibility: hidden !important;
+}
+
 /* A group name may hold line breaks in the palette's category menu. */
 .scratchCategoryMenuItemLabel {
     white-space: pre-line;
