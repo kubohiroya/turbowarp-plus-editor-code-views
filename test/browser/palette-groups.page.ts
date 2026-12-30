@@ -1,5 +1,6 @@
 // The test page for palette-groups.browser.ts: the runtime's workspace with its toolbox wired to the child palettes
 // the way the Editor wires them, and the detached block palette.
+import dockviewStyles from 'dockview/dist/styles/dockview.css';
 import styles from '../../src/styles.css';
 import {attachPaletteCategoryGroups} from '../../dist/palette-category-groups.js';
 import {createPaletteOrder} from '../../dist/palette-category-visibility.js';
@@ -10,7 +11,7 @@ declare const Blockly: any;
 
 const addStyles = (doc: Document) => {
     const style = doc.createElement('style');
-    style.textContent = styles as unknown as string;
+    style.textContent = dockviewStyles + styles;
     doc.head.append(style);
     return () => style.remove();
 };

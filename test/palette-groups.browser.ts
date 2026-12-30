@@ -223,10 +223,12 @@ test('the block palette editor in a panel makes a palette, whose blocks are drag
     // The standard palette is locked: nothing is added to it.
     const add = panel.getByRole('button', {name: 'Add', exact: true});
     await add.waitFor();
-    await panel.locator('.dv-tab').nth(0).locator('.dv-default-tab-content').click();
+    const customName = (await saved()).layouts.at(-1).name;
+    const tab = (name: string) => panel.getByRole('tab', {name, exact: true});
+    await tab('Standard').click();
     await panel.locator('.tw-bpe-locked').first().waitFor();
     assert.equal(await add.count(), 0);
-    await panel.locator('.dv-tab').nth(1).locator('.dv-default-tab-content').click();
+    await tab(customName).click();
     await add.waitFor();
 
     // The parts for editing close to their headings one by one, and both go away while the switch is off.
