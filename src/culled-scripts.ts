@@ -7,6 +7,9 @@
  */
 const culledClass = 'blocklyCulled';
 
+/** Marks a shape that is not painted because its block is above or below the view. It keeps its size and position. */
+export const offscreenAttribute = 'data-tw-plus-offscreen';
+
 /** Whether this root of a script is not drawn only because it is outside the view. */
 export const isCulled = (root: SVGElement) => root.classList.contains(culledClass) || root.style.display === 'none';
 
@@ -14,6 +17,7 @@ export const isCulled = (root: SVGElement) => root.classList.contains(culledClas
 export function uncull(copy: SVGElement) {
     copy.style.removeProperty('display');
     copy.classList.remove(culledClass);
+    for (const shape of copy.querySelectorAll(`[${offscreenAttribute}]`)) shape.removeAttribute(offscreenAttribute);
     if (!copy.getAttribute('class')) copy.removeAttribute('class');
 }
 

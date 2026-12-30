@@ -1,7 +1,7 @@
 import {createOutlineWorker} from './script-outline-worker-client.ts';
 import type {OutlineCut} from './script-outline-worker.ts';
 import {outlinePoint} from './script-outline.ts';
-import {isCulled, measureOutlines, shapeBounds} from './culled-scripts.ts';
+import {isCulled, measureOutlines, offscreenAttribute, shapeBounds} from './culled-scripts.ts';
 import {isFoldedDefinition} from './procedure-edits.ts';
 import {readScriptRelations, type RelationTarget, type ScriptEndpoint, type ScriptRelation} from './script-relations.ts';
 
@@ -659,7 +659,8 @@ export function attachScriptArrows({workspace, vm, getTarget, getRelations, getL
     const mutations = new view.MutationObserver(records => {
         // Panning also translates the empty drag surface. It has no endpoints until a block is dragged.
         const dragging = injection.querySelector('[data-id].blocklyDragging');
-        const relevant = records.filter(record => record.target !== layer && !layer.contains(record.target) &&
+        const relevant = records.filter(record => record.attributeName !== offscreenAttribute &&
+            record.target !== layer && !layer.contains(record.target) &&
             !record.attributeName?.startsWith('data-script-relation-') &&
             (dragging || !dragSurface?.contains(record.target)));
         if (!relevant.length) return;

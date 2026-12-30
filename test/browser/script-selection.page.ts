@@ -2,6 +2,7 @@
 import styles from '../../src/styles.css';
 import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachCodeWorkspace} from '../../dist/workspace.js';
+import {scriptBounds, uncull} from '../../dist/culled-scripts.js';
 
 declare const EditorRuntime: any;
 declare const Blockly: any;
@@ -66,7 +67,7 @@ const script = (id: string, x: number, y: number) => ({
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     };
     (globalThis as any).fixture = {
-        vm, workspace, errors, settle, bridge,
+        vm, workspace, errors, settle, bridge, scriptBounds, uncull,
         selected: () => [...document.querySelectorAll('.tw-plus-script-selected')].map(node => node.getAttribute('data-id')).sort(),
         /** Where the VM keeps each script's top block. */
         position(id: string) {

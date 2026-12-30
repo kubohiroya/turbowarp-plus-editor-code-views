@@ -4,6 +4,7 @@ import {attachPlacementGuide, isHatBlock} from './script-placement-guide.ts';
 import {scriptRelationMenu} from './script-relation-menu.ts';
 import {attachBlockDrag} from './block-drag.ts';
 import {installOffscreenLoad} from './offscreen-load.ts';
+import {drawVisibleBlocks} from './visible-blocks.ts';
 import {attachScriptSelection, markWholeScriptDrag} from './script-selection.ts';
 import {attachViewportPan} from './viewport-pan.ts';
 import {registerCodeWorkspace} from './code-workspace-registry.ts';
@@ -622,6 +623,7 @@ export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, optio
     const session = getCodeSession(vm);
     const unregisterCodeWorkspace = registerCodeWorkspace(workspace);
     installOffscreenLoad(blocks);
+    drawVisibleBlocks(blocks, workspace);
     const homeDocument: Document = workspace.getInjectionDiv().ownerDocument;
     const histories = new WeakMap();
     const signature = target => target.blocks.toXML(target.comments);
@@ -797,6 +799,7 @@ export function attachCodeWorkspace({vm, ScratchBlocks: blocks, workspace, optio
                     zoom: {startScale: presentation?.scale ?? options.zoom?.startScale}
                 }));
                 if (staging) element.appendChild(preview.getInjectionDiv());
+                drawVisibleBlocks(blocks, preview);
             } finally {
                 staging?.remove();
             }
@@ -1003,6 +1006,7 @@ function attachProcedureEditor({vm, blocks, workspace, options, onError, homeDoc
             blocks.Blocks.defaultToolbox = defaultToolbox;
         }
         if (staging) element.appendChild(editor.getInjectionDiv());
+        drawVisibleBlocks(blocks, editor);
     } finally {
         staging?.remove();
     }

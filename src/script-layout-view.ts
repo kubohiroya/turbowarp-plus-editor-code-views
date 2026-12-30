@@ -1,7 +1,7 @@
 import {layoutAction} from './layout-action.ts';
 import {alignInColumns} from './clean-up-comments.ts';
 import {arrangeScripts} from './script-layout.ts';
-import {scriptBounds, withoutCulledClass} from './culled-scripts.ts';
+import {offscreenAttribute, scriptBounds, withoutCulledClass} from './culled-scripts.ts';
 import {paintScripts, readScripts, type LayoutWorkspace} from './script-layout-workspace.ts';
 import {openRearrangement, type RearrangementContext} from './script-layout-dialog.ts';
 import {attachScriptViewMenu, type ScriptViewMenuBlocks, type ScriptViewMenuWorkspace, type ScriptViewSubmenu} from './script-view-menu.ts';
@@ -86,7 +86,8 @@ export function attachScriptView({
         return comparisonStyle.cssText;
     };
     const observer = new window.MutationObserver(records => {
-        const changes = records.filter(record => !(record.target as Element).closest?.('[data-script-relation-layer]'));
+        const changes = records.filter(record => record.attributeName !== offscreenAttribute &&
+            !(record.target as Element).closest?.('[data-script-relation-layer]'));
         if (!changes.length) return;
         for (const {target, attributeName, oldValue} of changes) {
             if (target === canvas && attributeName === 'transform') continue;
