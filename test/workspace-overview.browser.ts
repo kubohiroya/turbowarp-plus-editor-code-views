@@ -52,6 +52,43 @@ test('the overview reuses shapes during scroll and native offscreen culling, and
     await page.close();
 });
 
+test('the overview puts every block where the workspace has it, without looking through all blocks above each', async () => {
+    const page = await open();
+    const result = await page.evaluate(async () => {
+        const f = (globalThis as any).fixture, w = f.workspace, B = (globalThis as any).ScratchBlocks ?? (globalThis as any).Blockly;
+        // A long script with a loop and a reporter at its end.
+        const start = w.newBlock('control_forever');
+        const blocks = [start];
+        for (let index = 0; index < 300; index++) {
+            const next = w.newBlock(index % 2 ? 'control_repeat' : 'control_wait');
+            const above = blocks.at(-1);
+            (above.type === 'control_wait' ? above.nextConnection : above.getInput('SUBSTACK').connection).connect(next.previousConnection);
+            blocks.push(next);
+        }
+        for (const block of blocks) block.initSvg();
+        for (const block of blocks.reverse()) block.render(false);
+        const proto = B.BlockSvg.prototype, {getRelativeToSurfaceXY} = proto;
+        let lookups = 0;
+        proto.getRelativeToSurfaceXY = function () {
+            if (new Error().stack.includes('refreshShapes')) lookups++;
+            return getRelativeToSurfaceXY.call(this);
+        };
+        try {
+            start.moveBy(40, 60);
+            await new Promise(resolve => setTimeout(resolve, 500));
+        } finally {proto.getRelativeToSurfaceXY = getRelativeToSurfaceXY;}
+        const drawn = [...document.querySelectorAll('[data-workspace-minimap] > g > path')].map(path => path.getAttribute('transform'));
+        const wanted = w.getAllBlocks(false).map(block => {
+            const {x, y} = block.getRelativeToSurfaceXY();
+            return `translate(${x} ${y})`;
+        });
+        return {same: JSON.stringify(drawn.sort()) === JSON.stringify(wanted.sort()), many: drawn.length > 300, tops: w.getTopBlocks(false).length, lookups};
+    });
+    assert.deepEqual([result.same, result.many], [true, true], JSON.stringify(result));
+    assert.ok(result.lookups > 0 && result.lookups <= 4 * result.tops, JSON.stringify(result));
+    await page.close();
+});
+
 test('minimap clicks and viewport drags move the actual workspace', async () => {
     const page = await open();
     const map = page.locator('[data-workspace-minimap]');

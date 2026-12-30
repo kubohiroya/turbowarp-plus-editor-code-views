@@ -58,6 +58,7 @@ const script = (id: string, x: number, y: number) => ({
     // Keep the test scripts outside the runtime's category palette.
     workspace.translate(310, 0);
     const errors: string[] = [];
+    const nativeDomToBlock = Blockly.Xml.domToBlock;
     const bridge = attachCodeWorkspace({vm, ScratchBlocks: Blockly, workspace,
         options: {...workspace.options, media: './media/', zoom: {startScale: 1}},
         onError: (error: unknown) => errors.push(String(error))});
@@ -67,7 +68,7 @@ const script = (id: string, x: number, y: number) => ({
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     };
     (globalThis as any).fixture = {
-        vm, workspace, errors, settle, bridge, scriptBounds, uncull,
+        vm, workspace, errors, settle, bridge, scriptBounds, uncull, nativeDomToBlock,
         selected: () => [...document.querySelectorAll('.tw-plus-script-selected')].map(node => node.getAttribute('data-id')).sort(),
         /** Where the VM keeps each script's top block. */
         position(id: string) {
