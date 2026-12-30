@@ -52,7 +52,8 @@ async function open(run: (page: Page) => Promise<void>) {
                     const inside = rect.bottom > box.top && rect.top < box.bottom;
                     const far = rect.bottom < box.top - 400 || rect.top > box.bottom + 400;
                     // A loop reaches as far as the blocks in it, but its bounds are those of its own outline.
-                    return inside ? !painted(item.id) : far && painted(item.id);
+                    // A script that just left the view is hidden once the view rests, except the long one.
+                    return inside ? !painted(item.id) : far && painted(item.id) && item.getRootBlock().id !== 'other';
                 }).map((item: any) => item.id),
                 /** The browser gets to the blocks outside the view while the editor is idle. */
                 laidOut: async () => {while (document.querySelector('[data-tw-plus-offscreen="unlaid"]')) await settle();},
@@ -66,15 +67,28 @@ async function open(run: (page: Page) => Promise<void>) {
 
 test('only the blocks of a long script near the view are painted', () => open(async page => {
     const result = await page.evaluate(async () => {
-        const {test: {painted, scrollTo, wrong, paintedCount, workspace, settle}} = globalThis as any;
+        const {test: {painted, scrollTo, wrong, paintedCount, workspace, settle, block}} = globalThis as any;
         const seen: any = {start: wrong(), first: painted('row0'), last: painted('row149'), few: paintedCount() < 120};
         await scrollTo('row70');
         seen.middle = [wrong(), painted('row0'), painted('row70'), painted('sum70'), painted('row149')];
         await scrollTo('row120');
         seen.inLoop = [wrong(), painted('row120'), painted('loop')];
         // Away from the script and back.
+        const other = () => getComputedStyle(block('other').getSvgRoot()).display === 'none';
         workspace.translate(310, 9000);
         await settle();
+        // The other script leaves the page once the view rests, and stays when the view is back before that.
+        seen.leaving = [painted('row70'), other()];
+        await scrollTo('row0');
+        await new Promise(resolve => setTimeout(resolve, 500));
+        seen.returned = [painted('other'), other(), wrong()];
+        // It waits for as long as the view moves.
+        for (let step = 0, until = performance.now() + 1500; performance.now() < until; step++) {
+            workspace.translate(310, 9000 + step);
+            await settle();
+        }
+        seen.moving = other();
+        await new Promise(resolve => setTimeout(resolve, 500));
         seen.away = [paintedCount(), workspace.getBlockById('hat').intersects_];
         await scrollTo('row70');
         seen.back = [wrong(), painted('row70')];
@@ -84,7 +98,7 @@ test('only the blocks of a long script near the view are painted', () => open(as
         return seen;
     });
     assert.deepEqual(result, {start: [], first: true, last: false, few: true, middle: [[], false, true, true, false],
-        inLoop: [[], true, true], away: [0, false], back: [[], true], zoomed: []});
+        inLoop: [[], true, true], leaving: [false, false], returned: [true, false, []], moving: false, away: [0, false], back: [[], true], zoomed: []});
 }));
 
 test('the check runs before the next paint, and blocks keep their size and position while not painted', () => open(async page => {
@@ -137,6 +151,8 @@ test('a long script outside the view is laid out only when it is first shown, th
         await scrollTo('row60');
         seen.edited = [painted('row60'), wrong()];
         await scrollTo('row120');
+        // The part above left the view, and is hidden once the view rests.
+        await new Promise(resolve => setTimeout(resolve, 500));
         seen.scrolled = [painted('row120'), wrong()];
         return seen;
     });

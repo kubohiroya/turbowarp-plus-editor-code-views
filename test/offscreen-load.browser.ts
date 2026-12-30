@@ -43,7 +43,9 @@ test('scripts load as outside the view, and those in view are shown before the n
             seen.painted = states();
             seen.size = workspace.getBlockById('far').getHeightWidth().height > 0;
             workspace.translate(310, -8900);
+            // A script that leaves the view is hidden once the view rests.
             await settle();
+            await new Promise(resolve => setTimeout(resolve, 500));
             seen.scrolled = states();
             // A single new block, such as one dragged from the palette, is drawn at once.
             const added = Blockly.Xml.domToBlock(Blockly.Xml.textToDom('<xml><block type="looks_show" id="new"></block></xml>').firstChild, workspace);

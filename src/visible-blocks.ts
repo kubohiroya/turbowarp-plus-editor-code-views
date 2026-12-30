@@ -10,6 +10,9 @@ const longScript = 100;
 /** How many statement blocks are laid out at a time while the editor is idle. */
 const layoutStep = 40;
 
+/** How long the view rests before work that nobody sees starts, in ms. */
+const rest = 200;
+
 /** `''` is laid out but not painted. `'unlaid'` has no size either. */
 type Hidden = '' | 'unlaid';
 
@@ -25,6 +28,10 @@ interface Drawing {
     away: WeakSet<object>;
     /** Statement blocks that are not laid out yet, by the top block of their script. */
     unlaid: Map<any, Set<any>>;
+    /** Top blocks that moved out of the view and are not hidden yet. */
+    leaving: Set<any>;
+    /** Whether the view is being checked. */
+    checking: boolean;
 }
 const drawings = new WeakMap<object, Drawing>();
 const installed = new WeakSet<object>();
@@ -57,8 +64,12 @@ function installUpdates(blocks) {
         return translate.apply(this, args);
     };
     prototype.setIntersects = function (intersects) {
+        const drawing = drawings.get(this.workspace);
+        // Hiding a script makes the browser restyle all of it, so that waits until the view rests.
+        if (intersects && drawing?.leaving.delete(this)) return;
         // The check hides each block of a long script instead.
-        if (!intersects && drawings.get(this.workspace)?.kept.has(this)) this.intersects_ = false;
+        if (!intersects && drawing?.kept.has(this)) this.intersects_ = false;
+        else if (!intersects && drawing?.checking && this.intersects_) drawing.leaving.add(this);
         else setIntersects.call(this, intersects);
     };
     prototype.moveDuringDrag = function (...args) {
@@ -150,14 +161,45 @@ export function drawVisibleBlocks(blocks, workspace) {
     if (!observer?.checkForIntersections || !blocks.BlockSvg?.prototype.updateIntersectionObserver ||
         drawings.has(workspace)) return;
     installUpdates(blocks);
-    const drawing: Drawing = {hidden: new Map(), changed: new Set(), kept: new WeakSet(), away: new WeakSet(), unlaid: new Map()};
+    const drawing: Drawing = {hidden: new Map(), changed: new Set(), kept: new WeakSet(), away: new WeakSet(), unlaid: new Map(),
+        leaving: new Set(), checking: false};
     drawings.set(workspace, drawing);
     libraries.set(workspace, blocks);
-    const {hidden, changed, kept, away, unlaid} = drawing;
+    const {hidden, changed, kept, away, unlaid, leaving} = drawing;
     const view: Window = workspace.getParentSvg().ownerDocument.defaultView;
     /** Top blocks of the scripts that were in the view. */
     const shown = new WeakSet<object>();
     let resting = false;
+    let hiding = false;
+    let place = '';
+    let movedAt = 0;
+
+    /** Runs a step of unseen work while the editor is idle and the view rests. */
+    function whenIdle(step: () => void) {
+        const left = movedAt + rest - view.performance.now();
+        // The view may have moved again by the time the editor is idle.
+        const start = () => {if (view.performance.now() < movedAt + rest) whenIdle(step); else step();};
+        if (left > 0) view.setTimeout(() => whenIdle(step), left);
+        else if (view.requestIdleCallback) view.requestIdleCallback(start, {timeout: 1000});
+        else view.setTimeout(start, 30);
+    }
+
+    /** Hides the scripts that moved out of the view, one at a time. */
+    function hideLater() {
+        if (hiding || !leaving.size) return;
+        hiding = true;
+        whenIdle(() => {
+            hiding = false;
+            if (!observer.workspace) return;
+            for (const block of leaving) {
+                leaving.delete(block);
+                if (!block.workspace || block.getParent()) continue;
+                block.setIntersects(false);
+                break;
+            }
+            hideLater();
+        });
+    }
 
     /** Lays out the rest of the scripts that were in the view, a few blocks at a time. */
     function layOutLater() {
@@ -174,10 +216,7 @@ export function drawVisibleBlocks(blocks, workspace) {
             layOutLater();
         };
         // One step a frame: the browser lays it out before the next one.
-        view.requestAnimationFrame(() => {
-            if (view.requestIdleCallback) view.requestIdleCallback(step, {timeout: 1000});
-            else view.setTimeout(step, 30);
-        });
+        view.requestAnimationFrame(() => whenIdle(step));
     }
 
     function show(block, value: boolean) {
@@ -209,7 +248,10 @@ export function drawVisibleBlocks(blocks, workspace) {
 
     const {checkForIntersections} = observer;
     observer.checkForIntersections = () => {
-        checkForIntersections();
+        drawing.checking = true;
+        try {
+            checkForIntersections();
+        } finally {drawing.checking = false;}
         if (!observer.workspace) return;
         for (const block of hidden.keys()) if (!block.workspace) hidden.delete(block);
         for (const top of unlaid.keys()) if (!top.workspace) unlaid.delete(top);
@@ -225,12 +267,13 @@ export function drawVisibleBlocks(blocks, workspace) {
         changed.clear();
         const {scale} = workspace;
         const moved = workspace.isDragSurfaceActive_ ? workspace.workspaceDragSurface_.SVG_ : workspace.getCanvas();
-        const {y} = blocks.utils.getRelativeXY(moved);
+        const {x, y} = blocks.utils.getRelativeXY(moved);
+        if (place !== (place = `${x} ${y} ${scale}`)) movedAt = view.performance.now();
         const top = (-y - margin) / scale;
         const bottom = (workspace.getParentSvg().height.baseVal.value - y + margin) / scale;
         for (const block of workspace.getTopBlocks(false)) {
             if (!block.rendered || !(block.intersects_ || kept.has(block)) || block.outputConnection ||
-                block.isInsertionMarker?.() || !block.intersects_ && away.has(block)) continue;
+                block.isInsertionMarker?.() || !block.intersects_ && away.has(block) || leaving.has(block)) continue;
             const count = check(block, block.getRelativeToSurfaceXY().y, top, bottom);
             if (count >= longScript) kept.add(block); else kept.delete(block);
             if (block.intersects_) {
@@ -239,6 +282,7 @@ export function drawVisibleBlocks(blocks, workspace) {
             } else away.add(block);
         }
         layOutLater();
+        hideLater();
     };
     observer.queueIntersectionCheck();
 }
