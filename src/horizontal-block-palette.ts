@@ -1055,6 +1055,12 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             if (clientX < left || clientX > right || clientY < top || clientY > bottom) closeIfUnpinned();
         });
 
+        // Marks the box of the code area for the stylesheets of the editor. A `:has()` rule there would make the browser
+        // check every block of the workspace whenever anything is added to the editor.
+        const area = menu.closest('[class*="gui_blocks-wrapper_"]');
+        const markArea = () => area?.toggleAttribute('data-plus-horizontal-palette',
+            Boolean(area.querySelector('[data-horizontal-block-palette]')));
+
         const setMode = next => {
             if (next === horizontal) return;
             if (reorder) reorder.cancel();
@@ -1068,6 +1074,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             workspace.toolboxPosition = horizontal ? ScratchBlocks.TOOLBOX_AT_TOP : verticalPosition;
             menu.classList.toggle(styles.horizontal, horizontal);
             menu.toggleAttribute('data-horizontal-block-palette', horizontal);
+            markArea();
             restoreHorizontalDisplay();
             panel.classList.toggle(styles.panel, horizontal);
             scrollbar.classList.toggle(styles.scrollbar, horizontal);
@@ -1283,6 +1290,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             events.abort();
             WidgetDiv.hideIfOwner(toolbox);
             original.dispose.call(toolbox);
+            markArea();
         };
         // Scratch Blocks drew the first toolbox before the palette was attached, dropping the categories nested in groups.
         const firstTree = workspace.options.languageTree;
