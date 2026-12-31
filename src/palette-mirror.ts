@@ -8,7 +8,7 @@ import {attachKeptOpenFlyouts, ownClipPath} from './kept-open-flyouts.ts';
 import {attachPaletteCategoryGroups} from './palette-category-groups.ts';
 import type {PaletteCategory, PaletteGroups, PaletteGroupsOrder} from './palette-category-groups.ts';
 import {attachPaletteCategorySearch, paletteSearchHeight} from './palette-category-search.ts';
-import {attachPaletteDropdownResize} from './palette-dropdown-resize.ts';
+import {attachPaletteDropdownResize, defaultDropdownSize} from './palette-dropdown-resize.ts';
 
 type Size = {width: number; height: number};
 type ToolboxCategory = PaletteCategory & {getContents(): unknown};
@@ -120,8 +120,10 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
     container.append(panel);
     const measuredWidth = flyout.getWidth.bind(flyout);
     const resizer = attachPaletteDropdownResize(panel, () => flyout.position());
-    const width = () => Math.max(1, Math.min(resizer.size?.width ?? measuredWidth() * Math.max(1, zoom),
-        container.clientWidth - (vertical ? menu.offsetWidth : 0) - 8));
+    const width = () => {
+        const requested = resizer.size?.width ?? Math.max(defaultDropdownSize.width, measuredWidth()) * Math.max(1, zoom);
+        return Math.max(1, Math.min(requested, container.clientWidth - (vertical ? menu.offsetWidth : 0) - 8));
+    };
     flyout.getWidth = () => openId === null ? measuredWidth() : width();
     flyout.isDragTowardWorkspace = isDragTowardWorkspace;
     flyout.position = () => {
@@ -131,11 +133,12 @@ export function attachPaletteMirror(container: HTMLElement, port: PaletteMirrorP
         const anchor = groups.anchorOf(category).getBoundingClientRect();
         const listWidth = width();
         let top = menu.offsetHeight;
-        let height = Math.max(0, Math.min(resizer.size?.height ?? 360, container.clientHeight - top - 4));
+        const requestedHeight = resizer.size?.height ?? defaultDropdownSize.height;
+        let height = Math.max(0, Math.min(requestedHeight, container.clientHeight - top - 4));
         if (vertical) {
             // Beside its icon, moved up as far as it needs to fit. Its corner stays under the pointer while it is resized.
             const held = resizer.left === undefined ? undefined : placed?.top;
-            height = Math.max(0, Math.min(resizer.size?.height ?? 360, container.clientHeight - (held ?? 0) - 4));
+            height = Math.max(0, Math.min(requestedHeight, container.clientHeight - (held ?? 0) - 4));
             top = held ?? Math.max(0, Math.min(anchor.top - bounds.top, container.clientHeight - height - 4));
         }
         const preferred = resizer.left ?? (workspace.RTL ? anchor.right - listWidth : anchor.left) - bounds.left;

@@ -63,6 +63,29 @@ test('the horizontal palette keeps its menu in one row after hide/show and works
     await page.close();
 });
 
+test('the category dropdown fits the workspace and honors a saved size smaller than the default', async () => {
+    const {page, errors} = await open();
+    const motion = page.locator('.scratchCategoryId-motion');
+    const flyout = page.locator('.blocklyFlyout');
+    const size = async () => {
+        const {width, height} = (await flyout.boundingBox())!;
+        return {width, height};
+    };
+    await motion.click();
+    assert.deepEqual(await size(), {width: 280, height: 400});
+    await page.setViewportSize({width: 240, height: 400});
+    await expect.poll(size).toEqual({width: 232, height: 280});
+    await page.setViewportSize({width: 900, height: 600});
+    await expect.poll(size).toEqual({width: 280, height: 400});
+    await page.keyboard.press('Escape');
+    const saved = {width: 210, height: 260};
+    await page.evaluate(value => localStorage.setItem('tw-plus-palette-size:motion', JSON.stringify(value)), saved);
+    await motion.click();
+    assert.deepEqual(await size(), saved);
+    assert.deepEqual(errors, []);
+    await page.close();
+});
+
 test('the workspace measures the palette once until its size changes, then follows the new height', async () => {
     const {page, errors} = await open();
     const measured = await page.evaluate(() => {

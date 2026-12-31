@@ -2,7 +2,7 @@
 import {attachPaletteCategoryReorder} from './palette-category-reorder.js';
 import {attachPaletteCategorySearch, matchPaletteBlocks, paletteSearchHeight} from
     './palette-category-search.js';
-import {attachPaletteDropdownResize} from './palette-dropdown-resize.js';
+import {attachPaletteDropdownResize, defaultDropdownSize} from './palette-dropdown-resize.js';
 import {attachKeptOpenFlyouts} from './kept-open-flyouts.js';
 import type {PaletteExtensionCategory} from './palette-source-tree.ts';
 import type {BlockPaletteOptions} from './detached-block-palette.js';
@@ -976,7 +976,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             };
         };
         const getWidth = ({left, right}) => {
-            const width = resizer.size?.width ?? original.getFlyoutWidth.call(flyout);
+            const width = resizer.size?.width ?? Math.max(defaultDropdownSize.width, original.getFlyoutWidth.call(flyout));
             return Math.max(1, Math.min(width, right - left - 8));
         };
         flyout.getWidth = () => horizontal ? getWidth(getBounds()) : original.getFlyoutWidth.call(flyout);
@@ -993,7 +993,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             const bounds = getBounds();
             const {top} = bounds;
             const width = getWidth(bounds);
-            const requestedHeight = resizer.size?.height ?? Math.min(360, surface.clientHeight * 0.65);
+            const requestedHeight = resizer.size?.height ?? Math.min(defaultDropdownSize.height, surface.clientHeight * 0.7);
             const height = Math.max(0, Math.min(requestedHeight, bounds.bottom - top));
             const bodyHeight = height - paletteSearchHeight;
             const visible = width > flyout.SCROLLBAR_PADDING && bodyHeight > 2 * flyout.SCROLLBAR_PADDING;
