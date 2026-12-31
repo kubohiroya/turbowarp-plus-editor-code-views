@@ -50,6 +50,23 @@ test('batched function creation refreshes the foreground target even after a bac
     await page.close();
 });
 
+test('a new named function comes from the extension, or from the palette entry of an older version', async () => {
+    const page = await browser.newPage();
+    await page.goto(server.url);
+    await page.evaluate(() => (globalThis as any).setupMultiview());
+    const create = (name: string, offered: boolean) => page.evaluate(([name, offered]) =>
+        (globalThis as any).syncFixture.createNamed(name, offered), [name, offered] as const);
+    const made = await create('足す', true);
+    assert.deepEqual(made, {opcode: 'kubohiroyanamedfunctions_defineFunctionWithArguments', top: true,
+        values: {id: 'made', name: '足す', scope: made.own}, child: {argumentName: 'a'}, own: made.own});
+    assert.equal(await create('足す', true), 'duplicate');
+    const old = await create('subtract', false);
+    assert.deepEqual([old.opcode, old.child], ['kubohiroyanamedfunctions_defineFunction', 'subtract']);
+    assert.equal(await create('subtract', true), 'duplicate');
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).syncFixture.errors), []);
+    await page.close();
+});
+
 test('function edits, deletion and shared undo/redo keep all three views consistent', async () => {
     const page = await browser.newPage();
     await page.goto(server.url);

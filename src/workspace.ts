@@ -1269,6 +1269,9 @@ function attachProcedureEditor({vm, blocks, workspace, options, onError, homeDoc
 }
 
 const namedFunctionsExtension = 'kubohiroyanamedfunctions';
+const DEFINITION_BLOCKS_PORT = Symbol.for('@kubohiroya/turbowarp-named-functions/definition-blocks/v1');
+/** What this uses of the extension's port. Versions before functions had unique ids do not offer `newDefinition`. */
+type DefinitionBlocksPort = {newDefinition?(targetId: string, name: string): string};
 const escapeXml = (text: string) => text.replace(/[<>&"']/g, character =>
     ({'<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;'})[character]);
 
@@ -1276,8 +1279,8 @@ const createError = (message: string, code: 'duplicate' | 'invalid' | 'unavailab
 
 /**
  * Add a function definition of the name the functions section asked for. A Scratch custom block gets
- * that text and no arguments, which its own Edit dialog can add later; a named function starts from the
- * extension's palette entry with that name. A name another definition here already has is refused.
+ * that text and no arguments, which its own Edit dialog can add later; a named function is made by the
+ * extension, with a unique id, or from the palette entry of an older version with that name. A name another definition here already has is refused.
  * The definition goes into the target's blocks directly, so it does not depend on the code area being
  * shown, and the code area is reloaded when it shows this target. Resolves with the id of the new hat.
  */
@@ -1333,16 +1336,33 @@ async function createFunctionDefinition({vm, blocks, workspace, target: codeTarg
             throw Object.assign(new Error('named-functions could not be loaded'), {code: 'unavailable'});
         }
     }
+    const used = new Set(tops().filter(block => block.opcode === `${namedFunctionsExtension}_defineFunction`)
+        .map(block => String(target.blocks._blocks[block.inputs?.NAME?.block]?.fields?.TEXT?.value ?? '').trim())
+        .concat(tops().flatMap(block => readNamedDefinition(block)?.name ?? [])));
+    if (used.has(name)) throw createError('A named function with this name already exists', 'duplicate');
+    function insertHat(hat: Element) {
+        // The extension gives no ids to the shadows; the VM needs one for each block.
+        for (const node of hat.querySelectorAll('block, shadow')) {
+            if (!node.getAttribute('id')) node.setAttribute('id', blocks.utils.genUid());
+        }
+        // The VM reads this as HTML, where only an end tag closes an element: `<mutation/>` would take in what follows.
+        for (const node of hat.querySelectorAll('*')) if (!node.firstChild) node.append('');
+        const {x, y} = place();
+        hat.setAttribute('id', id);
+        hat.setAttribute('x', String(x));
+        hat.setAttribute('y', String(y));
+        return insert(new XMLSerializer().serializeToString(hat), id);
+    }
+    const port = (vm.runtime as Record<symbol, DefinitionBlocksPort | undefined>)[DEFINITION_BLOCKS_PORT];
+    if (port?.newDefinition) {
+        return insertHat(new DOMParser().parseFromString(port.newDefinition(target.id, name), 'text/xml').documentElement);
+    }
     // The palette entry has the defaults of the loaded version, including fields a newer one adds.
     const category = vm.runtime.getBlocksXML(target).find(entry => entry.id === namedFunctionsExtension);
     const palette = new DOMParser().parseFromString(category?.xml ?? '<xml/>', 'text/xml');
     const hat = [...palette.getElementsByTagName('block')]
         .find(block => block.getAttribute('type') === `${namedFunctionsExtension}_defineFunction`);
     if (!hat) throw Object.assign(new Error('named-functions has no define function block'), {code: 'unavailable'});
-    const used = new Set(tops().filter(block => block.opcode === `${namedFunctionsExtension}_defineFunction`)
-        .map(block => String(target.blocks._blocks[block.inputs?.NAME?.block]?.fields?.TEXT?.value ?? '').trim())
-        .concat(tops().flatMap(block => readNamedDefinition(block)?.name ?? [])));
-    if (used.has(name)) throw createError('A named function with this name already exists', 'duplicate');
     const field = (name: string) => [...hat.children].find(child => child.getAttribute('name') === name)
         ?.getElementsByTagName('field')[0];
     const nameField = field('NAME');
@@ -1353,13 +1373,5 @@ async function createFunctionDefinition({vm, blocks, workspace, target: codeTarg
     }
     const schema = field('SCHEMA');
     if (schema) schema.textContent = '{"type":"object","properties":{}}';
-    // Shadows from the palette carry no ids; the VM needs one for each block.
-    for (const node of [hat, ...hat.querySelectorAll('block, shadow')]) {
-        if (node !== hat && !node.getAttribute('id')) node.setAttribute('id', blocks.utils.genUid());
-    }
-    const {x, y} = place();
-    hat.setAttribute('id', id);
-    hat.setAttribute('x', String(x));
-    hat.setAttribute('y', String(y));
-    return insert(new XMLSerializer().serializeToString(hat), id);
+    return insertHat(hat);
 }

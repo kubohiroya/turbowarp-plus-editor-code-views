@@ -21,7 +21,8 @@ export type Renames = readonly (readonly [from: string, to: string])[];
 
 /** The `mutation.blockInfo` of a call block. */
 export interface CallBlockInfo {
-    namedFunction: {name: string; parameters: CallParameter[]};
+    /** With a unique id, the call belongs to that function whatever its name, and the extension keeps it in step. */
+    namedFunction: {id?: string; name: string; parameters: CallParameter[]};
     [key: string]: unknown;
 }
 

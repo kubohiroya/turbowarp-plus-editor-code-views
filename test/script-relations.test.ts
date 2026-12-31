@@ -127,6 +127,28 @@ test('a hat that shows its arguments is a definition by the name and scope in it
         [source.blockId, destination?.blockId ?? unresolved]), [['to-own', 'own'], ['to-all', 'all'], ['to-hidden', 'missing']]);
 });
 
+test('a function with a unique id is found by it, whatever other sprites call theirs', () => {
+    const [one, two, gone] = ['1', '2', '3'].map(digit => digit.repeat(32));
+    const hat = (id: string, name: string, scope: string, unique?: string) => block(id, 'kubohiroyanamedfunctions_defineFunctionWithArguments',
+        {topLevel: true, mutation: {blockInfo: {namedDefinition: {name, scope, ...(unique ? {id: unique} : {})}}}});
+    const inputs = (id: string, name: string, unique: string) => block(id, 'kubohiroyanamedfunctions_callFunctionWithInputs',
+        {mutation: {blockInfo: {namedFunction: {id: unique, name, parameters: []}}}});
+    const menu = (id: string, value: string) => block(id, 'kubohiroyanamedfunctions_callFunctionFromMenu', {fields: {FUNCTION: field(value)}});
+    const read = (...targets: ReturnType<typeof target>[]) => readScriptRelations(targets).map(({source, destination, unresolved, label}) =>
+        [source.blockId, label, destination?.blockId ?? unresolved]);
+    const first = target('first', [hat('first-add', 'add', 'global', one), inputs('own', 'add', one)]);
+    const second = target('second', [hat('second-add', 'add', 'global', two), inputs('other', 'add', one), menu('menu', `${one}:add`),
+        menu('deleted', `${gone}:add`), ...namedCall('by-name', 'add')]);
+    const third = target('third', namedCall('from-elsewhere', 'add'));
+    assert.deepEqual(read(first, second, third), [['own', 'add', 'first-add'], ['other', 'add', 'first-add'], ['menu', 'add', 'first-add'],
+        ['deleted', 'add', 'missing'], ['by-name', 'add', 'second-add'], ['from-elsewhere', 'add', 'ambiguous']]);
+    // By name, one without an id comes before those with one in other sprites.
+    const stage = target('stage', [hat('old-add', 'add', 'global')]);
+    assert.deepEqual(read(first, second, third, stage).slice(-2), [['by-name', 'add', 'second-add'], ['from-elsewhere', 'add', 'old-add']]);
+    // Another sprite cannot call one for its own sprite only, by its id either.
+    assert.deepEqual(read(target('a', [hat('mine', 'add', 'sprite', one)]), target('b', [inputs('call', 'add', one)])), [['call', 'add', 'missing']]);
+});
+
 test('duplicate function definitions stay ambiguous rather than claiming a destination', () => {
     const sprite = target('sprite', [...definition('one', 'jump'), ...definition('two', 'jump'), call('call', 'jump'),
         ...named('local', 'shared', 'sprite'), ...namedCall('named-call', 'shared')]);

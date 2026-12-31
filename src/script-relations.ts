@@ -101,7 +101,26 @@ type Program = ScriptRelationProgram;
 export interface ScriptRelationResolver {
     resolve(programs: readonly ScriptRelationProgram[]): readonly ScriptRelation[];
 }
-type Definition = {endpoint: ScriptEndpoint; scope: 'global' | 'sprite'};
+type Definition = {endpoint: ScriptEndpoint; scope: 'global' | 'sprite'; id?: string};
+
+/** Splits what a call names. A function with a unique id is named as `id:name`; any other text is a name. */
+function readFunctionKey(text: string): {id?: string; name: string} {
+    const found = /^([0-9a-f]{32}):(.*)$/su.exec(text);
+    return found ? {id: found[1], name: found[2]} : {name: text};
+}
+
+/**
+ * The functions a call can mean, as named-functions finds them: the one with the id, or by name one of the sprite
+ * that has an id, then those without an id, then those with an id for all sprites.
+ */
+function namedDestinations(definitions: readonly Definition[], targetId: string, id?: string): Definition[] {
+    const callable = definitions.filter(definition => definition.scope === 'global' || definition.endpoint.targetId === targetId);
+    if (id) return callable.filter(definition => definition.id === id);
+    const own = callable.filter(definition => definition.endpoint.targetId === targetId);
+    if (own.some(definition => definition.id)) return own;
+    const legacy = callable.filter(definition => !definition.id);
+    return legacy.length ? legacy : callable;
+}
 
 function program(target: RelationTarget): Program {
     const blocks = target.blocks._blocks;
@@ -351,10 +370,11 @@ export function registerScriptRelationResolver(resolver: ScriptRelationResolver)
 }
 
 /** What a `define` hat of named-functions that shows its arguments defines; null for any other block. */
-export function readNamedDefinition(block: {opcode?: string; mutation?: Record<string, unknown>}): {name: string; scope: 'sprite' | 'global'} | null {
+export function readNamedDefinition(block: {opcode?: string; mutation?: Record<string, unknown>}): {name: string; scope: 'sprite' | 'global'; id?: string} | null {
     if (block.opcode !== `${namedPrefix}defineFunctionWithArguments`) return null;
-    const saved = (block.mutation?.blockInfo as {namedDefinition?: {name?: unknown; scope?: unknown}} | undefined)?.namedDefinition;
-    return typeof saved?.name === 'string' ? {name: saved.name.trim(), scope: saved.scope === 'sprite' ? 'sprite' : 'global'} : null;
+    const saved = (block.mutation?.blockInfo as {namedDefinition?: {id?: unknown; name?: unknown; scope?: unknown}} | undefined)?.namedDefinition;
+    return typeof saved?.name === 'string' ? {name: saved.name.trim(), scope: saved.scope === 'sprite' ? 'sprite' : 'global',
+        ...(typeof saved.id === 'string' ? {id: saved.id} : {})} : null;
 }
 
 /**
@@ -371,6 +391,7 @@ export function readScriptRelations(targets: readonly RelationTarget[],
     }).map(program);
     const procedures = new Map<string, Map<string, ScriptEndpoint[]>>();
     const functions = new Map<string, Definition[]>();
+    const functionsById = new Map<string, Definition[]>();
     const receivers = new Map<string, ScriptEndpoint[]>();
 
     for (const {target, blocks, endpoint} of programs) {
@@ -397,7 +418,11 @@ export function readScriptRelations(targets: readonly RelationTarget[],
             } else if (block.opcode === `${namedPrefix}defineFunctionWithArguments`) {
                 // The hat that shows its arguments keeps its values in its mutation.
                 const own = readNamedDefinition(block);
-                if (own?.name) append(functions, own.name, {endpoint: destination, scope: own.scope});
+                if (own?.name) {
+                    const definition = {endpoint: destination, scope: own.scope, id: own.id};
+                    append(functions, own.name, definition);
+                    if (own.id) append(functionsById, own.id, definition);
+                }
             } else if (block.opcode === 'event_whenbroadcastreceived') {
                 const name = block.fields?.BROADCAST_OPTION?.value;
                 if (name !== undefined && name !== null) append(receivers, String(name).toUpperCase(), destination);
@@ -410,6 +435,7 @@ export function readScriptRelations(targets: readonly RelationTarget[],
         for (const block of Object.values(blocks)) {
             let kind: ScriptRelation['kind'];
             let name: string | undefined;
+            let id: string | undefined;
             let wait = true;
             let destinations: ScriptEndpoint[] = [];
             let hasInput = true;
@@ -436,17 +462,22 @@ export function readScriptRelations(targets: readonly RelationTarget[],
                     hasInput = name !== undefined;
                 } else if (block.opcode === `${namedPrefix}callFunctionWithInputs`) {
                     // The block has one input per argument, and carries the function's name in its mutation.
-                    const info = block.mutation?.blockInfo as {namedFunction?: {name?: unknown}} | undefined;
+                    const info = block.mutation?.blockInfo as {namedFunction?: {id?: unknown; name?: unknown}} | undefined;
                     const saved = info?.namedFunction?.name;
                     name = typeof saved === 'string' ? saved : undefined;
+                    if (typeof info?.namedFunction?.id === 'string') id = info.namedFunction.id;
                     hasInput = name !== undefined;
                 } else {
                     name = inputLiteral(block, blocks, 'NAME');
                     hasInput = Boolean(block.inputs?.NAME?.block);
                 }
-                name = name?.trim();
-                destinations = (functions.get(name) ?? []).filter(definition => definition.scope === 'global' ||
-                    definition.endpoint.targetId === target.id).map(definition => definition.endpoint);
+                if (name !== undefined) {
+                    const key = readFunctionKey(name.trim());
+                    name = key.name;
+                    id ??= key.id;
+                    destinations = namedDestinations((id ? functionsById.get(id) : functions.get(name)) ?? [], target.id, id)
+                        .map(definition => definition.endpoint);
+                }
             } else continue;
             const source = endpoint(block.id);
             if (!source || block.shadow) continue;
