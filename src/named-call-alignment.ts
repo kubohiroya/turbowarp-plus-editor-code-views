@@ -17,6 +17,9 @@ import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type C
  *
  * What a call holds for an argument stays with it when only its name changed, as far as the extension can tell.
  *
+ * Calls of a function with a unique id are left alone: the extension makes those follow, and a function without
+ * an id may have the same name.
+ *
  * Only a change of the arguments starts this. A project that is opened with calls that do not fit keeps
  * them until then, so opening a project never edits it.
  */
@@ -187,7 +190,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
             const seen = new Map(known.get(target));
             for (const value of callBlocks(target.id)) {
                 const info = readCallInfo(value);
-                if (!info) continue;
+                if (!info || info.namedFunction.id !== undefined) continue;
                 const {name} = info.namedFunction;
                 const key = shapeKey(info);
                 if (seen.has(name) && seen.get(name) !== key) infos.set(name, info);
@@ -203,7 +206,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
     const outdated = (target: Target, opcode: string, infos: Map<string, CallBlockInfo>) =>
         callsInnerFirst(target.blocks._blocks, opcode).flatMap(block => {
             const own = readCallInfo(block.mutation?.blockInfo);
-            const info = own && infos.get(own.namedFunction.name);
+            const info = own && own.namedFunction.id === undefined ? infos.get(own.namedFunction.name) : undefined;
             return info && shapeKey(own) !== shapeKey(info) ? {id: block.id, info} : [];
         });
 

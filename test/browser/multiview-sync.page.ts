@@ -77,6 +77,32 @@ declare const Blockly: any;
             await settle();
             return id;
         },
+        /** A named function in the sprite that is not shown, made by the extension or from its palette entry. */
+        async createNamed(name: string, offered: boolean) {
+            const ID = 'kubohiroyanamedfunctions';
+            const port = Symbol.for('@kubohiroya/turbowarp-named-functions/definition-blocks/v1');
+            vm.extensionManager._loadedExtensions.set(ID, 'stub');
+            const {getBlocksXML} = vm.runtime;
+            vm.runtime.getBlocksXML = () => [{id: ID, xml: `<category><block type="${ID}_defineFunction"><value name="NAME"><shadow type="text"><field name="TEXT">add</field></shadow></value></block></category>`}];
+            const info = (values: object) => JSON.stringify(values).replaceAll('"', '&quot;');
+            vm.runtime[port] = offered ? {newDefinition: (targetId: string, asked: string) =>
+                `<block type="${ID}_defineFunctionWithArguments"><mutation blockInfo="${info({namedDefinition: {id: 'made', name: asked, scope: targetId}})}"></mutation>` +
+                `<value name="ARG1"><shadow type="${ID}_namedArgument"><mutation blockInfo="${info({argumentName: 'a'})}"></mutation></shadow></value></block>`} : undefined;
+            try {
+                const id = await createFunction(vm, other.id, 'named', name);
+                const all = other.blocks._blocks;
+                const hat = all[id];
+                const child = all[(Object.values(hat.inputs)[0] as {shadow: string}).shadow];
+                return {opcode: hat.opcode, top: other.blocks.getScripts().includes(id), values: hat.mutation?.blockInfo?.namedDefinition,
+                    child: child.mutation?.blockInfo ?? child.fields.TEXT.value, own: other.id};
+            } catch (error) {
+                return error.code ?? String(error);
+            } finally {
+                vm.runtime.getBlocksXML = getBlocksXML;
+                delete vm.runtime[port];
+                vm.extensionManager._loadedExtensions.delete(ID);
+            }
+        },
         async flush() {Blockly.Events.fireNow_(); await settle();},
         dispose() {release.forEach(stop => stop()); shared.dispose(); bridge.dispose();}
     };

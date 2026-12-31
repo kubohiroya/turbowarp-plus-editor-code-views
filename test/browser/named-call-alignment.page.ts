@@ -143,6 +143,14 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
         /** As `clearUndo` of the GUI after a load: comments show, and record themselves, a moment later. */
         clearUndo: () => workspace.clearUndo(),
         async undo(redo = false) {workspace.undo(redo); await settle();},
+        /** Say which function the calls of both sprites belong to, as those of a function with a unique id do. */
+        identify(id: string) {
+            for (const index of [1, 2]) {
+                for (const at of Object.values<any>(target(index).blocks._blocks)) {
+                    if (at.opcode === CALL) at.mutation.blockInfo.namedFunction.id = id;
+                }
+            }
+        },
         async show(index: number) {vm.setEditingTarget(target(index).id); await settle();},
         /** What each sprite has: the argument of `say`, and the scripts beside the two it began with. */
         state: () => [1, 2].map(index => {

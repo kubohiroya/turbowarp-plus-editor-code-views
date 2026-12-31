@@ -67,6 +67,15 @@ test('a new argument reaches every sprite, and one undo and redo take the defini
     assert.equal(seen.undoLeft, false, 'the definition and the calls were one step');
 });
 
+test('a call of a function with a unique id does not follow one of the same name without an id', async () => {
+    const seen = await run(async f => {
+        f.identify('0123456789abcdef0123456789abcdef');
+        await f.define({x: 'number'});
+        return f.state();
+    });
+    assert.deepEqual(seen, original);
+});
+
 test('a removed argument leaves its blocks beside the call, and undo puts them back', async () => {
     const seen = await run(async f => {
         await f.define({a: 'number'});
