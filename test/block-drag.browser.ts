@@ -144,3 +144,74 @@ test('a drop copies the whole script even when undo puts the grabbed part back o
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
+
+const grabPaletteBlock = async (page: Page, mirror: boolean) => {
+    await page.locator(mirror ? '.tw-palette-mirror__menu .scratchCategoryId-looks' : '.scratchCategoryId-looks').click();
+    const path = page.locator(mirror ? '.tw-palette-mirror__list .blocklyDraggable > .blocklyPath' :
+        '#workspace .blocklyFlyout .blocklyDraggable > .blocklyPath').first();
+    const box = (await path.boundingBox())!;
+    await page.mouse.move(box.x + 12, box.y + box.height / 2);
+    await page.mouse.down();
+};
+
+for (const mirror of [false, true]) test(`drag from the ${mirror ? 'editor third panel' : 'code palette'} to another tab`, async () => {
+    const page = await browser.newPage({viewport: {width: 1400, height: 800}});
+    page.setDefaultTimeout(4000);
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+        await page.goto(server.url);
+        await page.evaluate(() => (globalThis as any).setupPalette());
+        await beside(page);
+        const mine = await scripts(page, 'Sprite');
+        if (mirror) {
+            await page.getByRole('button', {name: 'Palette menu'}).click();
+            await page.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+        }
+        await grabPaletteBlock(page, mirror);
+        await page.mouse.move(1150, 520, {steps: 16});
+        assert.equal(await ghosts(page).count(), 1);
+        await page.mouse.up();
+        await settle(page);
+        await page.waitForFunction(() => (globalThis as any).fixture.scriptsOf('Other').length === 2);
+        assert.deepEqual(await scripts(page, 'Sprite'), mine);
+        assert.equal((await scripts(page, 'Other')).filter(s => s.opcode === 'looks_show').length, 1);
+        assert.equal(await ghosts(page).count(), 0);
+        assert.deepEqual(await page.evaluate(() => (globalThis as any).fixture.errors), []);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
+for (const cancel of [false, true]) test(`${cancel ? 'cancel a drop' : 'drop'} on a background tab without a visible second workspace`, async () => {
+    const page = await browser.newPage({viewport: {width: 1400, height: 800}});
+    page.setDefaultTimeout(4000);
+    try {
+        await page.goto(server.url);
+        await page.evaluate(async () => {
+            await (globalThis as any).setupPalette();
+            const {vm} = (globalThis as any).fixture;
+            const tab = document.createElement('button');
+            tab.dataset.paletteDropTarget = vm.runtime.targets.find(target => target.getName() === 'Other').id;
+            tab.style.cssText = 'position:fixed;right:10px;top:5px;width:200px;height:40px';
+            document.body.append(tab);
+        });
+        const mine = await scripts(page, 'Sprite');
+        const theirs = await scripts(page, 'Other');
+        await grabPaletteBlock(page, false);
+        await page.mouse.move(1200, 320, {steps: 8});
+        await page.mouse.move(1280, 20, {steps: 4});
+        assert.equal(await page.locator('[data-palette-drop-hover]').count(), 1);
+        if (cancel) await page.keyboard.press('Escape');
+        await page.mouse.up();
+        await settle(page);
+        if (cancel) {
+            assert.deepEqual(await scripts(page, 'Other'), theirs);
+        } else {
+            await page.waitForFunction(() => (globalThis as any).fixture.scriptsOf('Other').length === 2);
+            const added = (await scripts(page, 'Other')).find(script => script.opcode === 'looks_show');
+            assert.ok(added && added.x > theirs[0].x);
+        }
+        assert.deepEqual(await scripts(page, 'Sprite'), mine);
+        assert.equal(await page.locator('[data-palette-drop-hover]').count(), 0);
+    } finally {await page.close();}
+});
