@@ -3,6 +3,7 @@ import {exportScript, importScriptWithReceipt, type BlockImportReceipt, type Tar
 import {uncull} from './culled-scripts.ts';
 
 type Destination = {element: HTMLElement; workspace; target: TargetPort};
+type TabDestination = {element: HTMLElement; target: TargetPort};
 type Point = {x: number; y: number};
 type StartDrag = (dragger) => void;
 const sources = new WeakMap<object, StartDrag>();
@@ -128,8 +129,25 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
         return {x: event.screenX - child.screenX - x, y: event.screenY - child.screenY - y};
     }
 
-    const current = (destination: Destination) => !disposed && destinations.has(destination) &&
+    const current = (destination: Destination | TabDestination) => !disposed &&
+        ('workspace' in destination ? destinations.has(destination) : destination.element.dataset.paletteDropTarget === destination.target.id) &&
         destination.element.isConnected && vm.runtime.getTargetById(destination.target.id) === destination.target;
+
+    function tabAt(event: MouseEvent, document: Document): TabDestination | undefined {
+        const hit = document.elementFromPoint(event.clientX, event.clientY);
+        const tab = hit?.closest<HTMLElement>('[data-palette-drop-target]');
+        const id = tab?.dataset.paletteDropTarget;
+        if (!id || hit.closest('.dv-default-tab-action')) return;
+        const target = vm.runtime.getTargetById(id);
+        if (target && target !== vm.editingTarget) return {element: tab, target};
+    }
+
+    // A background tab has no canvas. Find a free column once, when the pointer is released.
+    function positionOnTab(target: TargetPort): Point {
+        const x = Object.values(target.blocks._blocks).reduce((left, block) =>
+            block.topLevel && Number.isFinite(block.x) ? Math.max(left, block.x + 240) : left, 32);
+        return {x, y: 32};
+    }
 
     /** The view under the pointer, and where a script dropped there goes. */
     function dropAt(event: MouseEvent, document: Document) {
@@ -150,11 +168,15 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
         const down = gesture?.mostRecentEvent_;
         const block = dragger.draggingBlock_;
         const target = vm.editingTarget;
-        if (!destinations.size || !down?.type.startsWith('mouse') || !(down.buttons & 1) ||
-            gesture.flyout_ || block.isShadow() || !target?.blocks.getBlock(block.id)) return;
+        if ((!destinations.size && !gesture?.flyout_) || !down?.type.startsWith('mouse') || !(down.buttons & 1) ||
+            block.isShadow() || !target) return;
+        // A flyout (including the palette editor mirror) just created this block.
+        // Flush its CREATE before reading the VM and snapshot it before undo removes it.
+        const fromPalette = Boolean(gesture.flyout_);
+        blocks.Events.fireNow_();
+        if (!target.blocks.getBlock(block.id)) return;
         const source = workspace.getInjectionDiv().ownerDocument as Document;
         const stage = vm.runtime.getTargetForStage();
-        blocks.Events.fireNow_();
         const rootBlock = block.getRootBlock();
         const root = rootBlock.id;
         // A drop copies the whole script, so draw it before this drag takes a part out.
@@ -168,10 +190,18 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                 return () => { throw error; };
             }
         };
-        const whole = block === rootBlock ? undefined : readScript();
+        const whole = !fromPalette && block === rootBlock ? undefined : readScript();
 
+        let highlighted: HTMLElement | undefined;
+        const highlight = (tab?: HTMLElement) => {
+            if (tab === highlighted) return;
+            highlighted?.removeAttribute('data-palette-drop-hover');
+            highlighted = tab;
+            tab?.setAttribute('data-palette-drop-hover', '');
+        };
         const listeners = new AbortController();
         clearDrag = () => {
+            highlight();
             listeners.abort();
             ghost.hide();
             onDragDisposed.delete(dragger);
@@ -187,7 +217,9 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                 if (host && clientX >= 0 && clientY >= 0 && clientX < host.innerWidth && clientY < host.innerHeight) {
                     windowOffsets.set(host, {x: screenX - clientX - host.screenX, y: screenY - clientY - host.screenY});
                 }
-                const drop = dropAt(event, document);
+                const tab = fromPalette ? tabAt(event, document) : undefined;
+                highlight(tab?.element);
+                const drop = tab ? undefined : dropAt(event, document);
                 if (drop) ghost.show(drop.destination, drop.position);
                 else ghost.hide();
             }, capture);
@@ -205,7 +237,8 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                         vm.editingTarget !== target || vm.runtime.getTargetById(target.id) !== target ||
                         vm.runtime.getTargetForStage() !== stage) return;
 
-                const drop = dropAt(event, document);
+                const tab = fromPalette ? tabAt(event, document) : undefined;
+                const drop = tab ? {destination: tab, position: positionOnTab(tab.target)} : dropAt(event, document);
                 if (drop) {
                     const {destination, position} = drop;
                     event.preventDefault();
