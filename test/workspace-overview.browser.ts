@@ -130,6 +130,39 @@ test('hovering the minimap previews the view a click produces, and leaving hides
     await page.close();
 });
 
+test('the minimap hides while the pointer is off the code, without restyling its shapes', async () => {
+    const page = await open();
+    const map = page.locator('[data-workspace-minimap]');
+    const box = await map.boundingBox();
+    const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await page.evaluate(() => document.querySelector('.injectionDiv').parentElement.setAttribute('data-code-hover-surface', ''));
+    const state = () => page.evaluate(([x, y]) => {
+        const element = document.querySelector('[data-workspace-minimap]');
+        return {hit: element.contains(document.elementFromPoint(x, y)), clip: getComputedStyle(element).clipPath,
+            // A shape whose own value changes is styled anew, and there is one for each block.
+            shapes: [...new Set([...element.querySelectorAll('g > path')].map(path => getComputedStyle(path).visibility))]};
+    }, middle);
+    const leave = () => page.evaluate(() => {
+        const cover = document.createElement('div');
+        cover.id = 'outside';
+        cover.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:20px;z-index:9999';
+        document.body.append(cover);
+    }).then(() => page.mouse.move(5, 5));
+    await page.mouse.move(...middle);
+    await expect(map).toBeVisible();
+    assert.deepEqual(await state(), {hit: true, clip: 'none', shapes: ['visible']});
+    await leave();
+    await expect(map).toBeHidden();
+    assert.deepEqual(await state(), {hit: false, clip: 'inset(50%)', shapes: ['visible']});
+    // A guided tour keeps the minimap shown through its own style.
+    await map.evaluate((element: SVGElement) => {element.style.visibility = 'visible';});
+    await expect(map).toBeVisible();
+    assert.deepEqual(await state(), {hit: true, clip: 'none', shapes: ['visible']});
+    await map.evaluate((element: SVGElement) => {element.style.visibility = '';});
+    await expect(map).toBeHidden();
+    await page.close();
+});
+
 const chooseFromMenu = async (page, menu: string, choice: string, radio = false) => {
     const map = page.locator('[data-workspace-minimap]');
     const box = await map.boundingBox();

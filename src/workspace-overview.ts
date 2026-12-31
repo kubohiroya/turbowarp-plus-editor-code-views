@@ -94,6 +94,7 @@ export function attachWorkspaceOverview({workspace, ScratchBlocks, zoomHeight = 
     map.classList.add('tw-workspace-overview');
     map.setAttribute('aria-hidden', 'true');
     const shapes = element('g');
+    shapes.classList.add('tw-workspace-overview-shapes');
     const clip = element('svg');
     clip.setAttribute('overflow', 'hidden');
     const viewport = element('rect');
