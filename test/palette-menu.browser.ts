@@ -283,6 +283,78 @@ test('layout presets filter the code palette, including an empty Extensions pale
     } finally {await page.close();}
 });
 
+test('a category of the catalog stays open when adding an extension opens the project again', async () => {
+    const {page, errors} = await open();
+    try {
+        await page.evaluate(() => {
+            const app = (globalThis as any).palette;
+            const listeners = new Map<string, (info?: unknown) => void>();
+            const loaded = new Set<string>();
+            const stage = {id: 'stage', isStage: true, isOriginal: true, blocks: {_blocks: {}}};
+            const changed = {count: 0};
+            const vm = {
+                editingTarget: stage, on() {}, off() {},
+                extensionManager: {isExtensionLoaded: (id: string) => loaded.has(id)},
+                runtime: {targets: [stage] as unknown[], _blockInfo: [], emitProjectChanged() {changed.count++;},
+                    on: (event: string, listener: () => void) => listeners.set(event, listener), off() {}}
+            };
+            app.connect(vm);
+            const draw = () => app.host.workspace.updateToolbox('<xml>' + ['motion', ...loaded].map(id =>
+                `<category id="${id}" name="${id}" colour="#123456" secondaryColour="#222222"><block type="looks_show"/></category>`).join('') + '</xml>');
+            app.changed = changed;
+            // What the host does: the extensions load while the project has no targets, then the project is open.
+            app.reopen = (ids: string[], added: string[] = []) => {
+                vm.runtime.targets = [];
+                loaded.clear();
+                for (const id of ids) {
+                    loaded.add(id);
+                    listeners.get('EXTENSION_ADDED')!({id});
+                }
+                vm.runtime.targets = [stage];
+                listeners.get('PROJECT_LOADED')!();
+                draw();
+                if (added.length) app.suggest(vm, added);
+            };
+            app.addInPlace = (id: string) => {
+                loaded.add(id);
+                listeners.get('EXTENSION_ADDED')!({id});
+                draw();
+                app.suggest(vm, [id]);
+            };
+            draw();
+        });
+        const shown = () => page.evaluate(() => (globalThis as any).palette.host.workspace.getToolbox()
+            .categoryMenu_.categories_.map((category: any) => category.id_));
+        const run = (name: string, ...args: unknown[]) => page.evaluate(({name, args}) =>
+            (globalThis as any).palette[name](...args), {name, args});
+        const choose = async (name: string) => {
+            await page.getByRole('button', {name: 'Palette menu'}).click();
+            await page.getByRole('menuitem', {name: 'Switch the block palette'}).click();
+            await page.getByRole('menuitemradio', {name, exact: true}).click();
+        };
+        const available = page.locator('[data-catalog-add]');
+        await expect.poll(shown).toEqual(['motion']);
+        await choose('Text and documents');
+        await expect(available).toHaveAttribute('data-catalog-add', 'documents');
+        const changes = await page.evaluate(() => (globalThis as any).palette.changed.count);
+
+        await run('reopen', ['html'], ['html']);
+        await expect.poll(shown).toEqual(['html']);
+        await expect(available).toHaveAttribute('data-catalog-add', 'documents');
+        await run('addInPlace', 'markdown');
+        await expect.poll(shown).toEqual(['html', 'markdown']);
+        assert.equal(await page.evaluate(() => (globalThis as any).palette.changed.count), changes, 'the project is not changed');
+
+        // Another project opens with its own palette, whatever it loads, and adding to it later does not go back.
+        await run('reopen', ['html']);
+        await expect.poll(shown).toEqual(['motion']);
+        await run('addInPlace', 'camera');
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+        assert.deepEqual(await shown(), ['motion']);
+        assert.deepEqual(errors, []);
+    } finally {await page.close();}
+});
+
 // The stylesheets of the editor read this mark; asking the box with `:has()` would check every block of the workspace.
 test('the box of the code area says whether its palette is a row', async () => {
     const page = await browser.newPage({viewport: {width: 900, height: 600}});
