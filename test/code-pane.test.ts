@@ -100,12 +100,20 @@ test('the calls panel receives named script endpoints without mixing the same bl
     const data = readScriptRelationGraph([sender, receiver, {...receiver, id: 'clone', isOriginal: false}], undefined);
     assert.deepEqual(data.scriptRelations.map(relation => relation.kind), ['function', 'message']);
     assert.deepEqual(data.scripts.map(script => [script.targetId, script.scriptId, script.label]), [
-        ['sender', 'same', 'event_whenflagclicked'], ['sender', 'definition', 'jump'], ['receiver', 'same', 'go']
+        ['sender', 'same', 'jump'], ['sender', 'definition', 'jump'], ['receiver', 'same', 'go']
     ]);
     assert.equal(data.scripts[0].targetName, 'Sender');
     assert.equal(data.scripts[0].x, 12);
     assert.equal(data.scripts[0].y, 34);
     assert.equal(JSON.stringify([sender.blocks, receiver.blocks]), before);
+});
+
+test('a script whose blocks cannot be spelled is never titled by an opcode in the calls panel', () => {
+    const call = (id: string, value?: string) => ({id, opcode: 'kubohiroyanamedfunctions_callFunctionFromMenu', topLevel: true,
+        fields: value === undefined ? {} : {FUNCTION: {value}}});
+    const blocks = {call: call('call', `${'1'.repeat(32)}:jump`), empty: call('empty')};
+    const {scripts} = readScriptRelationGraph([{id: 'sprite', isOriginal: true, blocks: {_blocks: blocks}}], undefined);
+    assert.deepEqual(scripts.map(script => [script.scriptId, script.label]), [['call', 'jump'], ['empty', 'Script']]);
 });
 
 test('following an arrow preserves normal mode and updates an existing one-script pane across restores', () => {
