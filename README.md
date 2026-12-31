@@ -164,7 +164,7 @@ In the Z layout, the script bodies and the entry to editing are shown first. A b
 
 The free layout and code previews can shrink to 2%. Use the normal zoom buttons or the wheel; reset returns to the earlier initial zoom. The minimum zoom is changed only while a code view is connected, and Blockly's defaults for other uses are not changed.
 
-Only the destinations needed for the relation being selected, hovered or dragged are drawn short. `readScriptRelationGraph(targets, ScratchBlocks)`, which feeds the call-relations diagram, returns the same relation data plus the hat text, target name and position of each destination script. The direction of the diagram is operated at the bottom of the left-edge column of the call-relations panel.
+Only the destinations needed for the relation being selected, hovered or dragged are drawn short. `readScriptRelationGraph(targets, ScratchBlocks)`, which feeds the call-relations diagram, returns the same relation data plus the text of the top block, target name and position of each related script. A script without a hat is also titled by the text of its top block, and a block that cannot be loaded by its function or message name, never by an opcode. The direction of the diagram is operated at the bottom of the left-edge column of the call-relations panel.
 
 To roll back, return the pinned code-views and workbench dependencies to the version before the change and rebuild. The added `relationVisibility` is an optional workspace setting, and does not change the project's code, coordinates or edit history.
 

@@ -104,7 +104,7 @@ export interface ScriptRelationResolver {
 type Definition = {endpoint: ScriptEndpoint; scope: 'global' | 'sprite'; id?: string};
 
 /** Splits what a call names. A function with a unique id is named as `id:name`; any other text is a name. */
-function readFunctionKey(text: string): {id?: string; name: string} {
+export function readFunctionKey(text: string): {id?: string; name: string} {
     const found = /^([0-9a-f]{32}):(.*)$/su.exec(text);
     return found ? {id: found[1], name: found[2]} : {name: text};
 }

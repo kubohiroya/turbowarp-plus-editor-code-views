@@ -1,7 +1,7 @@
 import {getCodeSession} from './workspace.ts';
 import type {AttachPreviewMinimap, AttachWorkspaceNavigation} from './workspace.ts';
 import {getDockedScriptLayout, setDockedRelationVisibility, type ScriptView} from './script-layout-view.ts';
-import {readScriptRelations, type RelationTarget} from './script-relations.ts';
+import {readFunctionKey, readScriptRelations, type RelationTarget} from './script-relations.ts';
 import type {ScriptRelationVisibility} from './script-arrows.ts';
 import {getPalettePaneChoice} from './palette-pane-choice.ts';
 
@@ -378,67 +378,106 @@ function drawHat(ScratchBlocks, xml: string): SVGSVGElement | undefined {
 }
 
 /**
- * Read the scripts of a target that start with a hat, such as “when green flag clicked”, leaving out `skip`
- * (its function definitions). A script is a hat script when its top block has nothing to attach above it or
- * to plug it into; its label is how ScratchBlocks spells that block.
+ * Spell the top blocks `wanted` picks, as ScratchBlocks shows them. `hatXml` is given only for a hat: a top
+ * block with nothing to attach above it or to plug it into. A block that cannot be made is left out.
  */
-export function readHatScripts(target, ScratchBlocks, skip: ReadonlySet<string> = new Set()): HatScript[] {
+function spellTopBlocks(target, ScratchBlocks, wanted: (id: string) => boolean) {
     const blocks = target.blocks._blocks as Record<string, {id: string; topLevel?: boolean; shadow?: boolean; x?: number; y?: number}>;
-    const tops = Object.values(blocks).filter(block => block.topLevel && !block.shadow && !skip.has(block.id));
+    const tops = Object.values(blocks).filter(block => block.topLevel && !block.shadow && wanted(block.id));
     if (!tops.length || !ScratchBlocks?.Workspace) return [];
     const flag = /^ja(?:-|$)/i.test(ScratchBlocks.ScratchMsgs?.currentLocale_ ?? '') ? '緑の旗' : 'green flag';
     const workspace = new ScratchBlocks.Workspace();
     ScratchBlocks.Events.disable();
     try {
-        const hats: HatScript[] = [];
+        const spelled: {id: string; label: string; x: number; y: number; hatXml?: string}[] = [];
         for (const top of tops) {
             try {
                 const dom = ScratchBlocks.Xml.textToDom(`<xml>${target.blocks.blockToXML(top.id, {})}</xml>`).firstElementChild;
-                // Only the hat itself is spelled and drawn; the rest of the script is not needed.
+                // Only the top block itself is spelled and drawn; the rest of the script is not needed.
                 for (const child of [...dom.children]) if (child.tagName.toLowerCase() === 'next') child.remove();
                 const hatXml = ScratchBlocks.Xml.domToText(dom);
                 const block = ScratchBlocks.Xml.domToBlock(dom, workspace);
-                // The green flag is an image whose text is its alt, “flag”; read it as the flag's name.
-                for (const field of block.inputList.flatMap(input => input.fieldRow)) {
-                    if (field instanceof ScratchBlocks.FieldImage && /green-flag/.test(field.src_ ?? '')) field.text_ = flag;
+                // Blockly makes a block without a definition as an empty one, spelled “???”.
+                if (!block.inputList.length) throw new Error(`${block.type} has no definition`);
+                const hat = !block.previousConnection && !block.outputConnection;
+                // The blocks inside a loose C block are the rest of its script too.
+                if (!hat) {
+                    for (const input of [...block.inputList]) {
+                        if (input.type === ScratchBlocks.NEXT_STATEMENT) block.removeInput(input.name);
+                    }
                 }
-                if (!block.previousConnection && !block.outputConnection) {
-                    hats.push({id: top.id, label: block.toString().replace(/\s+/g, ' ').trim(), x: top.x ?? 0, y: top.y ?? 0,
-                        thumbnail: drawHat(ScratchBlocks, hatXml)});
+                for (const field of block.getDescendants().flatMap(entry => entry.inputList).flatMap(input => input.fieldRow)) {
+                    if (field instanceof ScratchBlocks.FieldImage) {
+                        // The green flag is an image whose text is its alt, “flag”; read it as the flag's name.
+                        if (/green-flag/.test(field.src_ ?? '')) field.text_ = flag;
+                        // The arrow of a loop has “*” as its alt, which says nothing.
+                        else if (field.text_ === '*') field.text_ = '';
+                    }
+                    // A function menu lists the functions of the edited sprite; in another one it shows its raw `id:name`.
+                    if (field instanceof ScratchBlocks.FieldDropdown) field.text_ = readFunctionKey(String(field.text_ ?? '')).name;
                 }
+                spelled.push({id: top.id, label: block.toString().replace(/\s+/g, ' ').trim(), x: top.x ?? 0, y: top.y ?? 0,
+                    ...(hat ? {hatXml} : {})});
             } catch {
                 // A block whose definition is not loaded, such as one of a missing extension, is left out.
             }
             workspace.clear();
         }
-        return hats;
+        return spelled;
     } finally {
         ScratchBlocks.Events.enable();
         workspace.dispose();
     }
 }
 
-/** Supply the calls panel with the same relations and native hat labels as the code workspace. */
+/**
+ * Read the scripts of a target that start with a hat, such as “when green flag clicked”, leaving out `skip`
+ * (its function definitions). A script is a hat script when its top block has nothing to attach above it or
+ * to plug it into; its label is how ScratchBlocks spells that block.
+ */
+export function readHatScripts(target, ScratchBlocks, skip: ReadonlySet<string> = new Set()): HatScript[] {
+    return spellTopBlocks(target, ScratchBlocks, id => !skip.has(id)).flatMap(({hatXml, ...script}) => {
+        if (hatXml === undefined) return [];
+        try {
+            return [{...script, thumbnail: drawHat(ScratchBlocks, hatXml)}];
+        } catch {
+            return [];
+        }
+    });
+}
+
+/**
+ * Supply the calls panel with the same relations and native block labels as the code workspace. A script is
+ * titled by its top block, hat or not. One that cannot be spelled, such as a block of an extension that is
+ * not loaded, is titled by what it defines, receives, calls or sends; never by its opcode.
+ */
 export function readScriptRelationGraph(targets: readonly RelationTarget[], ScratchBlocks) {
     const scriptRelations = readScriptRelations(targets);
-    const used = new Map<string, Set<string>>();
+    /** By target and script: what its relations name, those of the top block itself first. */
+    const used = new Map<string, Map<string, string[]>>();
     for (const relation of scriptRelations) {
         for (const endpoint of [relation.source, relation.destination]) {
             if (!endpoint) continue;
-            if (!used.has(endpoint.targetId)) used.set(endpoint.targetId, new Set());
-            used.get(endpoint.targetId).add(endpoint.scriptId);
+            if (!used.has(endpoint.targetId)) used.set(endpoint.targetId, new Map());
+            const scripts = used.get(endpoint.targetId);
+            if (!scripts.has(endpoint.scriptId)) scripts.set(endpoint.scriptId, []);
+            if (!relation.label) continue;
+            if (endpoint.blockId === endpoint.scriptId) scripts.get(endpoint.scriptId).unshift(relation.label);
+            else scripts.get(endpoint.scriptId).push(relation.label);
         }
     }
+    const untitled = /^ja(?:-|$)/i.test(ScratchBlocks?.ScratchMsgs?.currentLocale_ ?? '') ? 'スクリプト' : 'Script';
     const scripts: {targetId: string; scriptId: string; label: string; targetName?: string; isStage?: boolean; x?: number; y?: number}[] = [];
     for (const target of targets) {
-        if (target.isOriginal === false || !used.has(target.id)) continue;
-        const hats = new Map(readHatScripts(target, ScratchBlocks).map(hat => [hat.id, hat]));
-        for (const scriptId of used.get(target.id)) {
+        const named = used.get(target.id);
+        if (target.isOriginal === false || !named) continue;
+        const spelled = new Map(spellTopBlocks(target, ScratchBlocks, id => named.has(id)).map(({id, label}) => [id, label]));
+        for (const [scriptId, names] of named) {
             const block = target.blocks._blocks[scriptId];
             if (!block) continue;
             const prototype = target.blocks._blocks[block.inputs?.custom_block?.block ?? ''];
-            const label = hats.get(scriptId)?.label ?? String(prototype?.mutation?.proccode ??
-                block.fields?.BROADCAST_OPTION?.value ?? block.opcode);
+            const label = spelled.get(scriptId) || String(prototype?.mutation?.proccode ??
+                block.fields?.BROADCAST_OPTION?.value ?? names[0] ?? untitled);
             scripts.push({targetId: target.id, scriptId, label, targetName: target.getName?.(),
                 isStage: Boolean(target.isStage), x: block.x ?? 0, y: block.y ?? 0});
         }
