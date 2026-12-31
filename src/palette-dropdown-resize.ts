@@ -3,6 +3,8 @@ type Size = {width: number; height: number};
 type Bounds = Size & {left: number; top: number};
 type Drag = {pointerId: number; x: number; y: number; start: Size; size: Size; previousLeft: number | undefined};
 
+export const defaultDropdownSize = {width: 280, height: 400};
+
 const handleSize = 18;
 const storageKey = (id: string) => `tw-plus-palette-size:${id}`;
 
