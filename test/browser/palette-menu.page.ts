@@ -12,13 +12,17 @@ declare const Blockly: any;
     const palette = createHorizontalBlockPalette({
         getScratchBlocks: () => Blockly,
         openExtensionLibrary() {},
+        catalogGroups: async () => [
+            {id: 'documents', title: 'Text and documents', titleJa: 'テキストと文書', palette: true, extensions: ['html', 'markdown']},
+            {id: 'camera', title: 'Camera', titleJa: 'カメラ', palette: true, extensions: ['camera']}
+        ],
         styles: {horizontal: 'horizontal', panel: 'panel', scrollbar: 'scrollbar'}, showPaletteMenu
     });
     palette.installHorizontalBlockPalette(Blockly);
     palette.setHorizontalBlockPalette(horizontal);
     const host = await EditorRuntime.start(document.getElementById('workspace'), {locale: 'en'});
     (globalThis as any).palette = {
-        host, connect: palette.connectPaletteVisibility, setHorizontal: palette.setHorizontalBlockPalette,
+        host, connect: palette.connectPaletteVisibility, suggest: palette.suggestPaletteReplacements, setHorizontal: palette.setHorizontalBlockPalette,
         originalSetVisible: Blockly.WorkspaceSvg.prototype.setVisible
     };
 };

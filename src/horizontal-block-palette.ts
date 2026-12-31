@@ -100,6 +100,13 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     let settingsRead: Promise<void> = Promise.resolve();
     /** The layout that was shown when a project being opened loaded an extension, by extension ID. */
     const shownAtLoad = new Map<string, string | undefined>();
+    /** The extensions loaded while a project is being opened, until it is open. */
+    let loadedWithProject = new Set<string>();
+    /**
+     * The categories browsed when a project was opened over the one shown, and the extensions it loaded. Adding an
+     * extension opens the project again, and only the notice that follows tells that apart from opening another one.
+     */
+    let browsedBefore: {panes: ReadonlyMap<string, string>; extensions: ReadonlySet<string>} | undefined;
     /** Each draws a palette again, unless it was given a toolbox after the given count. */
     const paletteRefreshers = new Set<(after?: number) => void>();
     // The layouts of a palette without a project to keep them in.
@@ -136,8 +143,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
     /** Keeps a change to the layout the palette shows, such as one made by reordering or pinning in the palette. */
     const changeActiveLayout = (layout: PaletteLayout) => {
         const saved = currentLayouts();
-        // The default palette follows the editor's source panel and is not edited from the palette.
-        if (!saved || saved.layouts.find(item => item.id === layout.id)?.builtin) return;
+        // The default palettes and the catalog's categories follow what is loaded and are not edited from the palette.
+        if (!saved || layout.builtin || saved.layouts.find(item => item.id === layout.id)?.builtin) return;
         setLayouts({...saved, layouts: saved.layouts.map(item => item.id === layout.id ? layout : item)});
         paletteVM?.runtime.emitProjectChanged();
         refreshPalettes();
@@ -188,6 +195,11 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const vm = paletteVM;
         const store = paletteStore;
         if (!vm || vm !== owner || !store || !enabled.length) return;
+        if (browsedBefore && enabled.some(id => browsedBefore!.extensions.has(id))) {
+            for (const [key, id] of browsedBefore.panes) browsing.set(key, id);
+            refreshPalettes();
+        }
+        browsedBefore = undefined;
         // Let the library or palette settings close before presenting a modal over the active workspace.
         setTimeout(async () => {
             // Adding an extension can open the project again, which brings back the settings saved before it was added.
@@ -243,6 +255,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const removeExtensionGroups = installExtensionPaletteGroups(vm.runtime ?? {});
         paletteVM = vm;
         paletteStore = store;
+        browsedBefore = undefined;
+        loadedWithProject = new Set();
         catalogCategories = [];
         if (catalogGroups) catalogGroups().then(groups => {
             if (paletteStore !== store) return;
@@ -266,6 +280,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         // A project opens with its own settings, or with every target at its default.
         const loaded = () => {
             replacementDialog?.close();
+            browsedBefore = {panes: new Map(browsing), extensions: loadedWithProject};
+            loadedWithProject = new Set();
             browsing.clear();
             register();
             store.reset();
@@ -294,6 +310,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 // A project being opened has no targets yet. Its saved layouts say which extensions they show, and
                 // reporting a change would look like another project had been opened over it.
                 shownAtLoad.set(info.id, shownLayouts()?.active);
+                loadedWithProject.add(info.id);
             }
         };
         const targetById = (id: string): PaletteTarget | undefined =>
@@ -803,6 +820,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 });
             }
             const key = pane(inCodeArea());
+            // A palette chosen since the project was opened stays.
+            browsedBefore = undefined;
             if (selected?.extensionIds) {
                 browsing.set(key, selected.id);
                 if (explicit) return refreshPalettes();
