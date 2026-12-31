@@ -282,3 +282,22 @@ test('layout presets filter the code palette, including an empty Extensions pale
         assert.deepEqual(errors, []);
     } finally {await page.close();}
 });
+
+// The stylesheets of the editor read this mark; asking the box with `:has()` would check every block of the workspace.
+test('the box of the code area says whether its palette is a row', async () => {
+    const page = await browser.newPage({viewport: {width: 900, height: 600}});
+    await page.goto(server.url);
+    await page.evaluate(() => {
+        document.body.className = 'gui_blocks-wrapper_x';
+        return (globalThis as any).setup(true, true);
+    });
+    const body = page.locator('body');
+    await expect(body).toHaveAttribute('data-plus-horizontal-palette', '');
+    await page.evaluate(() => (globalThis as any).palette.setHorizontal(false));
+    await expect(body).not.toHaveAttribute('data-plus-horizontal-palette');
+    await page.evaluate(() => (globalThis as any).palette.setHorizontal(true));
+    await expect(body).toHaveAttribute('data-plus-horizontal-palette', '');
+    await page.evaluate(() => (globalThis as any).palette.host.workspace.dispose());
+    await expect(body).not.toHaveAttribute('data-plus-horizontal-palette');
+    await page.close();
+});
