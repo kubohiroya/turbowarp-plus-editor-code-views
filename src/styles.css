@@ -1110,11 +1110,24 @@
 /* Script layout and script views. */
 
 [data-code-hover-surface]:not(:hover) :is(
-    .blocklyZoom, [data-workspace-minimap], [data-dockview-costume-thumbnail],
+    .blocklyZoom, [data-dockview-costume-thumbnail],
     [data-code-hover-thumbnail], [data-code-watermark]
 ) {
     visibility: hidden;
     pointer-events: none;
+}
+
+/* The minimap holds one shape for each block. `visibility` is inherited, so hiding the minimap by it alone makes the
+   browser restyle thousands of shapes whenever the pointer crosses the edge of the code. Keep the shapes' own value
+   and clip the minimap, which hides them and lets clicks through. A `visibility` in the minimap's own style, as a
+   guided tour sets to keep the minimap shown, still wins. The shapes need a class of their own here: after `:hover`,
+   a selector such as `> *` or `> g` would restyle the whole editor. */
+[data-code-hover-surface]:not(:hover) [data-workspace-minimap]:not([style*="visibility"]) {
+    visibility: hidden;
+    clip-path: inset(50%);
+}
+[data-code-hover-surface]:not(:hover) [data-workspace-minimap]:not([style*="visibility"]) > .tw-workspace-overview-shapes {
+    visibility: visible;
 }
 
 /* A function editor shows its palette only while the pointer is over it, or while typing in its search. */
