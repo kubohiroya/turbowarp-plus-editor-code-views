@@ -6,6 +6,7 @@ import {installProcedureEditor} from '@kubohiroya/turbowarp-plus-editor-code-vie
 import {createCodeExtensionPalette, createFieldActionDialog} from '@kubohiroya/turbowarp-plus-editor-code-views/code-extensions';
 import {encodeEdit, fitScriptInWorkspace} from '@kubohiroya/turbowarp-plus-editor-code-views';
 import {installScopedVariableReferences} from '@kubohiroya/turbowarp-plus-editor-code-views/variable-references';
+import {installLabelLineBreaks} from '@kubohiroya/turbowarp-plus-editor-code-views/label-line-breaks';
 import {TargetCombobox} from '@kubohiroya/turbowarp-plus-editor-code-views/target-combobox';
 import type {ConversionNote} from './conversion-notes.ts';
 import {attachScriptView} from '@kubohiroya/turbowarp-plus-editor-code-views/script-layout';
@@ -39,6 +40,7 @@ export function startCodePopout({ScratchBlocks, PopupLayout, attachWorkspaceNavi
         </category>
         <category name="My Blocks" colour="#ff6680" secondaryColour="#ff4d6a" custom="PROCEDURE"></category>${extensions}</xml>`;
 
+    installLabelLineBreaks(ScratchBlocks);
     const workspace = ScratchBlocks.inject(mount, {
         media: 'static/blocks-media/default/', toolbox: toolbox(false), scrollbars: true, comments: true, zoom: {controls: true}
     });
