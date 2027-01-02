@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-code-views",
-  "version": "0.52.15",
+  "version": "0.52.16",
   "description": "Code views for TurboWarp Plus Editor: code in tabs and windows, the detached block palette, script layout and block field editing",
   "type": "module",
   "license": "MPL-2.0",
@@ -183,20 +183,18 @@
   },
   "dependencies": {
     "@kubohiroya/turbowarp-plus-editor-project-model": "^0.4.8",
-    "@kubohiroya/turbowarp-plus-editor-script-transfer": "^0.4.11",
-    "@kubohiroya/turbowarp-plus-editor-sprite-panes": "^0.19.15",
+    "@kubohiroya/turbowarp-plus-editor-script-transfer": "^0.4.12",
+    "@kubohiroya/turbowarp-plus-editor-sprite-panes": "^0.19.16",
     "dockview": "8.11.1",
     "matter-js": "0.20.0",
     "svg-path-properties": "2.2.1"
   },
   "peerDependencies": {
-    "@kubohiroya/turbowarp-extension-security-dialog": "^0.17.0",
     "@kubohiroya/turbowarp-plus-editor-windows": ">=0.3.17 <0.4.0",
     "react": ">=16.14",
     "react-dom": ">=16.14"
   },
   "devDependencies": {
-    "@kubohiroya/turbowarp-extension-security-dialog": "^0.17.0",
     "@kubohiroya/turbowarp-plus-editor-test-runtime": "0.3.7",
     "@kubohiroya/turbowarp-plus-editor-windows": "^0.3.17",
     "@playwright/test": "1.65.1",

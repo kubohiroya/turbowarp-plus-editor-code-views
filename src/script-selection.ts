@@ -2,7 +2,8 @@ import {isMacPlatform} from '@kubohiroya/turbowarp-plus-editor-windows/platform'
 export {isMacPlatform};
 
 // SPDX-License-Identifier: MPL-2.0
-import {layoutAction} from './layout-action.ts';
+import {layoutAction, layoutReport} from './layout-action.ts';
+import {importedIds} from './palette-imports.js';
 /**
  * Select several scripts in the free layout and move or delete them together.
  *
@@ -45,7 +46,7 @@ const installed = new WeakSet<object>();
 const wholeScriptDrags = new WeakSet<object>();
 export const markWholeScriptDrag = (gesture: object) => {wholeScriptDrags.add(gesture);};
 /** The attachment that receives drags and context menus of a workspace's blocks. */
-const owners = new WeakMap<object, ReturnType<typeof createSelection>>();
+const owners = new WeakMap<object, ReturnType<typeof createSelection> & {release(): void}>();
 export const selectedScriptIds = (workspace: object) => owners.get(workspace)?.ids ?? [];
 
 /** The workspace whose selection the keyboard acts on: the one last pressed in. */
@@ -110,6 +111,40 @@ interface SelectionVM {
     shareBlocksToTarget?(blocks: unknown, targetId: string, fromTargetId?: string): Promise<unknown>;
 }
 
+type Share = NonNullable<SelectionVM['shareBlocksToTarget']>;
+type ObserveShare = (...args: Parameters<Share>) => ((result: ReturnType<Share>) => void) | undefined;
+const shares = new WeakMap<SelectionVM, {callbacks: Set<ObserveShare>; restore(): void}>();
+
+/** One VM can serve multiple workspaces, which can close in either order. */
+function observeShares(vm: SelectionVM, observe: ObserveShare) {
+    const original = vm.shareBlocksToTarget;
+    if (!original) return;
+    let entry = shares.get(vm);
+    if (!entry) {
+        const callbacks = new Set<ObserveShare>();
+        const before = Object.getOwnPropertyDescriptor(vm, 'shareBlocksToTarget');
+        const wrapper: Share = function (this: SelectionVM, ...args) {
+            const pending = Array.from(callbacks, listener => listener(...args));
+            const result = original.apply(this, args);
+            for (const notify of pending) notify?.(result);
+            return result;
+        };
+        vm.shareBlocksToTarget = wrapper;
+        entry = {callbacks, restore() {
+            if (vm.shareBlocksToTarget !== wrapper) return;
+            if (before) Object.defineProperty(vm, 'shareBlocksToTarget', before);
+            else delete vm.shareBlocksToTarget;
+        }};
+        shares.set(vm, entry);
+    }
+    entry.callbacks.add(observe);
+    return () => {
+        if (!entry.callbacks.delete(observe) || entry.callbacks.size) return;
+        shares.delete(vm);
+        entry.restore();
+    };
+}
+
 /** Copies of a script's blocks, its top block first. Comments stay behind, as in a single-script drop. */
 export function copyScript(blocks: Record<string, VMBlock>, topId: string): VMBlock[] {
     const copies: VMBlock[] = [];
@@ -171,10 +206,12 @@ export function observeGroupCopy(vm: SelectionVM, targetId: string, ids: string[
         JSON.stringify(copyScript(t.blocks._blocks, id).map(block => block.opcode));
     if (ids.some(id => !original.includes(id))) return;
     const expected = ids.map(id => signature(source, id)).sort();
-    return () => {
+    return (result?: unknown) => {
         if (vm.editingTarget !== source || vm.runtime?.getTargetById(targetId) !== target ||
             original.some(id => !source.blocks._blocks[id]?.topLevel)) return;
-        const added = roots(target).filter(b => !previous.has(b.id)).map(b => signature(target, b.id)).sort();
+        const created = importedIds(result, () => roots(target).map(block => block.id));
+        const added = created.filter(id => !previous.has(id) && target.blocks._blocks[id]?.topLevel)
+            .map(id => signature(target, id)).sort();
         if (added.length === ids.length && added.every((value, i) => value === expected[i])) {
             return [target.getName!(), ...ids];
         }
@@ -379,8 +416,8 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         const targets = deletable();
         if (!targets.length || readOnly()) return;
         const before = orphanCalls(workspace);
-        const token = injection.getAttribute('data-tw-layout-practice');
-        const ids = token?.startsWith('delete-') || token?.startsWith('deleteBlocked-') ?
+        const report = layoutReport(injection, 'delete', 'deleteBlocked');
+        const ids = report ?
             targets.map(block => block.id) : null;
         blocks.hideChaff?.();
         blocks.Events.setGroup(true);
@@ -391,7 +428,7 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         }
         set([]);
         rollBackOrphans(before, action => {
-            if (ids && injection.getAttribute('data-tw-layout-practice') === token) layoutAction(injection, action, ids);
+            if (ids && !abort.signal.aborted) report?.(action, ids);
         });
     }
 
@@ -473,14 +510,15 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
         const target = event.target as HTMLElement | null;
         if (target?.closest?.('.blocklyContextMenu, dialog, input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
         if (event.key === 'Escape') {
-            const ids = injection.getAttribute('data-tw-layout-practice') === 'escape' ? [...selected] : null;
+            const report = layoutReport(injection, 'escape');
+            const ids = report ? [...selected] : null;
             if (ids) {
                 // An explicit selection exercise owns this key, after flight return.
                 event.preventDefault();
                 event.stopImmediatePropagation();
             }
             clear();
-            if (ids) layoutAction(injection, 'escape', ids);
+            if (ids) report?.('escape', ids);
             return;
         }
         if ((event.key !== 'Delete' && event.key !== 'Backspace') || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -546,7 +584,8 @@ function createSelection({workspace, blocks, onError, getLocale, vm}: {workspace
                 for (const {block} of moving) block.moveBy(offset.x, offset.y);
                 if (wholeScript && !dragger.wasOutside_ && (offset.x || offset.y)) {
                     const ids = [dragger.draggingBlock_.id, ...moving.map(({block}) => block.id)];
-                    return () => layoutAction(injection, 'move', ids);
+                    const report = layoutReport(injection, 'move');
+                    return () => report?.('move', ids);
                 }
             }
         },
@@ -582,42 +621,45 @@ export function attachScriptSelection({workspace, ScratchBlocks: blocks, vm, onE
     vm?: SelectionVM;
 }) {
     installHooks(blocks);
-    owners.get(workspace)?.dispose();
+    owners.get(workspace)?.release();
     const selection = createSelection({workspace, blocks, onError, getLocale, vm});
-    owners.set(workspace, selection);
     const clearOnLoad = () => selection.clear();
     vm?.on('workspaceUpdate', clearOnLoad);
     // The GUI copies a script dropped on the sprite list with the source target as the third
     // argument; add the rest of the selection to that copy.
-    const share = vm?.shareBlocksToTarget;
-    const hadOwnShare = Boolean(vm) && Object.prototype.hasOwnProperty.call(vm, 'shareBlocksToTarget');
-    const sharing = share && function (this: SelectionVM, payload: unknown, targetId: string, fromTargetId?: string) {
+    const stopObserving = vm && observeShares(vm, (payload, targetId, fromTargetId) => {
         const pane: HTMLElement = workspace.getInjectionDiv();
-        const token = pane.getAttribute('data-tw-layout-practice');
+        const report = layoutReport(pane, 'copy');
         let copied: ReturnType<typeof observeGroupCopy>;
         if (fromTargetId && fromTargetId !== targetId) {
             const drop = selection.takeOutsideDrop();
             try {
                 if (drop?.source === fromTargetId && addCompanions(payload, drop) &&
-                    token?.startsWith('copy-') && this.editingTarget?.id === fromTargetId) {
-                    copied = observeGroupCopy(this, targetId, [drop.dragged, ...drop.scripts.map(script => script[0].id)]);
+                    report && vm.editingTarget?.id === fromTargetId) {
+                    copied = observeGroupCopy(vm, targetId, [drop.dragged, ...drop.scripts.map(script => script[0].id)]);
                 }
             } catch (error) {
                 onError(error);
             }
         }
-        const result = share.call(this, payload, targetId, fromTargetId);
-        if (copied) {
-            const verify = copied;
-            result.then(() => {
-                if (pane.getAttribute('data-tw-layout-practice') !== token) return;
-                const ids = verify();
-                if (ids) layoutAction(pane, 'copy', ids);
+        if (!copied) return;
+        const verify = copied;
+        return result => {
+            result.then(receipt => {
+                if (owners.get(workspace) !== selection) return;
+                const ids = verify(receipt);
+                if (ids) report?.('copy', ids);
             }).catch(onError);
-        }
-        return result;
+        };
+    });
+    const dispose = () => {
+        if (owners.get(workspace) !== selection) return;
+        owners.delete(workspace);
+        vm?.removeListener('workspaceUpdate', clearOnLoad);
+        stopObserving?.();
+        selection.dispose();
     };
-    if (sharing) vm.shareBlocksToTarget = sharing;
+    owners.set(workspace, Object.assign(selection, {release: dispose}));
     return {
         /** The ids of the selected scripts' top blocks. */
         get selected() {
@@ -630,15 +672,6 @@ export function attachScriptSelection({workspace, ScratchBlocks: blocks, vm, onE
         },
         clear: selection.clear,
         deleteSelected: selection.deleteSelected,
-        dispose() {
-            vm?.removeListener('workspaceUpdate', clearOnLoad);
-            if (sharing && vm.shareBlocksToTarget === sharing) {
-                if (hadOwnShare) vm.shareBlocksToTarget = share;
-                else delete vm.shareBlocksToTarget;
-            }
-            if (owners.get(workspace) !== selection) return;
-            owners.delete(workspace);
-            selection.dispose();
-        }
+        dispose
     };
 }

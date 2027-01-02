@@ -252,7 +252,12 @@ export function attachBlockDrag({vm, workspace, ScratchBlocks: blocks, onError, 
                             canCommit: () => current(destination) && vm.runtime.getTargetForStage() === stage,
                             beforeCommit: () => { record = prepareImport(destination.target); },
                             onCommitted: receipt => record(receipt)
-                        }).catch(onError);
+                        }).catch(error => {
+                            if (!disposed && error?.name === 'BlockImportError' && typeof error.recovery === 'function') {
+                                source.defaultView?.alert(error.recovery(blocks.ScratchMsgs?.currentLocale_));
+                            }
+                            onError(error);
+                        });
                     } catch (error) {
                         onError(error);
                     }

@@ -9,6 +9,8 @@
  * sprite list. Pasting and backpack drops pass no source and are left alone.
  */
 
+import {importedIds} from './palette-imports.js';
+
 interface SharedBlock {
     id: string;
     parent?: string | null;
@@ -257,17 +259,19 @@ export function attachSpriteCopyNotice({vm, document, locale, timeout = 10000,
         const owners = [...new Set([target, stage].filter(Boolean))];
         const variablesBefore = new Map(owners.map(owner => [owner, new Set(Object.keys(owner.variables))]));
         const result = original.call(this, blocks, targetId, fromTargetId);
-        Promise.resolve(result).then(() => {
+        Promise.resolve(result).then(receipt => {
             if (disposed || vm.runtime.getTargetById(target.id) !== target) return;
-            const created = Object.keys(target.blocks._blocks).filter(id => !blocksBefore.has(id));
+            const created = importedIds(receipt, () => Object.keys(target.blocks._blocks))
+                .filter(id => !blocksBefore.has(id) && Object.hasOwn(target.blocks._blocks, id));
             const createdSet = new Set(created);
             const roots = created.filter(id => {
                 const block = target.blocks._blocks[id];
                 return block.topLevel || !block.parent || !createdSet.has(block.parent);
             });
             if (!roots.length) return;
-            const variables = owners.flatMap(owner => Object.keys(owner.variables)
-                .filter(id => !variablesBefore.get(owner).has(id)).map(id => ({owner, id})));
+            // Receipts only identify blocks. Do not remove concurrent edits to variables on undo.
+            const variables = receipt === undefined ? owners.flatMap(owner => Object.keys(owner.variables)
+                .filter(id => !variablesBefore.get(owner).has(id)).map(id => ({owner, id}))) : [];
             show({target, roots, variables});
         }, () => {});
         return result;

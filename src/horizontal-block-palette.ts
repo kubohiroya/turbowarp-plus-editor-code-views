@@ -11,6 +11,7 @@ import {connectDetachedBlockPalette, editBlockPalette, mountBlockPalette as moun
 import {attachPaletteMenuButton, createPaletteOrder, createPaletteVisibilityStore, extensionPaletteCatalog, groupOfOpcode,
     installExtensionPaletteGroups, paletteGroupLineage, paletteReplacementGroups, paletteScreenStateKey, splitExtensionCategories,
     standardGroups} from './palette-category-visibility.js';
+import {observePaletteImports, type ImportedBlock, type ImportPort} from './palette-imports.js';
 import type {PaletteCategoryInfo, PaletteTarget, PaletteVisibilityStore} from './palette-category-visibility.js';
 import {openPaletteReplacementDialog} from './palette-visibility-dialog.js';
 import type {PaletteSourceGroup} from './block-palette-editor.js';
@@ -65,13 +66,8 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         for (const setMode of palettes) setMode(horizontal);
     };
 
-    type ImportedBlock = {opcode?: string; shadow?: boolean};
-    type Share = (payload: unknown, targetId: string, fromTargetId?: string) => Promise<unknown>;
-    type ShareWithReceipt = (payload: unknown, targetId: string, hooks?: any) =>
-        Promise<{blockIds: readonly string[]} | null>;
-
     // The VM whose editing target decides which block groups the palette shows.
-    type PaletteVM = {
+    type PaletteVM = ImportPort & {
         editingTarget?: any;
         runtime: {
             targets?: any[];
@@ -86,8 +82,6 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         off(event: string, listener: (...args: any[]) => void): void;
         addSprite?(...args: any[]): Promise<unknown>;
         duplicateSprite?(targetId: string): Promise<unknown>;
-        shareBlocksToTarget?: Share;
-        shareBlocksToTargetWithReceipt?: ShareWithReceipt;
     };
     /** The part of the editor's screen state the palette settings are saved with. */
     type PaletteScreenState = {
@@ -316,7 +310,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
         const targetById = (id: string): PaletteTarget | undefined =>
             vm.runtime.targets?.find(target => target.id === id);
         // Blocks brought into a sprite join the layout the palette shows with their groups, unless it has them.
-        const activateImportedGroups = (_target: PaletteTarget, imported: Iterable<ImportedBlock | undefined>) => {
+        const activateImportedGroups = (imported: Iterable<ImportedBlock | undefined>) => {
             const layout = activeLayout();
             if (!layout || paletteStore !== store) return;
             const catalog = catalogOf(vm);
@@ -331,45 +325,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
             }
             if (missing.size) referenceInActiveLayout([...missing]);
         };
-        const originalShare = vm.shareBlocksToTarget;
-        const originalShareWithReceipt = vm.shareBlocksToTargetWithReceipt;
-        const hadOwnShare = Object.hasOwn(vm, 'shareBlocksToTarget');
-        const hadOwnShareWithReceipt = Object.hasOwn(vm, 'shareBlocksToTargetWithReceipt');
-        let watchingImports = true;
-        // Legacy transfers do not return block IDs. Match the incoming opcodes against the blocks added to this target.
-        const share: Share | undefined = originalShare && function (this: PaletteVM, ...args: Parameters<Share>) {
-            const [payload, targetId] = args;
-            const target = targetById(targetId);
-            const incoming: unknown = Array.isArray(payload) ? payload : (payload as {blocks?: unknown} | null)?.blocks;
-            const before = target?.blocks?._blocks;
-            if (!target || !before || !Array.isArray(incoming)) return originalShare.apply(this, args);
-            const opcodes = new Set(incoming.filter(block => !block?.shadow && typeof block?.opcode === 'string')
-                .map(block => block.opcode));
-            if (!opcodes.size) return originalShare.apply(this, args);
-            const existing = new Set(Object.keys(before));
-            return originalShare.apply(this, args).then(result => {
-                if (watchingImports && targetById(targetId) === target) {
-                    const created = Object.entries(target.blocks?._blocks ?? {})
-                        .filter(([id, block]) => !existing.has(id) && opcodes.has(block?.opcode))
-                        .map(([, block]) => block);
-                    activateImportedGroups(target, created);
-                }
-                return result;
-            });
-        };
-        const shareWithReceipt: ShareWithReceipt | undefined = originalShareWithReceipt && function (this: PaletteVM,
-            ...args: Parameters<ShareWithReceipt>) {
-            const [, targetId] = args;
-            const target = targetById(targetId);
-            return originalShareWithReceipt.apply(this, args).then(receipt => {
-                if (watchingImports && target && receipt && targetById(targetId) === target) {
-                    activateImportedGroups(target, receipt.blockIds.map(id => target.blocks?._blocks?.[id]));
-                }
-                return receipt;
-            });
-        };
-        if (share) vm.shareBlocksToTarget = share;
-        if (shareWithReceipt) vm.shareBlocksToTargetWithReceipt = shareWithReceipt;
+        const stopImports = observePaletteImports(vm, targetById, activateImportedGroups);
 
         // A host that passes a VM without events still gets the filtering; only the redraws are missing.
         const listens = typeof vm.on === 'function' && typeof vm.runtime?.on === 'function';
@@ -384,15 +340,7 @@ export function createHorizontalBlockPalette({getScratchBlocks, openExtensionLib
                 vm.runtime.off('PROJECT_LOADED', loaded);
                 vm.runtime.off('EXTENSION_ADDED', added);
             }
-            watchingImports = false;
-            if (share && vm.shareBlocksToTarget === share) {
-                if (hadOwnShare) vm.shareBlocksToTarget = originalShare;
-                else delete vm.shareBlocksToTarget;
-            }
-            if (shareWithReceipt && vm.shareBlocksToTargetWithReceipt === shareWithReceipt) {
-                if (hadOwnShareWithReceipt) vm.shareBlocksToTargetWithReceipt = originalShareWithReceipt;
-                else delete vm.shareBlocksToTargetWithReceipt;
-            }
+            stopImports();
             unregister?.();
             unsubscribeChoice();
             removeExtensionGroups();

@@ -211,3 +211,33 @@ test('a drop of several scripts says how many were copied, and Undo removes them
     assert.match(spriteCopyNoticeMessages('ja-hira').copiedToStage(2), /^ステージに2このスクリプトをコピーしました。$/);
     view.attached.dispose();
 });
+
+test('a receipt narrows undo to this copy and cancellation cannot claim a concurrent addition', async () => {
+    const view = fixture();
+    view.attached.dispose();
+    const table = view.sprite2.blocks._blocks;
+    const options = {document: view.document, locale: 'en'};
+    let cancelled = false;
+    const vm = {
+        ...view.vm,
+        async shareBlocksToTarget(_payload: unknown, _id: string, _source: string) {
+            table.other = {id: 'other', parent: null, topLevel: true};
+            if (cancelled) return null;
+            table.mine = {id: 'mine', parent: null, topLevel: true};
+            return {blockIds: ['mine'], rootBlockIds: ['mine']};
+        }
+    };
+    const watcher = attachSpriteCopyNotice({...options, vm});
+    await vm.shareBlocksToTarget({}, 's2', 's1');
+    await view.settle();
+    view.click(view.notice().querySelector('.tw-sprite-copy-notice-undo'));
+    assert.deepEqual(Object.keys(table), ['own', 'other']);
+    watcher.dispose();
+    cancelled = true;
+    delete table.other;
+    const later = attachSpriteCopyNotice({...options, vm});
+    await vm.shareBlocksToTarget({}, 's2', 's1');
+    await view.settle();
+    assert.equal(view.notice(), null);
+    later.dispose();
+});

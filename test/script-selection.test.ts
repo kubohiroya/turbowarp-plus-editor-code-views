@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {addCompanions, copyScript, observeGroupCopy} from '../dist/script-selection.js';
+import {EventEmitter} from 'node:events';
+import {attachScriptSelection, addCompanions, copyScript, observeGroupCopy} from '../dist/script-selection.js';
 
 const records = {
     a: {id: 'a', opcode: 'event_whenflagclicked', topLevel: true, x: 10, y: 20, next: 'a2', inputs: {}, comment: 'note'},
@@ -63,4 +64,37 @@ test('group copy requires both new stacks and their retained originals on the sa
     current = dest;
     source.blocks._blocks.other.topLevel = false;
     assert.equal(check(), undefined, 'original missing');
+});
+
+test('selection replacement releases VM subscriptions and does not retain retired panes', async () => {
+    const view = Object.assign(new EventTarget(), {navigator: {}, AbortController, MutationObserver: class {disconnect() {}}});
+    const ownerDocument = Object.assign(new EventTarget(), {defaultView: view});
+    const pane = {ownerDocument, getAttribute: () => null, toggleAttribute() {}, removeAttribute() {}, style: {removeProperty() {}}};
+    const svg = Object.assign(new EventTarget(), {querySelectorAll: () => []});
+    let reads = 0;
+    const workspace = {getParentSvg: () => svg, getInjectionDiv() {reads++; return pane;},
+        addChangeListener: (f: unknown) => f, removeChangeListener() {}};
+    const original = async () => 42;
+    const vm = Object.assign(new EventEmitter(), {shareBlocksToTarget: original});
+    const attach = (w = workspace) => attachScriptSelection({workspace: w, vm, ScratchBlocks: {}});
+    const first = attach(), next = attach();
+    assert.equal(vm.listenerCount('workspaceUpdate'), 1);
+    first.dispose();
+    const other = attach({...workspace});
+    next.dispose();
+    reads = 0;
+    assert.equal(await vm.shareBlocksToTarget(), 42);
+    assert.equal(reads, 1);
+    other.dispose();
+    assert.equal(vm.shareBlocksToTarget, original);
+    assert.equal(vm.listenerCount('workspaceUpdate'), 0);
+    const last = attach();
+    const wrapped = vm.shareBlocksToTarget;
+    const later = () => wrapped.call(vm);
+    vm.shareBlocksToTarget = later;
+    last.dispose();
+    reads = 0;
+    assert.equal(await vm.shareBlocksToTarget(), 42);
+    assert.equal(reads, 0);
+    assert.equal(vm.shareBlocksToTarget, later);
 });
