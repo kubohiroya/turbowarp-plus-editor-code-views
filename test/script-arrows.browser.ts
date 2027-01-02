@@ -721,6 +721,41 @@ test('recursive arrow endpoints touch actual block outlines when expanded, folde
     await page.close();
 });
 
+test('reattaching the code area restores fold and lock handling without leaking editor subscriptions', async () => {
+    const {page, errors} = await open();
+    try {
+        const result = await page.evaluate(async () => {
+            const f = (globalThis as any).fixture;
+            f.arrows.dispose();
+            const count = () => f.vm.runtime.listenerCount('PROJECT_CHANGED');
+            const baseline = count();
+            const sessions = [];
+            for (let i = 0; i < 2; i++) {
+                await f.attachProcedure();
+                const active = count() - baseline;
+                const editableLocked = await f.lockStart(true);
+                const editableUnlocked = await f.lockStart(false);
+                await f.toggleProcedureFold();
+                const folded = f.procedureHasBlock('definition:tw-plus-folded');
+                await f.toggleProcedureFold();
+                const expanded = f.procedureHasBlock('recursive');
+                await f.detachCodeArea();
+                sessions.push({active, editableLocked, editableUnlocked, folded, expanded, remaining: count() - baseline});
+            }
+            return {sessions, errors: f.procedureErrors()};
+        });
+        const [first, second] = result.sessions;
+        assert.ok(first.active > 0);
+        assert.deepEqual(first, {active: first.active, editableLocked: false, editableUnlocked: true,
+            folded: true, expanded: true, remaining: 0});
+        assert.deepEqual(second, first);
+        assert.deepEqual(result.errors, []);
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});
+
 test('the real function editor keeps arrows through its folded-body replacement and navigates to an external caller', async () => {
     const {page, errors} = await open();
     await page.evaluate(() => (globalThis as any).fixture.attachProcedure());
