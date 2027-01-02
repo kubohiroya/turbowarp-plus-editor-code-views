@@ -439,14 +439,15 @@ export function readScriptRelations(targets: readonly RelationTarget[],
                 hasInput = Boolean(block.inputs?.BROADCAST_INPUT?.block);
             } else if (block.opcode === `${namedPrefix}callFunction` || block.opcode === `${namedPrefix}startFunction` ||
                 block.opcode === `${namedPrefix}callFunctionFromMenu` ||
-                block.opcode === `${namedPrefix}callFunctionWithInputs`) {
+                block.opcode === `${namedPrefix}callFunctionWithInputs` ||
+                block.opcode === `${namedPrefix}startFunctionWithInputs`) {
                 kind = 'function';
-                wait = block.opcode !== `${namedPrefix}startFunction`;
+                wait = !block.opcode.startsWith(`${namedPrefix}start`);
                 if (block.opcode === `${namedPrefix}callFunctionFromMenu`) {
                     const field = block.fields?.FUNCTION?.value;
                     name = field === undefined || field === null ? undefined : String(field);
                     hasInput = name !== undefined;
-                } else if (block.opcode === `${namedPrefix}callFunctionWithInputs`) {
+                } else if (block.opcode.endsWith('WithInputs')) {
                     // The block has one input per argument, and carries the function's name in its mutation.
                     const info = block.mutation?.blockInfo as {namedFunction?: {id?: unknown; name?: unknown}} | undefined;
                     const saved = info?.namedFunction?.name;

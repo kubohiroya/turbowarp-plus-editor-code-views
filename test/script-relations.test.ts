@@ -101,10 +101,13 @@ test('a call with one input per argument names its function in the mutation', ()
     const relations = readScriptRelations([target('sprite', [...named('fn', 'jump'),
         block('inputs-call', 'kubohiroyanamedfunctions_callFunctionWithInputs',
             {mutation: {blockInfo: {namedFunction: {name: 'jump', parameters: []}}}}),
+        block('inputs-start', 'kubohiroyanamedfunctions_startFunctionWithInputs',
+            {mutation: {blockInfo: {namedFunction: {name: 'jump', parameters: []}}}}),
         block('nameless', 'kubohiroyanamedfunctions_callFunctionWithInputs', {mutation: {}})])]);
     assert.deepEqual(relations.map(relation => [relation.source.blockId, relation.destination?.blockId, relation.label,
         relation.wait, relation.unresolved]), [
-        ['inputs-call', 'fn', 'jump', true, undefined], ['nameless', undefined, '', true, 'missing']
+        ['inputs-call', 'fn', 'jump', true, undefined], ['inputs-start', 'fn', 'jump', false, undefined],
+        ['nameless', undefined, '', true, 'missing']
     ]);
 });
 

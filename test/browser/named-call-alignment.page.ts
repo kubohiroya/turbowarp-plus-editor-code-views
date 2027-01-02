@@ -7,13 +7,14 @@ declare const Blockly: any;
 
 const ID = 'testfunctions';
 const CALL = `${ID}_call`;
+const START = `${ID}_start`;
 const INPUT = {number: 'number', string: 'string', boolean: 'Boolean'};
 
 /** A dynamic block takes its inputs from the mutation, once, as in the GUI. */
-function defineCall() {
-    Blockly.Blocks[CALL] = {
+function defineCall(type = CALL) {
+    Blockly.Blocks[type] = {
         init() {
-            this.jsonInit({type: CALL, inputsInline: true, colour: '#4C97FF', colourSecondary: '#3373CC', colourTertiary: '#3373CC'});
+            this.jsonInit({type, inputsInline: true, colour: '#4C97FF', colourSecondary: '#3373CC', colourTertiary: '#3373CC'});
         },
         domToMutation(mutation: Element) {
             if (this.info) throw new Error('Attempted to update block info twice');
@@ -35,18 +36,21 @@ function defineCall() {
     };
 }
 
-const infoOf = (types: Record<string, keyof typeof INPUT>) => {
+const infoOf = (types: Record<string, keyof typeof INPUT>, start = false) => {
     const parameters = Object.entries(types).map(([name, type], index) => ({input: `ARG${index + 1}`, name, type}));
     return {
-        opcode: 'call', blockType: 'reporter', isDynamic: true, disableMonitor: true,
-        text: ['call add', ...parameters.map(({input, name}) => `${name} [${input}]`)].join(' '),
+        opcode: start ? 'start' : 'call', blockType: 'reporter', isDynamic: true, disableMonitor: true,
+        text: [start ? 'start add' : 'call add', ...parameters.map(({input, name}) => `${name} [${input}]`)].join(' '),
         arguments: Object.fromEntries(parameters.map(({input, type}) => [input, {type: INPUT[type]}])),
         namedFunction: {name: 'add', parameters}
     };
 };
 
-/** `noted`: the call of the shown sprite has a comment too, as the other's always has. */
-(globalThis as any).setup = async (noted = false) => {
+/**
+ * `noted`: the call of the shown sprite has a comment too, as the other's always has.
+ * `starts`: each sprite also starts the function without waiting, in a block below `say`.
+ */
+(globalThis as any).setup = async (noted = false, starts = false) => {
     const costume = {name: 'c', assetId: 'cd21514d0531fdffb22204e0ec5ed84a', md5ext: 'cd21514d0531fdffb22204e0ec5ed84a.svg',
         dataFormat: 'svg', rotationCenterX: 0, rotationCenterY: 0};
     const base = {variables: {}, lists: {}, broadcasts: {}, comments: {}, currentCostume: 0, costumes: [costume], sounds: [],
@@ -58,7 +62,16 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
     /** say (call add a (score) b (call add a (1) b (x position))) */
     const caller = (key: string) => ({
         [`${key}-flag`]: block('event_whenflagclicked', null, {x: 40, y: 200, next: `${key}-say`}),
-        [`${key}-say`]: block('looks_say', `${key}-flag`, {inputs: {MESSAGE: [3, `${key}-outer`, [10, 'hello']]}}),
+        [`${key}-say`]: block('looks_say', `${key}-flag`, {inputs: {MESSAGE: [3, `${key}-outer`, [10, 'hello']]},
+            next: starts ? `${key}-think` : null}),
+        ...starts && {
+            [`${key}-think`]: block('looks_think', `${key}-say`, {inputs: {MESSAGE: [3, `${key}-start`, [10, 'hm']]}}),
+            [`${key}-start`]: block(START, `${key}-think`, {
+                inputs: {ARG1: [1, [4, '5']], ARG2: [3, `${key}-y`, [4, '6']]},
+                mutation: {tagName: 'mutation', children: [], blockInfo: infoOf({a: 'number', b: 'number'}, true)}
+            }),
+            [`${key}-y`]: block('motion_yposition', `${key}-start`)
+        },
         [`${key}-outer`]: call(`${key}-say`, {ARG1: [3, [12, 'score', 'score'], [4, '7']], ARG2: [3, `${key}-inner`, [4, '8']]},
             key === 'one' && !noted ? {} : {comment: `${key}-note`}),
         [`${key}-inner`]: call(`${key}-outer`, {ARG1: [1, [4, '1']], ARG2: [3, `${key}-x`, [4, '9']]}),
@@ -73,12 +86,15 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
         getInfo: () => ({id: ID, name: 'Functions', blocks: [
             {opcode: 'define', blockType: 'hat', text: 'define add [ARGS]', isEdgeActivated: false,
                 arguments: {ARGS: {type: 'string', defaultValue: ''}}},
-            {...infoOf({}), hideFromPalette: true}
+            {...infoOf({}), hideFromPalette: true},
+            {...infoOf({}, true), hideFromPalette: true}
         ]}),
         define: () => true,
-        call: () => 0
+        call: () => 0,
+        start: () => ''
     });
     defineCall();
+    defineCall(START);
     const {vm, workspace} = host;
     const errors: string[] = [];
     let renames: string[][] = [];
@@ -88,10 +104,11 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
     };
     vm.runtime[Symbol.for('@kubohiroya/turbowarp-named-functions/call-blocks/v1')] = {
         opcode: CALL,
+        ...starts && {opcodes: [CALL, START]},
         renamedArguments: () => renames,
-        callBlocks() {
+        callBlocks(_targetId: string, opcode = CALL) {
             try {
-                return [infoOf(JSON.parse(definitionText()))];
+                return [infoOf(JSON.parse(definitionText()), opcode === START)];
             } catch {
                 return [];
             }
@@ -119,8 +136,8 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
         const at = blocks[id as string];
         if (!at) return '-';
         if (at.shadow) return JSON.stringify(Object.values<any>(at.fields)[0].value);
-        if (at.opcode !== CALL) return at.fields.VARIABLE?.value ?? at.opcode;
-        return `call(${at.mutation.blockInfo.namedFunction.parameters.map(({name, input}: any) =>
+        if (at.opcode !== CALL && at.opcode !== START) return at.fields.VARIABLE?.value ?? at.opcode;
+        return `${at.opcode === START ? 'start' : 'call'}(${at.mutation.blockInfo.namedFunction.parameters.map(({name, input}: any) =>
             `${name}: ${read(blocks, at.inputs[input]?.block)}`).join(', ')})`;
     };
     (globalThis as any).fixture = {
@@ -165,6 +182,11 @@ const infoOf = (types: Record<string, keyof typeof INPUT>) => {
                 broken: Object.values<any>(blocks).filter(at => at.parent ? !blocks[at.parent] : !at.shadow && !scripts.includes(at.id))
                     .map(at => at.id)
             };
+        }),
+        /** The argument of `think` in each sprite. */
+        started: () => [1, 2].map(index => {
+            const blocks = target(index).blocks._blocks;
+            return read(blocks, blocks[`${index === 1 ? 'one' : 'two'}-think`].inputs.MESSAGE.block);
         }),
         /** What the code area draws matches the VM. */
         shownMatches: () => {
