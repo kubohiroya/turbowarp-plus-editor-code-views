@@ -1,3 +1,6 @@
+import type {ScriptEndpoint, ScriptRelation} from '@kubohiroya/turbowarp-plus-editor-project-model/script-relations';
+export type {ScriptEndpoint, ScriptRelationKind, ScriptRelation} from '@kubohiroya/turbowarp-plus-editor-project-model/script-relations';
+
 /** The serialized program is the source of relations, even when a view omits a folded body. */
 export interface RelationBlock {
     id: string;
@@ -65,23 +68,6 @@ interface RelationCategoryInfo {
 
 export interface RelationRuntime {
     _blockInfo?: readonly RelationCategoryInfo[];
-}
-
-export interface ScriptEndpoint {
-    targetId: string;
-    blockId: string;
-    scriptId: string;
-}
-
-export type ScriptRelationKind = 'function' | 'message' | 'reference';
-
-export interface ScriptRelation {
-    kind: ScriptRelationKind;
-    source: ScriptEndpoint;
-    destination?: ScriptEndpoint;
-    label: string;
-    wait: boolean;
-    unresolved?: 'dynamic' | 'missing' | 'ambiguous';
 }
 
 const namedPrefix = 'kubohiroyanamedfunctions_';
