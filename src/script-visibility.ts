@@ -1,4 +1,4 @@
-import {layoutAction} from './layout-action.ts';
+import {layoutAction, layoutReport} from './layout-action.ts';
 import {type FlightOrigin} from './relation-flight.ts';
 import {attachPlacementGuide, isHatBlock} from './script-placement-guide.ts';
 import {scriptRelationMenu} from './script-relation-menu.ts';
@@ -356,7 +356,9 @@ export function attachScriptVisibility({vm, blocks, workspace, homeDocument, onE
             }
             return true;
         };
-        const guidedSwitch = !local && workspace.getInjectionDiv().getAttribute('data-tw-layout-practice') === 'jumpAcross';
+        const action = local ? 'jump' : 'jumpAcross';
+        const report = layoutReport(workspace.getInjectionDiv(), action, ...(local ? ['back' as const] : []));
+        const guidedSwitch = !local && Boolean(report);
         if (!local) vm.setEditingTarget(targetId);
         flight.start(restore, () => {
             if (disposed || vm.editingTarget?.id !== targetId) return;
@@ -371,7 +373,7 @@ export function attachScriptVisibility({vm, blocks, workspace, homeDocument, onE
             const valid = () => !disposed && freeLayout() && vm.editingTarget === destination &&
                 workspace.getBlockById(blockId) === block;
             if (valid()) flight.go(local ? origin : undefined, blockId, center, valid, () => {
-                if (origin) layoutAction(workspace.getInjectionDiv(), local ? 'jump' : 'jumpAcross',
+                if (origin) report?.(action,
                     [origin.blockId, blockId]);
                 block.getSvgRoot()?.querySelector(':scope > .blocklyPath')?.animate?.(
                     [{filter: 'brightness(1.6)'}, {filter: 'none'}], {duration: 700});
