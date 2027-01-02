@@ -2,7 +2,7 @@
 import styles from '../../src/styles.css';
 import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachScriptArrows} from '../../dist/script-arrows.js';
-import {setFoldedDefinition} from '../../dist/procedure-edits.js';
+import {setFoldedDefinition, setLockedScript} from '../../dist/procedure-edits.js';
 import {paintScripts, readScripts} from '../../dist/script-layout-workspace.js';
 import {arrangeScripts} from '../../dist/script-layout.js';
 import {attachScriptView} from '../../dist/script-layout-view.js';
@@ -164,6 +164,17 @@ const receiver = (id: string, x: number, y: number) => ({
                 editable: true, locale: 'en'});
             await settle();
         },
+        async detachCodeArea() {
+            bridge?.dispose();
+            procedure?.dispose();
+            await settle();
+        },
+        async lockStart(locked: boolean) {
+            setLockedScript(primaryTarget.blocks._blocks.start, locked);
+            vm.runtime.emitProjectChanged();
+            await settle();
+            return workspace.getBlockById('call-1').isEditable();
+        },
         async toggleProcedureFold() {
             const options: {callback(): void}[] = [];
             procedure!.workspace.getBlockById('definition').customContextMenu(options);
@@ -181,7 +192,7 @@ const receiver = (id: string, x: number, y: number) => ({
             await settle();
         },
         async zoom(scale: number) {workspace.setScale(scale); await settle();},
-        /** Current Scratch Blocks hides a script outside the view with a class; the runtime here still sets `display`. */
+        /** Force class-based culling even on older runtimes that use inline display. */
         async cullWithClass() {
             const style = document.createElement('style');
             style.textContent = '.blocklyCulled, .blocklyCulled * {display: none !important;}';

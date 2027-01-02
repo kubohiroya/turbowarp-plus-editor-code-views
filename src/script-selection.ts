@@ -1,3 +1,6 @@
+import {isMacPlatform} from '@kubohiroya/turbowarp-plus-editor-windows/platform';
+export {isMacPlatform};
+
 // SPDX-License-Identifier: MPL-2.0
 import {layoutAction} from './layout-action.ts';
 /**
@@ -47,9 +50,6 @@ export const selectedScriptIds = (workspace: object) => owners.get(workspace)?.i
 
 /** The workspace whose selection the keyboard acts on: the one last pressed in. */
 let activeWorkspace: object | null = null;
-
-export const isMacPlatform = (navigator: {platform?: string; userAgent?: string} | undefined) =>
-    /Mac|iPhone|iPad|iPod/.test(navigator?.platform || navigator?.userAgent || '');
 
 /** Whether a press toggles a script: ⌘ on macOS, Ctrl elsewhere. */
 export const isToggleClick = (event: {ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; button: number},

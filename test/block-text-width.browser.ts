@@ -22,10 +22,9 @@ test('canvas widths match the SVG layout\'s, without an SVG text layout', async 
     try {
         await page.goto(server.url);
         await page.evaluate(count => (globalThis as any).setupTextWidth(count), 600);
-        const open = () => page.evaluate(() => (globalThis as any).textWidth.openStage()) as Promise<Opened>;
-        const svg = await open();
+        const svg: Opened = await page.evaluate(() => (globalThis as any).textWidth.openSvg());
         await page.evaluate(() => (globalThis as any).textWidth.install());
-        const canvas = await open();
+        const canvas: Opened = await page.evaluate(() => (globalThis as any).textWidth.openStage());
         await page.evaluate(() => (globalThis as any).textWidth.restore());
 
         const ids = Object.keys(svg.widths);

@@ -31,10 +31,18 @@ const target = (name: string, isStage: boolean, blocks: object) => ({name, isSta
 (globalThis as any).setupTextWidth = async (count: number) => {
     const mount = document.getElementById('workspace')!;
     mount.style.cssText = 'position:absolute;left:0;top:0;width:900px;height:600px';
+    // Playwright installs IPA Gothic on Linux. Use the same face for Japanese
+    // and Latin text so that SVG and canvas do not pick different fallbacks.
+    const style = document.createElement('style');
+    style.textContent = '.blocklyText { font-family: IPAPGothic, IPAGothic, "Helvetica Neue", Helvetica, sans-serif !important; }';
+    document.head.append(style);
     const project = {targets: [target('Stage', true, stack(count)), target('Empty', false, {})], monitors: [],
         extensions: [], meta: {semver: '3.0.0', vm: '0.2.0', agent: 'block text width browser test'}};
     const host = await EditorRuntime.start(mount, {locale: 'en', project});
     const {workspace, vm} = host;
+    // Match canvas text rendering and compare CSS pixels at 1:1 scale.
+    workspace.setScale(1);
+    mount.style.textRendering = 'geometricPrecision';
     const frames = async () => {
         for (let index = 0; index < 3; index++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     };
@@ -62,6 +70,17 @@ const target = (name: string, isStage: boolean, blocks: object) => ({name, isSta
     };
     let restore: (() => void) | undefined;
     (globalThis as any).textWidth = {
+        // The pinned Blocks build already measures on canvas. Use the browser's
+        // SVG layout as an independent reference for the first pass only.
+        openSvg: async () => {
+            const original = Blockly.Field.getCachedWidth;
+            Blockly.Field.getCachedWidth = (text: SVGTextContentElement) => text.getComputedTextLength();
+            try {
+                return await openStage();
+            } finally {
+                Blockly.Field.getCachedWidth = original;
+            }
+        },
         openStage,
         install: () => {restore = installCanvasTextWidth(Blockly);},
         restore: () => restore?.()

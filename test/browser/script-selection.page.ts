@@ -1,4 +1,5 @@
 // Real VM and Scratch Blocks fixture for selecting several scripts. All input stays inside the headless page.
+import {installBlockImportReceipts} from '@kubohiroya/turbowarp-plus-editor-script-transfer';
 import styles from '../../src/styles.css';
 import windowStyles from '@kubohiroya/turbowarp-plus-editor-windows/styles.css';
 import {attachCodeWorkspace} from '../../dist/workspace.js';
@@ -54,6 +55,8 @@ const script = (id: string, x: number, y: number) => ({
         meta: {semver: '3.0.0', vm: '0.2.0', agent: 'script-selection browser test'}};
     const host = await EditorRuntime.start(document.getElementById('workspace'), {locale: 'en', project});
     const {vm, workspace} = host;
+    // Match the editor host before the workspace wraps the VM import methods.
+    installBlockImportReceipts(vm, EditorRuntime.vmModules);
     workspace.setScale(1);
     // Keep the test scripts outside the runtime's category palette.
     workspace.translate(310, 0);
