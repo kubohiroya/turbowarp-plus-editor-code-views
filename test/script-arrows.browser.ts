@@ -145,6 +145,9 @@ test('panning reuses internal arrows and anchors while keeping remote links at t
     const {page, errors} = await open();
     const result = await page.evaluate(async () => {
         const f = (globalThis as any).fixture;
+        // Exclude pending initial layout reads from the pan-only measurement.
+        await document.fonts.ready;
+        await f.settle();
         const canvas = f.workspace.getCanvas();
         const internal = document.querySelector('[data-source-call="call-1"]');
         const internalPath = internal.querySelector('.tw-script-relation-line');
@@ -191,8 +194,8 @@ test('arrows keep their real endpoints when only the caller or receiver is on sc
             return {call: edge('call-1', 'definition'), message: edge('send', 'receive'),
                 recursive: edge('recursive', 'definition'),
                 right: viewport.right,
-                callerHidden: f.workspace.getBlockById('start').getSvgRoot().style.display === 'none',
-                receiverHidden: f.workspace.getBlockById('receive').getSvgRoot().style.display === 'none'};
+                callerHidden: getComputedStyle(f.workspace.getBlockById('start').getSvgRoot()).display === 'none',
+                receiverHidden: getComputedStyle(f.workspace.getBlockById('receive').getSvgRoot()).display === 'none'};
         });
         await page.evaluate(async () => {
             const f = (globalThis as any).fixture;

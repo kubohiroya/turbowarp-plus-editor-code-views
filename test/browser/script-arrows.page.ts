@@ -192,7 +192,7 @@ const receiver = (id: string, x: number, y: number) => ({
             await settle();
         },
         async zoom(scale: number) {workspace.setScale(scale); await settle();},
-        /** Current Scratch Blocks hides a script outside the view with a class; the runtime here still sets `display`. */
+        /** Force class-based culling even on older runtimes that use inline display. */
         async cullWithClass() {
             const style = document.createElement('style');
             style.textContent = '.blocklyCulled, .blocklyCulled * {display: none !important;}';
