@@ -26,13 +26,13 @@ type Fixture = {
 };
 
 /** Run `steps` in the page; each gives the state after it. */
-async function run<T>(steps: (fixture: Fixture) => Promise<T>, noted = false) {
+async function run<T>(steps: (fixture: Fixture) => Promise<T>, noted = false, starts = false) {
     const page = await browser.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     try {
         await page.goto(server.url);
-        await page.evaluate(comment => (globalThis as any).setup(comment), noted);
+        await page.evaluate(options => (globalThis as any).setup(...options), [noted, starts]);
         const result = await page.evaluate(`(${steps})(globalThis.fixture)`) as T;
         const end = await page.evaluate(() => {
             const f = (globalThis as any).fixture;
@@ -65,6 +65,29 @@ test('a new argument reaches every sprite, and one undo and redo take the defini
     const added = both('call(a: score, b: call(a: "1", b: motion_xposition, c: "0"), c: "0")');
     assert.deepEqual(seen.states, [original, added, original, added, original]);
     assert.equal(seen.undoLeft, false, 'the definition and the calls were one step');
+});
+
+test('blocks that start the function without waiting follow in the same step', async () => {
+    const seen = await run(async f => {
+        const states = [[f.state(), f.started()]];
+        await f.define({b: 'number', c: 'string'});
+        states.push([f.state(), f.started()]);
+        await f.undo();
+        states.push([f.state(), f.started()]);
+        await f.undo(true);
+        states.push([f.state(), f.started()]);
+        await f.undo();
+        return {states, last: [f.state(), f.started()], undoLeft: f.workspace.hasUndoStack()};
+    }, false, true);
+    const before = [original, Array(2).fill('start(a: "5", b: motion_yposition)')];
+    const after = Array(2).fill('start(b: motion_yposition, c: "")');
+    assert.deepEqual(seen.states[0], before);
+    assert.deepEqual(seen.states[1][1], after);
+    assert.deepEqual(seen.states[1][0].map((sprite: any) => sprite.say), Array(2).fill('call(b: call(b: motion_xposition, c: ""), c: "")'));
+    assert.deepEqual(seen.states[2], before);
+    assert.deepEqual(seen.states[3][1], after);
+    assert.deepEqual(seen.last, before);
+    assert.equal(seen.undoLeft, false, 'the definition, the calls and the starts were one step');
 });
 
 test('a call of a function with a unique id does not follow one of the same name without an id', async () => {
