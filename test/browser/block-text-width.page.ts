@@ -35,6 +35,9 @@ const target = (name: string, isStage: boolean, blocks: object) => ({name, isSta
         extensions: [], meta: {semver: '3.0.0', vm: '0.2.0', agent: 'block text width browser test'}};
     const host = await EditorRuntime.start(mount, {locale: 'en', project});
     const {workspace, vm} = host;
+    // Match canvas text rendering and compare CSS pixels at 1:1 scale.
+    workspace.setScale(1);
+    mount.style.textRendering = 'geometricPrecision';
     const frames = async () => {
         for (let index = 0; index < 3; index++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     };
