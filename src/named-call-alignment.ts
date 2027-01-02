@@ -17,6 +17,8 @@ import {callsInnerFirst, contentsOf, readCallInfo, reshapeCall, shapeKey, type C
  *
  * What a call holds for an argument stays with it when only its name changed, as far as the extension can tell.
  *
+ * Blocks that start a function without waiting are calls here too, where the extension offers them.
+ *
  * Calls of a function with a unique id are left alone: the extension makes those follow, and a function without
  * an id may have the same name.
  *
@@ -28,7 +30,9 @@ const CALL_BLOCKS_PORT = Symbol.for('@kubohiroya/turbowarp-named-functions/call-
 
 interface CallBlocksPort {
     readonly opcode: string;
-    callBlocks(targetId: string): unknown[];
+    /** With the blocks that start a function without waiting. Offered since named-functions 0.36.1. */
+    readonly opcodes?: readonly string[];
+    callBlocks(targetId: string, opcode?: string): unknown[];
     /** Offered since named-functions 0.16.0: which arguments only changed their name. */
     renamedArguments?(functionName: string, before: string[], after: string[]): Renames;
 }
@@ -125,6 +129,9 @@ function replaceBlock(blocks: Blockly, workspace: Blockly, id: string, xml: Elem
     for (const beside of add) blocks.Xml.domToBlock(beside.xml.cloneNode(true), workspace).moveBy(beside.x, beside.y);
 }
 
+/** A function has a block of each kind. */
+const blockKey = (opcode: string, name: string) => JSON.stringify([opcode, name]);
+
 const argumentNames = ({namedFunction: {parameters}}: CallBlockInfo) => parameters.map(({name}) => name);
 
 /** Give a call the shape of `info`. Returns what was done, or null when there is nothing to do. */
@@ -181,20 +188,28 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
         .find(workspace => workspace.rendered && !workspace.isFlyout && isCodeWorkspace(vm, workspace));
     const topUndo = () => codeWorkspace()?.undoStack_?.at(-1);
 
+    const opcodesOf = ({opcode, opcodes}: CallBlocksPort) => opcodes ?? [opcode];
+
     /** The functions whose arguments changed, with their blocks, for every sprite that calls one of them. */
-    function findChanges({opcode, callBlocks}: CallBlocksPort) {
+    function findChanges(calls: CallBlocksPort) {
+        const opcodes = opcodesOf(calls);
         const found: {target: Target; infos: Map<string, CallBlockInfo>; seen: Map<string, string>}[] = [];
         for (const target of runtime.targets) {
-            if (target.isOriginal === false || !Object.values(target.blocks._blocks).some(block => block.opcode === opcode)) continue;
+            if (target.isOriginal === false) continue;
+            const used = new Set(Object.values(target.blocks._blocks).map(block => block.opcode));
+            const placed = opcodes.filter(opcode => used.has(opcode));
+            if (!placed.length) continue;
             const infos = new Map<string, CallBlockInfo>();
             const seen = new Map(known.get(target));
-            for (const value of callBlocks(target.id)) {
-                const info = readCallInfo(value);
-                if (!info || info.namedFunction.id !== undefined) continue;
-                const {name} = info.namedFunction;
-                const key = shapeKey(info);
-                if (seen.has(name) && seen.get(name) !== key) infos.set(name, info);
-                seen.set(name, key);
+            for (const opcode of placed) {
+                for (const value of calls.callBlocks(target.id, opcode)) {
+                    const info = readCallInfo(value);
+                    if (!info || info.namedFunction.id !== undefined) continue;
+                    const block = blockKey(opcode, info.namedFunction.name);
+                    const key = shapeKey(info);
+                    if (seen.has(block) && seen.get(block) !== key) infos.set(block, info);
+                    seen.set(block, key);
+                }
             }
             if (infos.size) found.push({target, infos, seen});
             else known.set(target, seen);
@@ -203,10 +218,10 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
     }
 
     /** The calls of a sprite that do not fit, inner ones first. */
-    const outdated = (target: Target, opcode: string, infos: Map<string, CallBlockInfo>) =>
-        callsInnerFirst(target.blocks._blocks, opcode).flatMap(block => {
+    const outdated = (target: Target, opcodes: readonly string[], infos: Map<string, CallBlockInfo>) =>
+        callsInnerFirst(target.blocks._blocks, opcodes).flatMap(block => {
             const own = readCallInfo(block.mutation?.blockInfo);
-            const info = own && own.namedFunction.id === undefined ? infos.get(own.namedFunction.name) : undefined;
+            const info = own && own.namedFunction.id === undefined ? infos.get(blockKey(block.opcode, own.namedFunction.name)) : undefined;
             return info && shapeKey(own) !== shapeKey(info) ? {id: block.id, info} : [];
         });
 
@@ -303,11 +318,11 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
     }
 
     /** `undo` is the event of the code area whose undo is to take the calls along, if the edit was made there. */
-    function apply(opcode: string, found: ReturnType<typeof findChanges>, undo?: {group?: string}) {
+    function apply(opcodes: readonly string[], found: ReturnType<typeof findChanges>, undo?: {group?: string}) {
         const reloaded: Target[] = [];
         for (const {target, infos, seen} of found) {
             known.set(target, seen);
-            const wanted = outdated(target, opcode, infos);
+            const wanted = outdated(target, opcodes, infos);
             if (!wanted.length) continue;
             try {
                 if (undo && target === vm.editingTarget) {
@@ -354,7 +369,7 @@ export function installNamedCallAlignment(vm: CallAlignmentVM, blocks: Blockly, 
                 return wait(settleDelay, true);
             }
             unrecorded = false;
-            apply(calls.opcode, found, recorded ? undo : undefined);
+            apply(opcodesOf(calls), found, recorded ? undo : undefined);
             lastUndo = topUndo();
         } catch (error) {
             onError(error);

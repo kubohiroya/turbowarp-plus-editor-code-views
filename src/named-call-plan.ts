@@ -154,13 +154,13 @@ export function contentsOf(blocks: Record<string, VmBlock>, id: string | null | 
     return JSON.stringify(read(id));
 }
 
-/** The call blocks among `blocks`, those inside another call first. */
-export function callsInnerFirst(blocks: Record<string, VmBlock>, opcode: string): VmBlock[] {
+/** The blocks with one of these opcodes among `blocks`, those inside another one first. */
+export function callsInnerFirst(blocks: Record<string, VmBlock>, opcodes: readonly string[]): VmBlock[] {
     const depth = (block: VmBlock) => {
         let count = 0;
         for (let at: VmBlock | undefined = block; at?.parent && count < 10000; at = blocks[at.parent]) count++;
         return count;
     };
-    return Object.values(blocks).filter(block => block.opcode === opcode)
+    return Object.values(blocks).filter(block => opcodes.includes(block.opcode))
         .map(block => ({block, depth: depth(block)})).sort((a, b) => b.depth - a.depth).map(({block}) => block);
 }
