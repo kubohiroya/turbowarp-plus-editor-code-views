@@ -62,6 +62,17 @@ const target = (name: string, isStage: boolean, blocks: object) => ({name, isSta
     };
     let restore: (() => void) | undefined;
     (globalThis as any).textWidth = {
+        // The pinned Blocks build already measures on canvas. Use the browser's
+        // SVG layout as an independent reference for the first pass only.
+        openSvg: async () => {
+            const original = Blockly.Field.getCachedWidth;
+            Blockly.Field.getCachedWidth = (text: SVGTextContentElement) => text.getComputedTextLength();
+            try {
+                return await openStage();
+            } finally {
+                Blockly.Field.getCachedWidth = original;
+            }
+        },
         openStage,
         install: () => {restore = installCanvasTextWidth(Blockly);},
         restore: () => restore?.()
