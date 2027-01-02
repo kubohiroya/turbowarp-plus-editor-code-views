@@ -31,6 +31,11 @@ const target = (name: string, isStage: boolean, blocks: object) => ({name, isSta
 (globalThis as any).setupTextWidth = async (count: number) => {
     const mount = document.getElementById('workspace')!;
     mount.style.cssText = 'position:absolute;left:0;top:0;width:900px;height:600px';
+    // Playwright installs IPA Gothic on Linux. Use the same face for Japanese
+    // and Latin text so that SVG and canvas do not pick different fallbacks.
+    const style = document.createElement('style');
+    style.textContent = '.blocklyText { font-family: IPAPGothic, IPAGothic, "Helvetica Neue", Helvetica, sans-serif !important; }';
+    document.head.append(style);
     const project = {targets: [target('Stage', true, stack(count)), target('Empty', false, {})], monitors: [],
         extensions: [], meta: {semver: '3.0.0', vm: '0.2.0', agent: 'block text width browser test'}};
     const host = await EditorRuntime.start(mount, {locale: 'en', project});
